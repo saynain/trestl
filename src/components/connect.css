@@ -3,7 +3,10 @@
  * connect it, then the connections list in the settings row grammar.
  */
 .connect-page {
+  /* A document page: one column, centred in the panel like `.page-column`. */
+  width: 100%;
   max-width: calc(760px + 2 * var(--page-pad));
+  margin-inline: auto;
   padding: var(--page-top) var(--page-pad) var(--page-bottom);
   color: var(--text);
 }
