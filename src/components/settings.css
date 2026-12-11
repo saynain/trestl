@@ -704,10 +704,12 @@
     display: block;
     padding: 16px 16px 48px;
   }
+  /* The section tabs are the column's first row: labels on the column edge, a hairline as wide
+     as the column. */
   .settings-navigation {
     position: static;
-    margin: 0 -16px 24px;
-    padding: 0 8px 8px;
+    margin: 0 0 24px;
+    padding: 0 0 8px;
     border-bottom: 1px solid var(--border);
   }
   .settings-navigation-heading {
@@ -715,6 +717,7 @@
   }
   .settings-navigation-links {
     flex-direction: row;
+    margin-left: -8px;
     gap: 2px;
     overflow-x: auto;
     scrollbar-width: none;

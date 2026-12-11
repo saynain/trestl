@@ -382,10 +382,17 @@
 }
 
 /*
- * Page kinds. A document page (Home, People, Overview, Resources, Settings, the full-page item)
- * is a column centred in the panel: at most --page-width of content (--page-max by default,
- * --page-max-wide with .is-wide) plus --page-pad on each side. A narrower panel is filled with
- * --page-pad insets. Pages may override --page-width or the padding in their own sheet.
+ * Page kinds. There are two, and a page is entirely one or the other at every width:
+ *
+ * - Work views (the work list, Inbox, My work, saved views, the board, the Gantt, Canvases) use
+ *   the whole panel: a 40px toolbar flush under the header with a full-width bottom line, rows
+ *   and their hairlines edge to edge.
+ * - Every other page is a column centred in the panel (.page-column): at most --page-width of
+ *   content (--page-max by default, --page-max-mid with .is-mid, --page-max-wide with .is-wide)
+ *   plus --page-pad on each side. Everything of the page lives inside it: its toolbar
+ *   (.column-toolbar), column headers, rows, hairlines, hover fills, the focus beam and empty
+ *   states. Nothing but the panel header touches the panel's edges. Pages may override
+ *   --page-width or the padding in their own sheet.
  */
 .page-column {
   --page-width: var(--page-max);
@@ -394,17 +401,32 @@
   margin-inline: auto;
   padding: var(--page-top) var(--page-pad) var(--page-bottom);
 }
+.page-column.is-mid {
+  --page-width: var(--page-max-mid);
+}
 .page-column.is-wide {
   --page-width: var(--page-max-wide);
 }
 /*
- * A list page whose rows would spread too thin (Projects, Notifications, Weekly review) keeps
- * its toolbar and hairlines full-bleed but insets the content of every row and the toolbar by
- * --list-inset, which centres it within --list-max. Use it in padding of elements whose
- * containing block is the full panel width: the percentage resolves against that.
+ * The toolbar of a column page is the column's first row, not the panel's 40px toolbar: 28px
+ * controls level with the column top, and a hairline beneath only as wide as the column. Ghost
+ * buttons at either end overhang by their padding so their label, not their box, sits on the
+ * column edge.
  */
-.page-list-capped {
-  --list-inset: max(0px, (100% - var(--list-max)) / 2);
+.column-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: calc(var(--control) + 12px);
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.column-toolbar > .button.ghost:first-child {
+  margin-left: -11px;
+}
+.column-toolbar > .button.ghost:last-child {
+  margin-right: -11px;
 }
 
 /* Header */
@@ -631,6 +653,7 @@
     --page-pad: 16px;
     --page-top: 20px;
     --page-bottom: 40px;
+    --row-bleed: 16px;
   }
   .sidebar {
     position: fixed;

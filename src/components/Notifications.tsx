@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Bell, Check, CheckCheck, Circle } from 'lucide-react';
 import type { MentionNotification } from '../../shared/types';
 import { useApp } from '../lib/context';
-import { navigate } from '../lib/model';
+import { fullDateTime, navigate } from '../lib/model';
 import { patch, post } from '../lib/api';
 import { Avatar } from './ui';
 import './notifications.css';
@@ -65,8 +65,8 @@ export default function Notifications({ tab }: { tab: string }) {
     }
   }
   return (
-    <section className="notifications-page page-list-capped" aria-label="Notifications">
-      <div className="notifications-toolbar">
+    <section className="notifications-page page-column" aria-label="Notifications">
+      <div className="column-toolbar notifications-toolbar">
         <div className="segmented" role="group" aria-label="Notification filters">
           <button type="button" aria-pressed={!all} onClick={() => navigate('notifications')}>
             Unread{' '}
@@ -123,10 +123,7 @@ export default function Notifications({ tab }: { tab: string }) {
                   </span>
                   <time
                     dateTime={notification.createdAt}
-                    title={created.toLocaleString(undefined, {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    })}
+                    title={fullDateTime(notification.createdAt)}
                   >
                     {compactTime(created)}
                   </time>
@@ -166,7 +163,7 @@ export default function Notifications({ tab }: { tab: string }) {
 function compactTime(date: Date) {
   const now = new Date();
   if (date.toDateString() === now.toDateString())
-    return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
   return date.toLocaleDateString('en-GB', {
     day: 'numeric',
     month: 'short',

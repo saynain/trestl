@@ -100,20 +100,24 @@
   --toolbar-height: 40px;
   --sidebar-width: 244px;
   --panel-gap: 8px;
-  /* Document pages (Home, People, Overview, Settings, the full-page item): content starts
-     --page-pad from the panel's left edge and its first heading --page-top below the header (or
-     the toolbar); --page-bottom keeps the last line off the panel edge. List pages start at
-     --row-pad below. Phones use 16 / 20 / 40px (shell.css). */
+  /* Column pages (everything but the work views): content starts at least --page-pad from the
+     panel's edges and its first row --page-top below the header; --page-bottom keeps the last
+     line off the panel edge. Work views start at --row-pad below. Phones use 16 / 20 / 40px
+     (shell.css). */
   --page-pad: 32px;
   --page-top: 32px;
   --page-bottom: 48px;
-  /* Document pages are centred in the panel up to a maximum content width (.page-column in
-     shell.css): --page-max for one reading column, --page-max-wide for a main column with a rail.
-     Narrower panels fill with --page-pad insets. Capped list pages (Projects, Notifications)
-     centre their row content within --list-max while hairlines stay full-bleed. */
+  /* Every page that is not a work view is centred in the panel up to a maximum content width
+     (.page-column in shell.css), and everything of the page (toolbar, hairlines, hover fills)
+     stays inside that column: --page-max for one reading column (Notifications, People),
+     --page-max-mid for long update text (Weekly review), --page-max-wide for a main column with a
+     rail or a table (Projects, Overview). Narrower panels fill with --page-pad insets. Rows in a
+     column bleed --row-bleed past its edges so their hover fill has room; text and hairlines
+     stay on the column's edges. */
   --page-max: 880px;
+  --page-max-mid: 1100px;
   --page-max-wide: 1280px;
-  --list-max: 1400px;
+  --row-bleed: 12px;
   /* Every full-bleed list and 40px toolbar starts at --row-pad. Lists reserve a 16px disclosure
      slot (empty when there is no disclosure) so leading glyphs line up at --row-glyph on every
      screen; the key or title column starts --row-glyph-gap after a 16px glyph. */

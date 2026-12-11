@@ -89,8 +89,8 @@ Legacy names (`--surface-alt`, `--hover`, `--accent-foreground`, `--accent-hover
 | `--row` / `--row-nav` / `--row-menu`                                       | 36 / 30 / 30px                                                                      |
 | `--header-height` / `--toolbar-height` / `--sidebar-width` / `--panel-gap` | 44 / 40 / 244 / 8px                                                                 |
 | `--page-pad` / `--page-top` / `--page-bottom`                              | 32 / 32 / 48px (16 / 20 / 40px at 760px and below): document page insets            |
-| `--page-max` / `--page-max-wide`                                           | 880 / 1280px: content width of a centred document page, single column / with a rail |
-| `--list-max`                                                               | 1400px: row content of a capped list page (Projects, Notifications)                 |
+| `--page-max` / `--page-max-mid` / `--page-max-wide`                        | 880 / 1100 / 1280px: content width of a centred column page                         |
+| `--row-bleed`                                                              | 12px (16px on phones): how far column rows overhang the column for their hover fill |
 | `--row-pad` / `--row-slot` / `--row-glyph` / `--row-text`                  | 16 (8 on phones) / 16 / pad + slot / glyph + 24px: list page edges                  |
 | `--ease`                                                                   | `cubic-bezier(0.2, 0, 0, 1)`                                                        |
 | `--duration-hover` / `--duration-pop` / `--duration-sheet`                 | 120 / 140 / 200ms                                                                   |
@@ -168,30 +168,60 @@ Focus-visible on any other element is a 2px `--accent` outline with a 1px offset
 
 ## Page kinds
 
-Every page is one of two kinds and must look deliberate from 1024px to 3440px wide.
+There are exactly two kinds of page, and a page is entirely one or the other at every window size,
+from 390px to 3440px wide. There are no hybrids: a page never centres its content while a line,
+band or toolbar of the same page still runs the full panel width.
 
-- **List pages** (work list, board, Gantt, Inbox, My work, Canvases, Projects, Notifications,
-  Weekly review) are full-bleed: toolbar and hairlines run edge to edge. The work list, board and
-  Gantt use the whole width. Pages whose rows would spread too thin add `.page-list-capped`
-  (`shell.css`): the toolbar and each row inset their content by `--list-inset`, which centres it
-  within `--list-max` (1400px; Weekly review sets 1100px for its long update text), while hairlines,
-  hover fills and the focus beam stay full-bleed.
-- **Document pages** (Home, People, project Overview, Resources, Roadmap, Administration and
-  Account settings, the full-page item) are **centred horizontally in the panel** with a maximum
-  width, never pinned to one side. The shared class is `.page-column` (`shell.css`): at most
-  `--page-width` of content (`--page-max`, or `--page-max-wide` with `.is-wide`) plus `--page-pad`
-  on each side, centred with auto margins. A panel narrower than that is filled with `--page-pad`
-  insets, so small windows and phones look as before. A page with a rail centres the column and the
-  rail together as one block:
-  - Overview: main column up to 880px, 48px gap, 300px rail (`.page-column.is-wide`).
-  - Settings: the 208px section list and the content column (up to 720px) centred together.
-  - Roadmap: toolbar full-bleed; heading, milestones, the three priority columns and the deferred
-    strip centred within `--page-max-wide` (presentation mode keeps the whole window).
-  - Full-page item: the 720px reading column and the 300px properties rail as one block; the
-    spare width's right half moves the rail in, so the left half still scrolls the conversation.
-  - Home: see the Home rail below.
-  - People: a `--page-max` column; the year's heatmap cells grow from 10px to 13px with the column
-    (container units) so the full year fills it.
+- **Work views** (the work list, Inbox, My work, saved views, the board, the Gantt and the
+  Canvases grid) are full-bleed: the 40px toolbar sits flush under the header with a full-width
+  bottom line, and rows and their hairlines run edge to edge.
+- **Every other page is a centred column, and everything that belongs to the page is inside it**
+  (Home, Projects, Weekly review, Notifications, People, project Overview, Resources, Roadmap,
+  Administration and Account settings, the full-page item). Toolbar, column headers, rows,
+  hairlines, hover fills, the focus beam and empty states all live within the column's width;
+  nothing of the page touches the panel's edges except the panel header. The shared class is
+  `.page-column` (`shell.css`): at most `--page-width` of content (`--page-max`, `--page-max-mid`
+  with `.is-mid`, or `--page-max-wide` with `.is-wide`) plus `--page-pad` on each side, centred with
+  auto margins, `--page-top` above the first row and `--page-bottom` below the last. A panel
+  narrower than that is filled with `--page-pad` insets, so these pages have the same insets as Home
+  at every size and never turn full-bleed on small windows.
+
+Inside a column:
+
+- **Toolbar.** A column page's toolbar is the column's first row (`.column-toolbar`), not the
+  panel's 40px toolbar: 28px controls level with the column top, then a hairline only as wide as
+  the column. Ghost buttons at either end overhang by their padding so their label sits on the
+  column edge.
+- **Rows** follow Home: the list bleeds `--row-bleed` (12px, 16px on phones) past the column on
+  both sides, so a row's rounded hover fill and its 2px focus beam have room, while the first glyph
+  or icon tile starts exactly on the column's left edge and the hairlines between rows are inset by
+  `--row-bleed`, as wide as the column. A hairline steps aside around a hovered or focused row.
+
+Per page:
+
+- Projects: a `--page-max-wide` column (`.page-column.is-wide`): a quiet toolbar row (the project
+  count, "Include archived" on the right when it applies), the column header row, then the rows.
+  The right 32px of every row is kept for the edit action, which appears on hover without moving
+  the Status, Progress, Target and Owner columns.
+- Weekly review: a `--page-max-mid` column (1100px, `.page-column.is-mid`) for long update text:
+  the search, health filter and summary row, then project sections separated by column-wide
+  hairlines.
+- Notifications: a `--page-max` column: the Unread/All switch and "Mark all as read" in one row,
+  then the rows (the unread dot hangs in the row bleed so avatars align whether or not a row is
+  unread); the empty state sits in the column.
+- Overview: main column up to 880px, 48px gap, 300px rail (`.page-column.is-wide`).
+- Settings: the 208px section list and the content column (up to 720px) centred together; on
+  phones the section tabs are the column's first row, with a column-wide hairline.
+- Roadmap: toolbar (actions on the right, hairline as wide as the column), heading, milestones,
+  the three priority columns and the deferred strip are one column within `--page-max-wide`.
+  Presentation mode keeps the whole window and print is unchanged.
+- Full-page item: the 720px reading column and the 300px properties rail as one block; the spare
+  width's right half moves the rail in, so the left half still scrolls the conversation. The
+  toolbar (Back, type, actions) is the block's first row, from the text's left edge to the rail's
+  right edge, and the rail has no full-height divider.
+- Home: see the Home rail below.
+- People: a `--page-max` column; the year's heatmap cells grow from 10px to 13px with the column
+  (container units) so the full year fills it.
 
 Dialogs, the command palette and popovers are centred or anchored on their own; the item sheet is a
 right-hand sheet of at most 980px at any window width.
@@ -291,7 +321,7 @@ left pane.
 | `src/styles/tokens.css`     | All tokens, light and dark                                                                                                                                                                                                                                                           |
 | `src/styles/base.css`       | Reset, element defaults, focus, selection, scrollbars, reduced motion                                                                                                                                                                                                                |
 | `src/styles/primitives.css` | Shared primitives listed above                                                                                                                                                                                                                                                       |
-| `src/styles/shell.css`      | Frame, sidebar, panel, header, page kinds (`.page-column`, `.page-list-capped`), zen mode, mobile drawer, presentation and print                                                                                                                                                     |
+| `src/styles/shell.css`      | Frame, sidebar, panel, header, page kinds (`.page-column`, `.column-toolbar`), zen mode, mobile drawer, presentation and print                                                                                                                                                       |
 | `src/lib/themes/themes.css` | Token mapping for the theme library's palettes                                                                                                                                                                                                                                       |
 | `src/desktop.css`           | macOS desktop adjustments                                                                                                                                                                                                                                                            |
 | `src/components/*.css`      | One sheet per area: `worklist`, `board`, `item`, `gantt`, `home`, `projects`, `project-updates`, `roadmap`, `canvases`, `notifications`, `people`, `settings`, `appearance`, `auth`, `command-palette`, `navigation`, `shortcuts`, `select`, `date-field` and smaller feature sheets |
