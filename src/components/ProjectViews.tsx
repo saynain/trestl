@@ -99,8 +99,8 @@ export function AllProjects() {
   const rows = projectTree(data.projects, showArchived);
   const archived = data.projects.filter((p) => p.status === 'archived').length;
   return (
-    <div className="projects-content page-list-capped">
-      <div className="projects-toolbar">
+    <div className="projects-content page-column is-wide">
+      <div className="column-toolbar">
         <span className="projects-count">
           {rows.length} {rows.length === 1 ? 'project' : 'projects'}
         </span>

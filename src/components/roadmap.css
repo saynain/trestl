@@ -4,7 +4,7 @@
  */
 .roadmap {
   --horizon-color: var(--status-progress);
-  padding: 0 var(--page-pad) 32px;
+  padding: var(--page-top) var(--page-pad) var(--page-bottom);
 }
 .horizon-next {
   --horizon-color: var(--status-review);
@@ -16,10 +16,11 @@
   --horizon-color: var(--faint);
 }
 
-/* The heading, milestones, columns and deferred strip are centred as one block within
-   --page-max-wide; the toolbar stays full-bleed. Presentation keeps the whole window. */
+/* A document page: the toolbar, heading, milestones, columns and deferred strip are centred as
+   one column within --page-max-wide. Presentation keeps the whole window. */
 .roadmap:not(.is-presenting)
   > :is(
+    .roadmap-toolbar,
     .roadmap-heading,
     .roadmap-milestones,
     .roadmap-columns,
@@ -30,14 +31,15 @@
   margin-inline: auto;
 }
 
-/* Toolbar: one 40px row, full-bleed under the header. */
+/* Toolbar: the column's first row, actions on the right, with a hairline only as wide as the
+   column (the .column-toolbar grammar in shell.css). */
 .roadmap-toolbar {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  height: var(--toolbar-height);
-  margin: 0 calc(-1 * var(--page-pad)) 32px;
-  padding: 0 12px 0 var(--row-pad);
+  min-height: calc(var(--control) + 12px);
+  margin-bottom: 32px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
 }
 .roadmap-toolbar > div {
@@ -714,16 +716,11 @@
   }
 }
 @media (max-width: 800px) {
-  .roadmap,
   .roadmap.is-presenting {
-    padding: 0 16px 24px;
-  }
-  .roadmap.is-presenting {
-    padding-top: 16px;
+    padding: 16px 16px 24px;
   }
   .roadmap-toolbar {
-    margin: 0 -16px 20px;
-    padding: 0 8px;
+    margin-bottom: 20px;
     overflow-x: auto;
     justify-content: flex-start;
     scrollbar-width: none;

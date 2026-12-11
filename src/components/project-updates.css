@@ -125,19 +125,14 @@
   font-size: var(--text-sm);
 }
 
-/* Weekly review */
+/* Weekly review: a centred column (.page-column.is-mid) for long update text. The search and
+   health filter row (.column-toolbar), the summary and the project sections all stay within it;
+   sections are separated by hairlines as wide as the column. */
 .weekly-review {
-  /* Long update text reads best in a centred 1100px column; hairlines stay full-bleed. */
-  --list-max: 1100px;
   min-width: 0;
 }
 .review-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: var(--toolbar-height);
-  padding: 0 calc(16px + var(--list-inset, 0px)) 0 calc(var(--row-pad) + var(--list-inset, 0px));
-  border-bottom: 1px solid var(--border);
+  justify-content: flex-start;
 }
 /* Borderless until focused: its icon, not its box, sits on the row edge. */
 .review-search {
@@ -180,10 +175,12 @@
 }
 .review-project {
   min-width: 0;
-  /* No disclosure: the project tile sits on --row-glyph like every list glyph. */
-  padding: 0 calc(16px + var(--list-inset, 0px)) 20px
-    calc(var(--row-glyph) + var(--list-inset, 0px));
+  /* The project tile sits on the column's left edge. */
+  padding: 4px 0 20px;
   border-bottom: 1px solid var(--border);
+}
+.review-project:last-child {
+  border-bottom: 0;
 }
 .review-project-heading {
   display: flex;
@@ -396,13 +393,10 @@
   font-size: var(--text-sm);
 }
 .weekly-review > .empty-state {
-  padding-left: calc(16px + var(--list-inset, 0px));
+  padding: 24px 0 0;
 }
 
 @media (max-width: 760px) {
-  .review-toolbar {
-    padding: 0 8px 0 12px;
-  }
   .review-search {
     width: auto;
     flex: 1;

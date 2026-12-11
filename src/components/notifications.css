@@ -19,23 +19,18 @@
   line-height: 15px;
   font-variant-numeric: tabular-nums;
 }
+/* The notifications page is a centred column (.page-column): the Unread/All switch and "Mark all
+   as read" are its first row (.column-toolbar), then the rows. Rows bleed --row-bleed past the
+   column so their hover fill has room, as Home's do; the avatar and the hairlines stay on the
+   column edges and the unread dot hangs in the bleed. */
 .notifications-page {
   min-width: 0;
-}
-.notifications-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: var(--toolbar-height);
-  padding: 0 calc(12px + var(--list-inset, 0px)) 0 calc(var(--row-pad) + var(--list-inset, 0px));
-  border-bottom: 1px solid var(--border);
 }
 .notifications-toolbar .segmented .count-badge {
   font-size: var(--text-xs);
 }
 .notifications-list {
-  margin: 0;
+  margin: 4px calc(-1 * var(--row-bleed)) 0;
   padding: 0;
   list-style: none;
 }
@@ -45,10 +40,24 @@
   align-items: center;
   gap: 4px;
   height: 40px;
-  /* On a wide panel the row content is centred within --list-max (shell.css). */
-  padding: 0 calc(12px + var(--list-inset, 0px)) 0 var(--list-inset, 0px);
-  border-bottom: 1px solid var(--border);
+  padding: 0 8px 0 var(--row-bleed);
+  border-radius: var(--radius);
   transition: background-color var(--duration-hover);
+}
+.notification-row + .notification-row::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: var(--row-bleed);
+  left: var(--row-bleed);
+  height: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+/* The hairline steps aside around a hovered or focused row. */
+.notification-row:is(:hover, :focus-within)::after,
+.notification-row:is(:hover, :focus-within) + .notification-row::after {
+  opacity: 0;
 }
 .notification-row:hover {
   background: var(--surface);
@@ -59,10 +68,11 @@
 .notification-row:has(.notification-open:focus-visible)::before {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 8px;
+  bottom: 8px;
   left: 0;
   width: 2px;
+  border-radius: 0 2px 2px 0;
   background: var(--accent);
 }
 .notification-open {
@@ -72,7 +82,7 @@
   gap: 8px;
   min-width: 0;
   height: 100%;
-  padding: 0 4px 0 var(--row-pad);
+  padding: 0 4px 0 0;
   color: var(--text);
   text-align: left;
 }
@@ -83,8 +93,10 @@
   flex-shrink: 0;
   width: 6px;
   height: 6px;
-  /* Centred in the 16px slot before the glyph: 5 + 6 + 5, less the 8px gap. */
-  margin: 0 -3px 0 5px;
+  /* Hangs in the bleed left of the column edge, between the focus beam and the avatar, so the
+     avatar starts on the edge whether or not the row is unread: 6px wide, ending 2px before the
+     edge, pulled back by the 8px gap. */
+  margin: 0 calc(var(--row-bleed) / 2 - 12px) 0 calc(-1 * (var(--row-bleed) / 2 + 2px));
   border-radius: 50%;
 }
 .notification-row.unread .notification-dot {
@@ -140,7 +152,7 @@
   opacity: 1;
 }
 .notifications-empty {
-  padding-left: calc(16px + var(--list-inset, 0px));
+  padding: 24px 0 0;
 }
 .notifications-empty h2 {
   color: var(--text);
@@ -165,7 +177,6 @@
 @media (max-width: 760px) {
   .notification-row {
     height: 52px;
-    padding-right: calc(8px + var(--list-inset, 0px));
   }
   .notification-content {
     flex-direction: column;

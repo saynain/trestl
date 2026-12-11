@@ -243,8 +243,8 @@ export function WeeklyReview() {
     );
   });
   return (
-    <div className="weekly-review page-list-capped">
-      <div className="review-toolbar">
+    <div className="weekly-review page-column is-mid">
+      <div className="column-toolbar review-toolbar">
         <label className="review-search">
           <Search size={15} aria-hidden="true" />
           <input

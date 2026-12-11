@@ -84,16 +84,35 @@
   min-height: 0;
   outline: none;
 }
-.item-page .item-sheet-header {
-  height: var(--toolbar-height);
-  padding: 0 12px 0 8px;
+/* A document page. The 720px reading column and the 300px properties rail are centred together
+   as one block: the rail moves in by the spare width's right half and the column sits against
+   it, so the left half still scrolls the conversation. A panel narrower than the block is filled.
+   The toolbar is the block's first row: it runs from the text's left edge to the rail's right
+   edge, with a hairline only that wide, and the rail has no full-height divider. */
+.item-page {
+  --item-side: max(0px, (100% - 720px - 300px) / 2);
+  --item-text-inset: var(--page-pad);
 }
-/* The 720px reading column and the 300px properties rail are centred together as one block: the
-   rail moves in by the spare width's right half and the column sits against it, so the left half
-   still scrolls the conversation. A panel narrower than the block is filled as before. */
+.item-page .item-sheet-header {
+  height: auto;
+  min-height: calc(var(--control) + 12px);
+  margin: var(--page-top) calc(var(--item-side) + 12px) 0
+    calc(var(--item-side) + var(--item-text-inset));
+  padding: 0 0 12px;
+}
+.item-page .item-sheet-header > .item-back {
+  margin-left: -6px;
+}
+.item-page .item-sheet-header > :last-child {
+  margin-right: -6px;
+}
 .item-page .item-detail {
   grid-template-columns: minmax(0, 1fr) 300px;
-  padding-right: max(0px, (100% - 720px - 300px) / 2);
+  padding-right: var(--item-side);
+}
+.item-page .item-properties {
+  padding-top: var(--page-top);
+  border-left: 0;
 }
 .item-page .item-main {
   margin-right: 0;
@@ -1671,6 +1690,9 @@ label.project-member:hover {
   .item-main {
     padding-inline: min(24px, var(--page-pad));
   }
+  .item-page {
+    --item-text-inset: min(24px, var(--page-pad));
+  }
 }
 @media (max-width: 760px) {
   /* 32px touch targets for the rail and composer property controls. */
@@ -1713,6 +1735,11 @@ label.project-member:hover {
     padding: 8px 16px 12px;
     border-bottom: 1px solid var(--border);
     border-left: 0;
+  }
+  /* On the full page the properties' hairline stays within the column. */
+  .item-page .item-properties {
+    margin-inline: var(--page-pad);
+    padding-inline: 0;
   }
   .mobile-property-toggle {
     display: inline-flex;
