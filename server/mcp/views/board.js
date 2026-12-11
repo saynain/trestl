@@ -164,13 +164,9 @@
                     )
                   : null,
                 !folded && column.total !== null && column.total > column.items.length && webUrl
-                  ? h(
-                      'button',
-                      {
-                        type: 'button',
-                        class: 'more',
-                        on: { click: () => T.openLink(webUrl).catch(() => undefined) },
-                      },
+                  ? T.externalLink(
+                      webUrl,
+                      { class: 'more' },
                       `${column.total - column.items.length} more in Trestl`,
                     )
                   : null,

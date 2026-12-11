@@ -27,13 +27,15 @@ export async function createTokenGateway(db: Database, origin: string) {
     if (await validGatewayToken(db, request.headers.authorization, origin))
       return reply.code(202).send();
     // The proxy passes this answer on: the same challenge the app sends on /mcp, so an MCP
-    // client with an expired token refreshes it or discovers how to sign in.
+    // client with an expired token refreshes it or discovers how to sign in. A token that was
+    // sent but is not valid adds error="invalid_token" (RFC 6750 section 3.1); none sent, no error.
     const base = new URL(origin).origin;
+    const sent = /^Bearer \S/i.test(request.headers.authorization ?? '');
     return reply
       .code(401)
       .header(
         'WWW-Authenticate',
-        `Bearer scope="read write"${oauthAllowed(base, false) ? `, resource_metadata="${resourceMetadataOf(base)}"` : ''}`,
+        `Bearer ${sent ? 'error="invalid_token", ' : ''}scope="read write"${oauthAllowed(base, false) ? `, resource_metadata="${resourceMetadataOf(base)}"` : ''}`,
       )
       .send();
   });

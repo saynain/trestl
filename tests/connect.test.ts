@@ -2,16 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   base64Json,
+  claudeConnectorLink,
   classifyHost,
+  clientForName,
   connectGuide,
+  connectionLifetime,
+  connectionSummary,
+  connectorName,
+  connectRequests,
   cursorInstallLink,
-  fallbackInfo,
   hostedProblem,
+  infoUnavailable,
   initialClient,
   joinNames,
   readConnectTab,
+  requestActions,
   saveConnectTab,
   shellQuote,
+  tabOf,
+  vscodeInstallLink,
   type ConnectClient,
   type McpInfo,
 } from '../src/lib/connect.ts';
@@ -45,9 +54,13 @@ const all: ConnectClient[] = [
   'codex',
   'cursor',
   'vscode',
+  'grok',
+  'opencode',
   'any',
   'cli',
 ];
+const decodeVscode = (href: string) =>
+  JSON.parse(decodeURIComponent(href.replace(/^vscode(-insiders)?:mcp\/install\?/, '')));
 const decodeCursor = (href: string) => {
   const config = new URL(href.replace('cursor://', 'https://')).searchParams.get('config')!;
   return JSON.parse(Buffer.from(config, 'base64').toString('utf8'));
@@ -73,28 +86,14 @@ test('hosts are classified as public, private or loopback', () => {
     assert.equal(classifyHost(host), 'public', host);
 });
 
-test('an older server without the info route gets its address and token access', () => {
-  assert.deepEqual(fallbackInfo('http://192.168.1.20:4317', false), {
-    url: 'http://192.168.1.20:4317/api/v1/mcp',
-    origin: 'http://192.168.1.20:4317',
-    oauth: false,
-    desktop: false,
-    https: false,
-    reach: 'private',
-    legacy: true,
-  });
-  const guide = connectGuide('claude-code', fallbackInfo('https://x.example.com', false), options);
-  assert.deepEqual(guide.terminal, [
-    'trestl login --url https://x.example.com',
-    'claude mcp add --scope user trestl -- trestl mcp',
-  ]);
-  assert.match(guide.token!.code, /--header "Authorization: Bearer <token>"$/);
+test('without connection details the page says why instead of guessing an address', () => {
+  // The website demo's mock API refuses the info route with its own explanation.
   assert.equal(
-    connectGuide('claude', fallbackInfo('https://x.example.com', false), options).notice?.includes(
-      'app sign-in',
-    ),
-    true,
+    infoUnavailable(new Error('This needs your own Trestl installation.')),
+    'This needs your own Trestl installation.',
   );
+  assert.match(infoUnavailable(null), /^Could not load the connection details/);
+  assert.match(infoUnavailable(new Error('  ')), /^Could not load the connection details/);
 });
 
 test('shell quoting leaves plain URLs alone and quotes everything else safely', () => {
@@ -123,32 +122,88 @@ test('base64 payloads decode to the right JSON', () => {
 
 test('every client has copy-paste commands for a public HTTPS installation', () => {
   const g = (client: ConnectClient) => connectGuide(client, publicInfo, options);
+  const encoded = encodeURIComponent('https://projects.example.com/mcp');
   assert.deepEqual(g('claude').link, {
-    label: 'Open Claude connectors',
-    href: 'https://claude.ai/customize/connectors',
+    label: 'Add Trestl to Claude',
+    href: `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Trestl&connectorUrl=${encoded}`,
   });
+  assert.deepEqual(g('claude').altLinks, [
+    {
+      label: 'Add for your organization',
+      href: `https://claude.ai/admin-settings/connectors?modal=add-custom-connector&connectorName=Trestl&connectorUrl=${encoded}`,
+    },
+  ]);
+  // The address field stays as the fallback when the link opens only the connectors page.
+  assert.equal(g('claude').field!.value, 'https://projects.example.com/mcp');
+  assert.match(g('claude').steps[1], /Automatic registration \(DCR\)/);
   assert.equal(g('claude').notice, undefined);
   assert.deepEqual(g('chatgpt').link, {
-    label: 'Open ChatGPT',
+    label: 'Open ChatGPT Plugins',
     href: 'https://chatgpt.com/plugins',
+  });
+  assert.match(g('chatgpt').steps.join(' '), /Add custom MCP server/);
+  assert.match(g('chatgpt').steps.join(' '), /leave the client ID and secret empty/);
+  assert.match(g('chatgpt').steps.join(' '), /Dynamic Client Registration \(DCR\)/);
+  assert.deepEqual(g('grok').link, {
+    label: 'Open Grok connectors',
+    href: 'https://grok.com/connectors',
   });
   assert.deepEqual(g('claude-code').terminal, [
     'claude mcp add --transport http --scope user trestl https://projects.example.com/mcp',
     'claude mcp login trestl',
   ]);
+  assert.match(g('claude-code').footnote!, /claude mcp login --no-browser trestl/);
+  // `codex mcp add` signs in by itself; a second login line would make a second connection
+  // (checked with Codex 0.175.0 against a real server).
   assert.deepEqual(g('codex').terminal, [
     'codex mcp add trestl --url https://projects.example.com/mcp',
-    'codex mcp login trestl',
   ]);
+  assert.match(g('codex').footnote!, /`codex mcp login trestl`/);
+  assert.match(g('codex').lead, /The Codex IDE extension uses the same setup\./);
+  assert.equal(g('cursor').link!.label, 'Add Trestl to Cursor');
   assert.deepEqual(decodeCursor(g('cursor').link!.href), {
     url: 'https://projects.example.com/mcp',
   });
+  assert.match(
+    g('cursor').steps[1],
+    /Cursor Settings → Tools & MCP, choose Connect next to trestl/,
+  );
   assert.deepEqual(JSON.parse(g('cursor').snippets[0].code), {
     mcpServers: { trestl: { url: 'https://projects.example.com/mcp' } },
   });
-  assert.deepEqual(g('vscode').terminal, [
-    `code --add-mcp '{"name":"trestl","type":"http","url":"https://projects.example.com/mcp"}'`,
+  assert.equal(g('vscode').heading, 'Use Trestl in GitHub Copilot');
+  assert.equal(g('vscode').link!.label, 'Add Trestl to VS Code');
+  assert.match(g('vscode').link!.href, /^vscode:mcp\/install\?/);
+  assert.deepEqual(decodeVscode(g('vscode').link!.href), {
+    name: 'trestl',
+    type: 'http',
+    url: 'https://projects.example.com/mcp',
+  });
+  assert.match(g('vscode').altLinks![0].href, /^vscode-insiders:mcp\/install\?/);
+  assert.deepEqual(
+    g('vscode').snippets.map((snippet) => snippet.code),
+    [
+      `code --add-mcp '{"name":"trestl","type":"http","url":"https://projects.example.com/mcp"}'`,
+      JSON.stringify(
+        { servers: { trestl: { type: 'http', url: 'https://projects.example.com/mcp' } } },
+        null,
+        2,
+      ),
+    ],
+  );
+  assert.match(g('vscode').footnote!, /Copilot Business or Enterprise/);
+  assert.deepEqual(g('opencode').terminal, [
+    'opencode mcp add --global trestl --url https://projects.example.com/mcp',
+    'opencode mcp auth trestl',
   ]);
+  assert.deepEqual(JSON.parse(g('opencode').snippets[0].code), {
+    $schema: 'https://opencode.ai/config.json',
+    mcp: { servers: { trestl: { type: 'remote', url: 'https://projects.example.com/mcp' } } },
+  });
+  assert.deepEqual(JSON.parse(g('any').config!.code), {
+    mcpServers: { trestl: { type: 'http', url: 'https://projects.example.com/mcp' } },
+  });
+  assert.match(g('any').lead, /No client ID or secret is needed\./);
   assert.deepEqual(g('any').field, {
     label: 'Server address',
     value: 'https://projects.example.com/mcp',
@@ -175,6 +230,11 @@ test('every client has copy-paste commands for a public HTTPS installation', () 
     ])
       assert.doesNotMatch(line, /^\$ /, `${client} copies without a prompt`);
     assert.equal(guide.note, undefined, `${client} has no plain-HTTP warning on HTTPS`);
+    if (client !== 'cli') {
+      assert.ok(guide.steps.length, `${client} has steps`);
+      assert.match(guide.intro!, /opens a Trestl sign-in page/, client);
+    }
+    if (client !== 'cli' && client !== 'any') assert.match(guide.docs!, /^https:\/\//, client);
   }
   assert.match(
     g('codex').token!.code,
@@ -182,9 +242,95 @@ test('every client has copy-paste commands for a public HTTPS installation', () 
   );
 });
 
+test('the Claude connector keeps an installation’s own name', () => {
+  assert.equal(connectorName(undefined), 'Trestl');
+  assert.equal(connectorName('Trestl'), 'Trestl');
+  assert.equal(connectorName(' trestl '), 'Trestl');
+  assert.equal(connectorName('Acme'), 'Trestl (Acme)');
+  assert.equal(connectorName('Acme  Trestl'), 'Acme Trestl');
+  const guide = connectGuide('claude', publicInfo, { ...options, installationName: 'Acme & Co' });
+  assert.equal(new URL(guide.link!.href).searchParams.get('connectorName'), 'Trestl (Acme & Co)');
+  assert.equal(
+    new URL(claudeConnectorLink('https://x.example/mcp?a=1&b=2', 'T')).searchParams.get(
+      'connectorUrl',
+    ),
+    'https://x.example/mcp?a=1&b=2',
+  );
+  assert.deepEqual(decodeVscode(vscodeInstallLink({ type: 'http', url: 'https://x/mcp' }, true)), {
+    name: 'trestl',
+    type: 'http',
+    url: 'https://x/mcp',
+  });
+});
+
+test('requests follow the selected app and quote safely for a shell', () => {
+  const coding = connectRequests('claude-code', 'Platform');
+  assert.equal(coding.length, 4);
+  assert.match(coding[2].prompt, /^Summarise where Platform stands/);
+  assert.match(coding[3].prompt, /hand it off with the pull request/);
+  // Chat apps do not get the repository request.
+  assert.equal(connectRequests('claude', null).length, 3);
+  assert.match(connectRequests('chatgpt', null)[2].prompt, /\[project\]/);
+  assert.deepEqual(connectRequests('cli'), []);
+
+  const claude = requestActions('claude', publicInfo, 'What is ready?');
+  const query = new URL(claude.tryIn!.href).searchParams.get('q')!;
+  assert.equal(claude.tryIn!.label, 'Try in Claude');
+  assert.match(claude.tryIn!.href, /^https:\/\/claude\.ai\/new\?q=/);
+  assert.equal(
+    query,
+    'What is ready?\n\nIf Trestl is not connected, ask me to connect it from https://projects.example.com/#/connect?tab=claude first.',
+  );
+  assert.match(
+    requestActions('chatgpt', publicInfo, 'x').tryIn!.href,
+    /^https:\/\/chatgpt\.com\/\?q=/,
+  );
+  assert.match(requestActions('grok', publicInfo, 'x').tryIn!.href, /^https:\/\/grok\.com\/\?q=/);
+  // A hosted app that cannot reach this installation gets no "Try in" link.
+  assert.deepEqual(requestActions('claude', privateInfo, 'x'), {});
+  assert.deepEqual(requestActions('grok', desktopInfo, 'x'), {});
+  assert.deepEqual(requestActions('claude-code', privateInfo, "Fix Bob's bug"), {
+    command: `claude 'Fix Bob'\\''s bug'`,
+  });
+  assert.deepEqual(requestActions('codex', publicInfo, 'Use $HOME and `ls`'), {
+    command: "codex 'Use $HOME and `ls`'",
+  });
+  assert.deepEqual(requestActions('opencode', publicInfo, 'Hi'), {
+    command: "opencode --prompt 'Hi'",
+  });
+  assert.deepEqual(requestActions('cursor', publicInfo, 'Hi'), {});
+});
+
+test('connections are counted per app and say how long they last', () => {
+  assert.equal(connectionSummary([]), '');
+  assert.equal(
+    connectionSummary(['Claude Code', 'Claude Code', 'Cursor']),
+    'Claude Code ×2 and Cursor',
+  );
+  assert.equal(connectionSummary(['Claude', ' Claude ']), 'Claude ×2');
+  assert.equal(
+    connectionLifetime(30, []),
+    'A connection ends 30 days after you approve it. The app then asks you to sign in again.',
+  );
+  assert.match(
+    connectionLifetime(undefined, [
+      { createdAt: '2026-12-01T10:00:00Z', expiresAt: '2026-12-15T10:00:00Z' },
+    ]),
+    /^A connection ends 14 days after/,
+  );
+  assert.match(connectionLifetime(1, []), /ends 1 day after/);
+  // Older rows without an end date: nothing to say.
+  assert.equal(connectionLifetime(undefined, [{ createdAt: '2026-12-01T10:00:00Z' }]), '');
+  assert.equal(clientForName('Claude Code'), 'claude-code');
+  assert.equal(clientForName('claude-code'), 'claude-code');
+  assert.equal(clientForName('Claude'), 'claude');
+  assert.equal(clientForName('Visual Studio Code'), 'vscode');
+  assert.equal(clientForName('My script'), null);
+});
+
 test('on a private network, hosted apps explain why and local tools still sign in', () => {
   const g = (client: ConnectClient) => connectGuide(client, privateInfo, options);
-  for (const client of ['claude', 'chatgpt'] as const) {
+  for (const client of ['claude', 'chatgpt', 'grok'] as const) {
     assert.equal(hostedProblem(privateInfo, client), 'not-public');
     const guide = g(client);
     assert.equal(guide.link, undefined);
@@ -192,7 +338,7 @@ test('on a private network, hosted apps explain why and local tools still sign i
       guide.notice!,
       /public HTTPS address\. It is currently http:\/\/192\.168\.1\.20:4317\.$/,
     );
-    assert.equal(guide.instead!.client, client === 'claude' ? 'claude-code' : 'codex');
+    assert.equal(guide.instead!.client, client === 'chatgpt' ? 'codex' : 'claude-code');
   }
   assert.match(g('claude').notice!, /^Claude connects from Anthropic’s servers/);
   assert.deepEqual(g('claude-code').terminal, [
@@ -206,10 +352,7 @@ test('on a private network, hosted apps explain why and local tools still sign i
 
 test('loopback installations sign in locally without the plain-HTTP warning', () => {
   const guide = connectGuide('codex', loopbackInfo, options);
-  assert.deepEqual(guide.terminal, [
-    'codex mcp add trestl --url http://127.0.0.1:4317/mcp',
-    'codex mcp login trestl',
-  ]);
+  assert.deepEqual(guide.terminal, ['codex mcp add trestl --url http://127.0.0.1:4317/mcp']);
   assert.equal(guide.note, undefined);
   assert.equal(hostedProblem(loopbackInfo, 'claude'), 'not-public');
 });
@@ -234,7 +377,7 @@ test('an origin with a path or port keeps them, and Claude needs port 443', () =
 
 test('the desktop app uses the Trestl CLI for every local tool and explains hosted apps', () => {
   const g = (client: ConnectClient) => connectGuide(client, desktopInfo, options);
-  for (const client of ['claude', 'chatgpt'] as const) {
+  for (const client of ['claude', 'chatgpt', 'grok'] as const) {
     assert.equal(hostedProblem(desktopInfo, client), 'desktop');
     assert.match(g(client).notice!, /^Trestl Desktop runs only on this computer/);
     assert.equal(g(client).field, null);
@@ -249,9 +392,20 @@ test('the desktop app uses the Trestl CLI for every local tool and explains host
   ]);
   assert.deepEqual(g('cursor').terminal, ['trestl login --desktop']);
   assert.deepEqual(decodeCursor(g('cursor').link!.href), { command: 'trestl', args: ['mcp'] });
-  assert.deepEqual(g('vscode').terminal, [
-    'trestl login --desktop',
+  assert.deepEqual(g('vscode').terminal, ['trestl login --desktop']);
+  assert.deepEqual(decodeVscode(g('vscode').link!.href), {
+    name: 'trestl',
+    type: 'stdio',
+    command: 'trestl',
+    args: ['mcp'],
+  });
+  assert.equal(
+    g('vscode').snippets[0].code,
     `code --add-mcp '{"name":"trestl","type":"stdio","command":"trestl","args":["mcp"]}'`,
+  );
+  assert.deepEqual(g('opencode').terminal, [
+    'trestl login --desktop',
+    'opencode mcp add --global trestl -- trestl mcp',
   ]);
   assert.deepEqual(g('any').field, { label: 'Command', value: 'trestl mcp' });
   assert.deepEqual(g('cli').sections![1].lines, ['trestl login --desktop']);
@@ -273,6 +427,10 @@ test('the tab comes from the address, then the saved choice, then what works her
   assert.equal(initialClient('cursor', 'codex', publicInfo), 'cursor');
   assert.equal(initialClient('other', null, publicInfo), 'vscode');
   assert.equal(initialClient('other', 'any', publicInfo), 'any');
+  assert.equal(initialClient('other', 'grok', publicInfo), 'grok');
+  assert.equal(initialClient('copilot', null, publicInfo), 'vscode');
+  assert.equal(tabOf('opencode'), 'other');
+  assert.equal(tabOf('codex'), 'codex');
   assert.equal(initialClient('nonsense', 'codex', publicInfo), 'codex');
   assert.equal(initialClient(null, null, publicInfo), 'claude');
   assert.equal(initialClient(null, null, privateInfo), 'claude-code');

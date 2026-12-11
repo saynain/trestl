@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
 import { migrateItemIdentifiers } from './item-identifiers.ts';
+import { connectionDays } from './oauth/lifetime.ts';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
@@ -137,6 +138,13 @@ export async function openDatabase(
     resource TEXT NOT NULL, offline BOOLEAN NOT NULL, created_at TIMESTAMPTZ NOT NULL,
     last_used_at TIMESTAMPTZ, revoked_at TIMESTAMPTZ)`);
   await db.query('CREATE INDEX IF NOT EXISTS oauth_grants_user ON oauth_grants(user_id)');
+  // Every connection ends a fixed time after approval (OAUTH_CONNECTION_DAYS). Connections
+  // made before this column existed end that long after they were made.
+  await db.query('ALTER TABLE oauth_grants ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ');
+  await db.query(
+    'UPDATE oauth_grants SET expires_at = created_at + make_interval(days => $1::integer) WHERE expires_at IS NULL',
+    [connectionDays()],
+  );
   await db.query(`CREATE TABLE IF NOT EXISTS oauth_codes (
     hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL,
     code_challenge TEXT NOT NULL, user_id TEXT NOT NULL, workspace_id TEXT NOT NULL,

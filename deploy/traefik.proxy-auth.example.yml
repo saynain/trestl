@@ -31,6 +31,17 @@ http:
       tls: {}
       middlewares: [trestl-strip-identity]
       service: trestl
+    trestl-icons:
+      # AI apps fetch a connector's icon without signing in. Behind sign-in they would get the
+      # login page instead of Trestl's mark. These files are public in every installation.
+      rule: >-
+        Host(`{{ env "TRESTL_PUBLIC_HOST" }}`) && (Path(`/favicon.ico`) || Path(`/favicon.png`)
+        || Path(`/favicon.svg`) || Path(`/apple-touch-icon.png`))
+      priority: 235
+      entryPoints: [websecure]
+      tls: {}
+      middlewares: [trestl-strip-identity]
+      service: trestl
     trestl-mcp-token:
       # Like trestl-api-token: an unknown, revoked or expired token gets 401 at the gateway.
       rule: 'Host(`{{ env "TRESTL_PUBLIC_HOST" }}`) && Path(`/mcp`) && HeaderRegexp(`Authorization`, `(?i)^Bearer .+$`)'

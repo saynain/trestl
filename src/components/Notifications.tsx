@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Bell, Check, CheckCheck, Circle } from 'lucide-react';
 import type { MentionNotification } from '../../shared/types';
+import { viaText, viaTitle } from '../../shared/via';
 import { useApp } from '../lib/context';
 import { fullDateTime, navigate } from '../lib/model';
 import { patch, post } from '../lib/api';
@@ -115,8 +116,11 @@ export default function Notifications({ tab }: { tab: string }) {
                   <Avatar user={actor} size={20} />
                   <span className="notification-content">
                     <span className="notification-action">
-                      <strong>{actorName}</strong> mentioned you in{' '}
-                      {notification.activityId ? 'a comment' : 'a description'}
+                      <strong>{actorName}</strong>{' '}
+                      {notification.via && (
+                        <span title={viaTitle(notification.via)}>{viaText(notification.via)} </span>
+                      )}
+                      mentioned you in {notification.activityId ? 'a comment' : 'a description'}
                     </span>
                     <code>{item.identifier}</code>
                     <span className="notification-item">{item.title}</span>

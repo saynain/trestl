@@ -788,6 +788,11 @@ a.item-crumb:hover {
   border-radius: var(--radius-md);
   background: var(--accent-soft);
 }
+/* "via Claude Code": the app or token a change came through. Quiet, like the time beside it. */
+.item-comment-content > header .item-via {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
 .item-comment-origin {
   display: inline-flex;
   align-items: center;

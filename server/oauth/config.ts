@@ -8,7 +8,10 @@ import { BlockList, isIP } from 'node:net';
 import type { Store } from '../db.ts';
 import { authSettings } from '../auth-settings.ts';
 
+export { connectionDays, connectionLifetimeMs } from './lifetime.ts';
+
 export const accessLifetimeSeconds = 3600;
+/** An unused refresh token lapses after this; the connection's own end comes first by default. */
 export const refreshLifetimeMs = 60 * 86400_000;
 export const codeLifetimeMs = 60_000;
 /** A rotated-out refresh token still returns the same new pair for this long. */
@@ -119,7 +122,30 @@ export function oauthAllowed(origin: string | null, desktop: boolean): origin is
   return url.protocol === 'https:' || reachOf(url.hostname) !== 'public';
 }
 
+/** The scopes Trestl grants. `write` includes `read`. */
+export const supportedScopes = ['read', 'write'] as const;
+
+/**
+ * The known scopes in a space-separated scope string, in order, without duplicates. Anything
+ * else (`openid`, `profile`, `email`, `offline_access`, free text) is dropped, never granted
+ * or echoed (RFC 6749 §3.3 lets the server grant less than asked and say so).
+ */
+export function knownScopesOf(value: string | undefined | null) {
+  const parts = (value ?? '').split(' ');
+  return supportedScopes.filter((scope) => parts.includes(scope));
+}
+
+/**
+ * `OAUTH_CLIENT_METADATA=off`: never fetch client metadata documents, for servers without
+ * outbound internet. Apps then register (RFC 7591) instead. On by default.
+ */
+export const clientMetadataEnabled = () =>
+  (process.env.OAUTH_CLIENT_METADATA ?? '').trim().toLowerCase() !== 'off';
+
 export const resourceOf = (origin: string) => `${origin}/mcp`;
+
+/** The installation's own Connect page: the documentation both metadata documents link to. */
+export const connectPageOf = (origin: string) => `${origin}/#/connect`;
 
 /** The protected resource metadata document for `resourceOf(origin)` (RFC 9728 §3.1). */
 export const resourceMetadataOf = (origin: string) =>

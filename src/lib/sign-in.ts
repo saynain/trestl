@@ -11,3 +11,12 @@ export function providerStartUrl(pathname: string, search: string) {
     return `${start}?return_to=${encodeURIComponent(pathname + search)}`;
   return start;
 }
+
+/**
+ * The consent page address to come back to, or null. The sign-in page sends it as a form
+ * POST to the start address rather than in the query: encoded once more, a long consent
+ * address could pass the 16 KB limit on request headers.
+ */
+export function providerReturnTo(pathname: string, search: string) {
+  return pathname === '/oauth/authorize' && search.length > 1 ? pathname + search : null;
+}

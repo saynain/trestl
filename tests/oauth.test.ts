@@ -170,6 +170,7 @@ test('metadata documents come from the configured origin, never the Host header'
       scopes_supported: ['read', 'write'],
       bearer_methods_supported: ['header'],
       resource_name: 'Acme',
+      resource_documentation: `${origin}/#/connect`,
     });
   }
   for (const url of [
@@ -184,9 +185,11 @@ test('metadata documents come from the configured origin, never the Host header'
     assert.equal(metadata.revocation_endpoint, `${origin}/oauth/revoke`);
     assert.deepEqual(metadata.code_challenge_methods_supported, ['S256']);
     assert.deepEqual(metadata.token_endpoint_auth_methods_supported, ['none']);
-    assert.deepEqual(metadata.scopes_supported, ['read', 'write', 'offline_access']);
+    // Every connection gets a refresh token, so offline_access is not offered as a scope.
+    assert.deepEqual(metadata.scopes_supported, ['read', 'write']);
     assert.equal(metadata.client_id_metadata_document_supported, true);
     assert.equal(metadata.authorization_response_iss_parameter_supported, true);
+    assert.equal(metadata.service_documentation, `${origin}/#/connect`);
   }
   const preflight = await app.inject({ method: 'OPTIONS', url: '/oauth/token' });
   assert.equal(preflight.statusCode, 204);
@@ -255,6 +258,7 @@ test('OAuth is off without a configured origin, and on a public host over plain 
     desktop: false,
     https: false,
     reach: 'private',
+    connectionDays: 30,
   });
   process.env.APP_ORIGIN = origin;
   const publicInfo = await app.inject({ url: '/api/v1/mcp/info', headers: { cookie: owner } });
@@ -265,8 +269,24 @@ test('OAuth is off without a configured origin, and on a public host over plain 
     desktop: false,
     https: true,
     reach: 'public',
+    connectionDays: 30,
   });
   assert.equal((await app.inject({ url: '/api/v1/mcp/info' })).statusCode, 401);
+  // The Connect page says how long a connection lasts, even before the first one.
+  const previousDays = process.env.OAUTH_CONNECTION_DAYS;
+  process.env.OAUTH_CONNECTION_DAYS = '7';
+  try {
+    const week = await app.inject({ url: '/api/v1/mcp/info', headers: { cookie: owner } });
+    assert.equal(week.json().connectionDays, 7);
+    const { connectionLifetime } = await import('../src/lib/connect.ts');
+    assert.equal(
+      connectionLifetime(week.json().connectionDays, []),
+      'A connection ends 7 days after you approve it. The app then asks you to sign in again.',
+    );
+  } finally {
+    if (previousDays === undefined) delete process.env.OAUTH_CONNECTION_DAYS;
+    else process.env.OAUTH_CONNECTION_DAYS = previousDays;
+  }
 });
 
 test('reach classifies loopback, private and public hosts', async () => {
@@ -375,11 +395,16 @@ test('dynamic registration validates metadata and only registers public clients'
     [{ redirect_uris: [] }, 'invalid_redirect_uri'],
     [{ redirect_uris: undefined }, 'invalid_redirect_uri'],
     [{ redirect_uris: ['http://app.example.com/callback'] }, 'invalid_redirect_uri'],
-    [{ redirect_uris: ['cursor://callback'] }, 'invalid_redirect_uri'],
+    [{ redirect_uris: ['microsoft-edge:https://evil.example/cb'] }, 'invalid_redirect_uri'],
+    [{ redirect_uris: ['javascript:alert(1)', 'data:text/html,x'] }, 'invalid_redirect_uri'],
     [{ redirect_uris: ['https://app.example.com/cb#frag'] }, 'invalid_redirect_uri'],
     [{ redirect_uris: ['https://user:pw@app.example.com/cb'] }, 'invalid_redirect_uri'],
     [
       { redirect_uris: Array.from({ length: 11 }, (_, i) => `https://a.example/${i}`) },
+      'invalid_redirect_uri',
+    ],
+    [
+      { redirect_uris: Array.from({ length: 21 }, () => 'https://a.example/cb') },
       'invalid_redirect_uri',
     ],
     [{ token_endpoint_auth_method: 'client_secret_basic' }, 'invalid_client_metadata'],
@@ -574,13 +599,15 @@ test('the authorize request rejects unknown clients and redirect URIs without re
       id: client,
       name: 'Test app',
       redirectHost: '127.0.0.1',
+      redirectKind: 'loopback',
       kind: 'registered',
-      loopbackOnly: false,
+      localOnly: false,
     },
     scopes: ['read', 'write'],
     resource,
     user: { name: 'Owner', email: 'owner@example.test' },
     installationName: 'Acme',
+    connectionDays: 30,
   });
   const https = await inspect(
     authorizeQuery(client, { redirect_uri: 'https://app.example.com/cb?x=1' }),
@@ -598,7 +625,6 @@ test('other authorize errors go back to the app with state and iss', async (t) =
     [{ code_challenge_method: null }, 'invalid_request'],
     [{ code_challenge: 'short' }, 'invalid_request'],
     [{ response_type: 'token' }, 'unsupported_response_type'],
-    [{ scope: 'read admin' }, 'invalid_scope'],
     [{ resource: 'https://other.example/mcp' }, 'invalid_target'],
     [{ resource: `${origin}/api` }, 'invalid_target'],
   ];
@@ -744,7 +770,7 @@ test('code exchange: PKCE, single use, binding to client, redirect URI, resource
   assert.match(tokens.refresh_token, /^ort_[A-Za-z0-9_-]{43}$/);
   assert.equal(tokens.token_type, 'Bearer');
   assert.equal(tokens.expires_in, 3600);
-  assert.equal(tokens.scope, 'read write offline_access');
+  assert.equal(tokens.scope, 'read write');
   assert.equal((await api(tokens.access_token)).statusCode, 200);
   const stored = await db.query<{ hash: string }>('SELECT hash FROM oauth_tokens');
   assert.ok(stored.rows.every((row) => /^[0-9a-f]{64}$/.test(row.hash)));
@@ -826,7 +852,7 @@ test('refresh tokens rotate; reuse after the grace period revokes the connection
   const rotated = second.json();
   assert.notEqual(rotated.refresh_token, first.refresh_token);
   assert.notEqual(rotated.access_token, first.access_token);
-  assert.equal(rotated.scope, 'read write offline_access');
+  assert.equal(rotated.scope, 'read write');
   assert.equal(second.headers['cache-control'], 'no-store');
 
   // Within ten seconds the old token returns the same new pair (concurrent clients).
@@ -903,7 +929,7 @@ test('a replay within the grace period must repeat the original request exactly'
     client_id: second.client,
     scope: 'read',
   });
-  assert.equal(narrowed.json().scope, 'read offline_access');
+  assert.equal(narrowed.json().scope, 'read');
   const plain = await token({
     grant_type: 'refresh_token',
     refresh_token: second.refresh_token,
@@ -917,7 +943,7 @@ test('scope: the grant never exceeds what was asked, approved or write; never ad
   t.after(() => app.close());
   // The person lowers the request to read-only.
   const lowered = await connect({ scope: 'read' });
-  assert.equal(lowered.scope, 'read offline_access');
+  assert.equal(lowered.scope, 'read');
   assert.equal((await api(lowered.access_token)).statusCode, 200);
   assert.equal((await api(lowered.access_token, '/api/v1/items', 'POST')).statusCode, 403);
   const escalate = await token({
@@ -1013,7 +1039,7 @@ test('OAuth access tokens work on /mcp and only on the API routes the tools call
   const { app, connect } = await oauthApp();
   t.after(() => app.close());
   const connection = await connect();
-  for (const url of ['/mcp', '/api/v1/mcp']) {
+  for (const url of ['/mcp']) {
     const response = await app.inject({
       method: 'POST',
       url,
@@ -1053,6 +1079,7 @@ test('connections: people see and revoke their own; administrators see everyone�
     'clientKind',
     'clientName',
     'createdAt',
+    'expiresAt',
     'id',
     'lastUsedAt',
     'redirectHost',
@@ -1236,8 +1263,9 @@ test('client metadata documents: fetched safely, validated and cached', async (t
     id: clientId,
     name: 'Claude Code',
     redirectHost: 'localhost',
+    redirectKind: 'loopback',
     kind: 'metadata',
-    loopbackOnly: true,
+    localOnly: true,
   });
   await check(200);
   assert.equal(requests, before + 1, 'cached');
@@ -1320,7 +1348,11 @@ test('the desktop app has no OAuth', async (t) => {
     payload: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
   });
   assert.equal(challenged.statusCode, 401, challenged.body);
-  assert.equal(challenged.headers['www-authenticate'], 'Bearer scope="read write"');
+  // A token was presented, so the challenge says it was refused (RFC 6750 §3.1).
+  assert.equal(
+    challenged.headers['www-authenticate'],
+    'Bearer error="invalid_token", scope="read write"',
+  );
   delete process.env.APP_ORIGIN;
   const info = await app.inject({ url: '/api/v1/mcp/info', headers: { host, cookie: session } });
   assert.equal(info.statusCode, 200, info.body);
@@ -1331,6 +1363,7 @@ test('the desktop app has no OAuth', async (t) => {
     desktop: true,
     https: false,
     reach: 'loopback',
+    connectionDays: 30,
   });
 });
 
@@ -1363,12 +1396,26 @@ test('the ForwardAuth gateway accepts OAuth access tokens for this origin only',
   const refused = await verify(gateway, connection.refresh_token);
   assert.equal(refused.statusCode, 401);
   // The proxy hands this to the client: the same challenge as /mcp, to refresh or rediscover.
+  // A token that was sent but is not valid says invalid_token; no token, no error.
   assert.equal(
     refused.headers['www-authenticate'],
+    `Bearer error="invalid_token", scope="read write", resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+  );
+  const mcp = await app.inject({
+    method: 'POST',
+    url: '/mcp',
+    headers: { authorization: `Bearer ${connection.refresh_token}` },
+    payload: {},
+  });
+  assert.equal(mcp.headers['www-authenticate'], refused.headers['www-authenticate']);
+  const anonymous = await gateway.inject({ url: '/verify' });
+  assert.equal(anonymous.statusCode, 401);
+  assert.equal(
+    anonymous.headers['www-authenticate'],
     `Bearer scope="read write", resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
   );
-  const mcp = await app.inject({ method: 'POST', url: '/mcp', payload: {} });
-  assert.equal(mcp.headers['www-authenticate'], refused.headers['www-authenticate']);
+  const mcpAnonymous = await app.inject({ method: 'POST', url: '/mcp', payload: {} });
+  assert.equal(mcpAnonymous.headers['www-authenticate'], anonymous.headers['www-authenticate']);
   assert.equal(
     (await verify(gateway, `oat_${randomBytes(32).toString('base64url')}`)).statusCode,
     401,
@@ -1385,6 +1432,10 @@ test('the ForwardAuth gateway accepts OAuth access tokens for this origin only',
 test('provider sign-in may return only to the consent page', async () => {
   const { consentReturn } = await import('../server/auth-settings.ts');
   assert.equal(consentReturn('/oauth/authorize?client_id=a&state=b'), true);
+  // Long consent addresses (a 2,048-character encoded state and a long client ID) fit.
+  const prefix = '/oauth/authorize?state=';
+  assert.equal(consentReturn(prefix + 'a'.repeat(16384 - prefix.length)), true);
+  assert.equal(consentReturn(prefix + 'a'.repeat(16385 - prefix.length)), false);
   for (const value of [
     '/',
     'https://evil.example/oauth/authorize?x',
@@ -1395,4 +1446,662 @@ test('provider sign-in may return only to the consent page', async () => {
     '/oauth/authorize',
   ])
     assert.equal(consentReturn(value), false, value);
+});
+
+// ---- App redirect addresses, ignored scopes, connection length, metadata switch, events ----
+
+const cursorCallback = 'cursor://anysphere.cursor-mcp/oauth/callback';
+/** The registration VS Code sends for GitHub Copilot (copied from the Integration Platform's tests). */
+const vscodeRegistration = [
+  'https://insiders.vscode.dev/redirect',
+  'https://vscode.dev/redirect',
+  'http://127.0.0.1/',
+  'http://127.0.0.1:33418/',
+];
+
+test('redirect addresses: https, loopback http and app schemes; nothing that runs or hands off', async () => {
+  const { redirectKind, redirectHost } = await import('../server/oauth/clients.ts');
+  const accepted: [string, string][] = [
+    ['https://claude.ai/api/mcp/auth_callback', 'web'],
+    ['https://chatgpt.com/connector_platform_oauth_redirect', 'web'],
+    ['https://vscode.dev/redirect', 'web'],
+    ['http://localhost:53682/callback', 'loopback'],
+    ['http://127.0.0.1/callback', 'loopback'],
+    ['http://[::1]:3333/', 'loopback'],
+    [cursorCallback, 'app'],
+    ['vscode://vscode.github-authentication/did-authenticate', 'app'],
+    ['vscode-insiders://vscode.github-authentication/did-authenticate', 'app'],
+    ['com.example.agent:/callback', 'app'],
+    ['com.example.agent:/callback?x=1', 'app'],
+    ['io.github.example-app://oauth/callback', 'app'],
+  ];
+  for (const [uri, kind] of accepted) assert.equal(redirectKind(uri), kind, uri);
+  const refused = [
+    // Schemes a browser runs, loads or treats as navigation.
+    'javascript:alert(1)',
+    'javascript://example.com/%0aalert(1)',
+    'JavaScript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'vbscript:msgbox(1)',
+    'file:///etc/passwd',
+    'blob:https://trestl.example.test/0f1e',
+    'about:blank',
+    'view-source:https://evil.example/',
+    'ws://127.0.0.1/cb',
+    'wss://evil.example/cb',
+    'ftp://evil.example/cb',
+    'filesystem:https://evil.example/temporary/x',
+    'intent://evil.example/#Intent;scheme=https;end',
+    // Plain http anywhere but loopback.
+    'http://app.example.com/callback',
+    'http://localhost.evil.test/callback',
+    'http://127.0.0.1.nip.io/callback',
+    // Schemes that hand their target to a browser, another host or a program.
+    'microsoft-edge:https://evil.example/cb',
+    'microsoft-edge-holographic:https://evil.example/cb',
+    'ms-word:ofe|u|https://evil.example/x',
+    'ms-excel:ofv|u|https://evil.example/x',
+    'search-ms:query=x&crumb=location:\\\\evil.example\\share',
+    'ms-msdt:/id PCWDiagnostic',
+    'x-safari-https://evil.example/cb',
+    'googlechromes://evil.example/cb',
+    'firefox://evil.example/cb',
+    'smb://evil.example/share',
+    'mailto:someone@example.com',
+    'tel:+4712345678',
+    // A short scheme that is not a known agent's, even a harmless-looking one.
+    'myapp://callback',
+    'claude://callback',
+    // App schemes that smuggle a second scheme, a port, or are not in path form.
+    'com.example.agent:https://evil.example/cb',
+    'com.example.agent:callback',
+    'cursor:callback',
+    'cursor://evil.example:443/cb',
+    'cursor://anysphere.cursor-mcp/cb?next=https://evil.example',
+    'Com.Example.App:/callback',
+    // Fragments, user information, white space, controls, backslashes, non-ASCII.
+    'https://app.example.com/cb#frag',
+    'https://app.example.com/cb#',
+    'cursor://anysphere.cursor-mcp/oauth/callback#x',
+    'https://user:pw@app.example.com/cb',
+    'https://user@app.example.com/cb',
+    'cursor://user@anysphere.cursor-mcp/oauth/callback',
+    'com.example.agent:/call back',
+    'com.example.agent:/call\tback',
+    'java\nscript:alert(1)',
+    ' https://app.example.com/cb',
+    'https://app.example.com/cb\u0000',
+    'https://app.example.com\\@evil.example/cb',
+    'com.example.agent:/café',
+    'com.example.agent:/‮evil',
+    // Too long, empty, not a string.
+    `https://app.example.com/${'x'.repeat(2000)}`,
+    `com.example.agent:/${'x'.repeat(2000)}`,
+    '',
+  ];
+  for (const uri of refused) assert.equal(redirectKind(uri), null, JSON.stringify(uri));
+  for (const value of [null, undefined, 42, ['https://a.example/cb']])
+    assert.equal(redirectKind(value), null);
+  assert.equal(redirectHost(cursorCallback), 'cursor://anysphere.cursor-mcp');
+  assert.equal(redirectHost('com.example.agent:/callback'), 'com.example.agent:');
+  assert.equal(redirectHost('http://127.0.0.1:5555/cb'), '127.0.0.1');
+  assert.equal(redirectHost('https://app.example.com:8443/cb'), 'app.example.com:8443');
+});
+
+test('registration keeps the usable redirect addresses and refuses one with none', async (t) => {
+  const { app, register, authorizeQuery, inspect } = await oauthApp();
+  t.after(() => app.close());
+  const mixed = await register(
+    {
+      redirect_uris: [
+        cursorCallback,
+        'javascript:alert(1)',
+        'http://evil.example/cb',
+        'microsoft-edge:https://evil.example/cb',
+        'https://app.example.com/cb#x',
+        cursorCallback,
+        'https://app.example.com/cb',
+      ],
+    },
+    '203.0.113.20',
+  );
+  assert.equal(mixed.statusCode, 201, mixed.body);
+  // The response says what was kept (RFC 7591 §3.2.1).
+  assert.deepEqual(mixed.json().redirect_uris, [cursorCallback, 'https://app.example.com/cb']);
+  const client = mixed.json().client_id as string;
+  // A dropped address was never registered: refused without a redirect.
+  for (const redirect of ['http://evil.example/cb', 'microsoft-edge:https://evil.example/cb']) {
+    const response = await inspect(authorizeQuery(client, { redirect_uri: redirect }));
+    assert.equal(response.statusCode, 400, redirect);
+    assert.equal(response.json().redirectTo, undefined, redirect);
+  }
+  // Each refused kind alone is refused with invalid_redirect_uri.
+  const alone = [
+    'javascript:alert(1)',
+    'data:text/html,x',
+    'vbscript:x',
+    'file:///tmp/x',
+    'blob:https://a.example/x',
+    'about:blank',
+    'view-source:https://a.example/',
+    'ws://127.0.0.1/cb',
+    'wss://a.example/cb',
+    'ftp://a.example/cb',
+    'http://a.example/cb',
+    'microsoft-edge:https://a.example/cb',
+    'ms-word:ofe|u|https://a.example/x',
+    'myapp://callback',
+  ];
+  for (const [index, uri] of alone.entries()) {
+    const response = await register({ redirect_uris: [uri] }, `198.51.100.${index + 100}`);
+    assert.equal(response.statusCode, 400, uri);
+    assert.equal(response.json().error, 'invalid_redirect_uri', uri);
+  }
+});
+
+test('Cursor signs in with its app address and gets the code back there', async (t) => {
+  const { app, register, authorizeQuery, inspect, decide, token, api, owner } = await oauthApp();
+  t.after(() => app.close());
+  // Cursor's registration.
+  const registered = await register({
+    client_name: 'Cursor',
+    redirect_uris: [cursorCallback],
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+    token_endpoint_auth_method: 'none',
+  });
+  assert.equal(registered.statusCode, 201, registered.body);
+  assert.deepEqual(registered.json().redirect_uris, [cursorCallback]);
+  const client = registered.json().client_id as string;
+  const { verifier, challenge } = pkce();
+  const query = authorizeQuery(client, { redirect_uri: cursorCallback, code_challenge: challenge });
+  const shown = await inspect(query);
+  assert.equal(shown.statusCode, 200, shown.body);
+  assert.deepEqual(shown.json().client, {
+    id: client,
+    name: 'Cursor',
+    redirectHost: 'cursor://anysphere.cursor-mcp',
+    redirectKind: 'app',
+    kind: 'registered',
+    localOnly: true,
+  });
+  // Exact match only for app addresses.
+  for (const redirect of [
+    `${cursorCallback}/`,
+    'cursor://anysphere.cursor-mcp/other',
+    'cursor://anysphere.cursor-mcp/oauth/callback?x=1',
+    'cursor://evil.example/oauth/callback',
+    'vscode://anysphere.cursor-mcp/oauth/callback',
+    'https://anysphere.cursor-mcp/oauth/callback',
+  ]) {
+    const response = await inspect(authorizeQuery(client, { redirect_uri: redirect }));
+    assert.equal(response.statusCode, 400, redirect);
+    assert.equal(response.json().redirectTo, undefined, redirect);
+  }
+  // An error after the address is trusted goes back to the app.
+  const failed = await inspect(
+    authorizeQuery(client, { redirect_uri: cursorCallback, response_type: 'token' }),
+  );
+  assert.ok(failed.json().redirectTo.startsWith(`${cursorCallback}?error=`));
+
+  const approved = await decide(query, 'approve');
+  assert.equal(approved.statusCode, 200, approved.body);
+  const redirectTo = approved.json().redirectTo as string;
+  assert.ok(redirectTo.startsWith(`${cursorCallback}?code=oac_`), redirectTo);
+  const back = new URL(redirectTo);
+  assert.equal(back.searchParams.get('state'), 'state-123');
+  assert.equal(back.searchParams.get('iss'), origin);
+  const exchanged = await token({
+    grant_type: 'authorization_code',
+    code: back.searchParams.get('code')!,
+    client_id: client,
+    redirect_uri: cursorCallback,
+    code_verifier: verifier,
+    resource,
+  });
+  assert.equal(exchanged.statusCode, 200, exchanged.body);
+  assert.equal((await api(exchanged.json().access_token)).statusCode, 200);
+  const list = await app.inject({ url: '/api/v1/oauth/connections', headers: { cookie: owner } });
+  assert.equal(list.json()[0].redirectHost, 'cursor://anysphere.cursor-mcp');
+});
+
+test('VS Code registers its relay pages and loopback addresses, with a long state', async (t) => {
+  const { app, register, authorizeQuery, inspect, decide } = await oauthApp();
+  t.after(() => app.close());
+  const registered = await register({
+    client_name: 'Visual Studio Code',
+    redirect_uris: vscodeRegistration,
+    grant_types: ['authorization_code', 'refresh_token'],
+    token_endpoint_auth_method: 'none',
+  });
+  assert.equal(registered.statusCode, 201, registered.body);
+  assert.deepEqual(registered.json().redirect_uris, vscodeRegistration);
+  const client = registered.json().client_id as string;
+  // Desktop VS Code listens on loopback, on another port when 33418 is taken.
+  const local = await inspect(authorizeQuery(client, { redirect_uri: 'http://127.0.0.1:61234/' }));
+  assert.equal(local.statusCode, 200, local.body);
+  assert.equal(local.json().client.localOnly, false);
+  // A remote window returns through vscode.dev with its app address in state (up to 2,048).
+  const prefix = 'vscode://dynamicauthprovider/trestl.example.test/authorize?nonce=';
+  const state = `${prefix}${'n'.repeat(32)}&windowId=${'w'.repeat(2048 - prefix.length - 32 - 10)}`;
+  assert.equal(state.length, 2048);
+  const query = authorizeQuery(client, { redirect_uri: 'https://vscode.dev/redirect', state });
+  const shown = await inspect(query);
+  assert.equal(shown.statusCode, 200, shown.body);
+  assert.equal(shown.json().client.redirectKind, 'web');
+  assert.equal(shown.json().client.redirectHost, 'vscode.dev');
+  const approved = await decide(query, 'approve');
+  assert.equal(approved.statusCode, 200, approved.body);
+  const back = new URL(approved.json().redirectTo);
+  assert.equal(back.origin + back.pathname, 'https://vscode.dev/redirect');
+  assert.equal(back.searchParams.get('state'), state);
+  // One more character is refused, and back to the app it goes, without the state.
+  const tooLong = await inspect(
+    authorizeQuery(client, { redirect_uri: 'https://vscode.dev/redirect', state: `${state}x` }),
+  );
+  assert.equal(tooLong.statusCode, 400);
+  assert.equal(new URL(tooLong.json().redirectTo).searchParams.get('state'), null);
+  // Nothing but the registered relay page.
+  const lookalike = await inspect(
+    authorizeQuery(client, { redirect_uri: 'https://vscode.dev/redirect/x' }),
+  );
+  assert.equal(lookalike.statusCode, 400);
+  assert.equal(lookalike.json().redirectTo, undefined);
+});
+
+test('client metadata documents keep their usable redirect addresses', async (t) => {
+  const clientId = 'https://client.example.com/oauth/cursor.json';
+  const fetchOptions: FetchOptions = {
+    lookup: async () => [{ address: '93.184.215.14', family: 4 }],
+    request: async () => ({
+      status: 200,
+      headers: {},
+      body: Buffer.from(
+        JSON.stringify({
+          client_id: clientId,
+          client_name: 'Desktop app',
+          redirect_uris: [cursorCallback, 'javascript:alert(1)', 'http://evil.example/cb'],
+        }),
+      ),
+    }),
+  };
+  const { app, authorizeQuery, inspect } = await oauthApp(fetchOptions);
+  t.after(() => app.close());
+  const ok = await inspect(authorizeQuery(clientId, { redirect_uri: cursorCallback }));
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.equal(ok.json().client.localOnly, true);
+  const dropped = await inspect(
+    authorizeQuery(clientId, { redirect_uri: 'http://evil.example/cb' }),
+  );
+  assert.equal(dropped.statusCode, 400);
+  assert.equal(dropped.json().redirectTo, undefined);
+});
+
+test('unknown scopes are ignored at authorize, token and refresh, never granted or echoed', async (t) => {
+  const { app, register, authorizeQuery, inspect, connect, token } = await oauthApp();
+  t.after(() => app.close());
+  const client = (await register()).json().client_id as string;
+  const scopesFor = async (scope: string) => {
+    const response = await inspect(authorizeQuery(client, { scope }));
+    assert.equal(response.statusCode, 200, `${scope} ${response.body}`);
+    return response.json().scopes;
+  };
+  assert.deepEqual(await scopesFor('openid read'), ['read']);
+  assert.deepEqual(await scopesFor('read admin'), ['read']);
+  assert.deepEqual(await scopesFor('openid profile email offline_access'), ['read', 'write']);
+  assert.deepEqual(await scopesFor('Read WRITE anything at all'), ['read', 'write']);
+  assert.deepEqual(await scopesFor('openid write'), ['read', 'write']);
+
+  const asked = await connect({ requested: 'openid profile read offline_access' });
+  assert.equal(asked.scope, 'read');
+  const all = await connect({ requested: 'openid email' });
+  assert.equal(all.scope, 'read write');
+  const refresh = (refreshToken: string, scope: string) =>
+    token({
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+      client_id: all.client,
+      scope,
+    });
+  // A refresh asking only for unknown scopes is a refresh without a scope.
+  const plain = await refresh(all.refresh_token, 'openid offline_access');
+  assert.equal(plain.statusCode, 200, plain.body);
+  assert.equal(plain.json().scope, 'read write');
+  const narrowed = await refresh(plain.json().refresh_token, 'openid read');
+  assert.equal(narrowed.statusCode, 200, narrowed.body);
+  assert.equal(narrowed.json().scope, 'read');
+  // Registration keeps only scopes Trestl knows.
+  const registered = await register({ scope: 'openid read write offline_access' }, '203.0.113.30');
+  assert.equal(registered.json().scope, 'read write');
+  const onlyUnknown = await register({ scope: 'openid profile' }, '203.0.113.31');
+  assert.equal(onlyUnknown.statusCode, 201);
+  assert.equal(onlyUnknown.json().scope, undefined);
+});
+
+test('a client that discovers through openid-configuration and asks for openid signs in', async (t) => {
+  const { app, decide, api } = await oauthApp();
+  t.after(() => app.close());
+  const metadata = (await app.inject({ url: '/.well-known/openid-configuration' })).json();
+  assert.equal(metadata.issuer, origin);
+  const client = (
+    await app.inject({
+      method: 'POST',
+      url: new URL(metadata.registration_endpoint).pathname,
+      payload: { client_name: 'OIDC-minded app', redirect_uris: [loopback] },
+    })
+  ).json().client_id as string;
+  assert.ok(client);
+  const { verifier, challenge } = pkce();
+  const authorize = new URL(metadata.authorization_endpoint);
+  for (const [key, value] of Object.entries({
+    response_type: 'code',
+    client_id: client,
+    redirect_uri: 'http://127.0.0.1:40000/callback',
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    scope: 'openid profile email offline_access',
+    state: 's',
+  }))
+    authorize.searchParams.set(key, value);
+  const approved = await decide(authorize.search.slice(1), 'approve');
+  assert.equal(approved.statusCode, 200, approved.body);
+  const code = new URL(approved.json().redirectTo).searchParams.get('code')!;
+  const exchanged = await app.inject({
+    method: 'POST',
+    url: new URL(metadata.token_endpoint).pathname,
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    payload: form({
+      grant_type: 'authorization_code',
+      code,
+      client_id: client,
+      code_verifier: verifier,
+    }),
+  });
+  assert.equal(exchanged.statusCode, 200, exchanged.body);
+  assert.equal(exchanged.json().scope, 'read write');
+  assert.equal(exchanged.json().id_token, undefined);
+  assert.equal((await api(exchanged.json().access_token)).statusCode, 200);
+});
+
+test('OAUTH_CONNECTION_DAYS accepts whole days from 1 to 365', async () => {
+  const { connectionDays } = await import('../server/oauth/lifetime.ts');
+  assert.equal(connectionDays(undefined), 30);
+  assert.equal(connectionDays(''), 30);
+  assert.equal(connectionDays(' 7 '), 7);
+  assert.equal(connectionDays('1'), 1);
+  assert.equal(connectionDays('365'), 365);
+  for (const value of ['0', '366', '-1', '1.5', '30d', 'abc', '1e2', '0x10'])
+    assert.throws(() => connectionDays(value), /OAUTH_CONNECTION_DAYS/, value);
+});
+
+test('a connection ends OAUTH_CONNECTION_DAYS after approval, however much it is used', async (t) => {
+  process.env.OAUTH_CONNECTION_DAYS = '2';
+  const realNow = Date.now;
+  t.after(() => {
+    Date.now = realNow;
+    delete process.env.OAUTH_CONNECTION_DAYS;
+  });
+  const { app, connect, token, api, owner, db, inspect, authorizeQuery, register } =
+    await oauthApp();
+  t.after(() => app.close());
+  const client = (await register()).json().client_id as string;
+  assert.equal((await inspect(authorizeQuery(client))).json().connectionDays, 2);
+  const started = Date.now();
+  const connection = await connect();
+  const list = async (url = '/api/v1/oauth/connections') =>
+    (await app.inject({ url, headers: { cookie: owner } })).json();
+  const [row] = await list();
+  const end = new Date(row.expiresAt).getTime();
+  assert.ok(Math.abs(end - (started + 2 * 86400_000)) < 60_000, row.expiresAt);
+  assert.equal((await list('/api/v1/admin/oauth/connections'))[0].expiresAt, row.expiresAt);
+
+  // Half an hour before the end, a refresh returns tokens that stop at the end.
+  Date.now = () => end - 1800_000;
+  const late = await token({
+    grant_type: 'refresh_token',
+    refresh_token: connection.refresh_token,
+    client_id: connection.client,
+  });
+  assert.equal(late.statusCode, 200, late.body);
+  assert.ok(late.json().expires_in <= 1800 && late.json().expires_in > 1790, late.body);
+  const stored = await db.query<{ kind: string; expires_at: Date }>(
+    'SELECT kind, expires_at FROM oauth_tokens WHERE rotated_at IS NULL',
+  );
+  for (const tokenRow of stored.rows)
+    assert.ok(new Date(tokenRow.expires_at).getTime() <= end, tokenRow.kind);
+  assert.equal((await api(late.json().access_token)).statusCode, 200);
+
+  // After the end: the access token is refused and the refresh fails; the app signs in again.
+  Date.now = () => end + 1000;
+  assert.equal((await api(late.json().access_token)).statusCode, 401);
+  const after = await token({
+    grant_type: 'refresh_token',
+    refresh_token: late.json().refresh_token,
+    client_id: connection.client,
+  });
+  assert.equal(after.statusCode, 400);
+  assert.equal(after.json().error, 'invalid_grant');
+  assert.equal((await db.query('SELECT 1 FROM oauth_tokens')).rows.length, 0);
+  Date.now = realNow;
+
+  // A row past its end (the database clock) disappears from the lists and stops working.
+  const other = await connect();
+  assert.equal((await api(other.access_token)).statusCode, 200);
+  await db.query("UPDATE oauth_grants SET expires_at = NOW() - INTERVAL '1 second'");
+  assert.equal((await api(other.access_token)).statusCode, 401);
+  assert.deepEqual(await list(), []);
+  assert.deepEqual(await list('/api/v1/admin/oauth/connections'), []);
+});
+
+test('connections made before the end was stored get one from when they were made', async (t) => {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { openDatabase } = await import('../server/db.ts');
+  const dir = await mkdtemp(join(tmpdir(), 'trestl-oauth-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const first = await openDatabase({ dataDir: dir });
+  // An older database: the column was added, but this row has no end yet.
+  await first.query(
+    `INSERT INTO oauth_grants(id,user_id,workspace_id,client_id,client_name,redirect_host,scope,
+       resource,offline,created_at) VALUES ('old','u','w','c','App','127.0.0.1','read','r',true,
+       '2026-11-01T00:00:00Z')`,
+  );
+  await first.query("UPDATE oauth_grants SET expires_at=NULL WHERE id='old'");
+  await first.close();
+  const second = await openDatabase({ dataDir: dir });
+  const row = (
+    await second.query<{ expires_at: Date }>("SELECT expires_at FROM oauth_grants WHERE id='old'")
+  ).rows[0];
+  assert.equal(new Date(row.expires_at).toISOString(), '2026-12-01T00:00:00.000Z');
+  await second.close();
+});
+
+test('OAUTH_CLIENT_METADATA=off stops advertising and fetching client metadata documents', async (t) => {
+  let requests = 0;
+  const fetchOptions: FetchOptions = {
+    lookup: async () => {
+      requests++;
+      return [{ address: '93.184.215.14', family: 4 }];
+    },
+    request: async () => {
+      requests++;
+      return { status: 500, headers: {}, body: Buffer.from('') };
+    },
+  };
+  process.env.OAUTH_CLIENT_METADATA = 'off';
+  t.after(() => {
+    delete process.env.OAUTH_CLIENT_METADATA;
+  });
+  const { app, authorizeQuery, inspect, connect } = await oauthApp(fetchOptions);
+  t.after(() => app.close());
+  for (const url of [
+    '/.well-known/oauth-authorization-server',
+    '/.well-known/openid-configuration',
+  ])
+    assert.equal((await app.inject({ url })).json().client_id_metadata_document_supported, false);
+  const refused = await inspect(
+    authorizeQuery('https://client.example.com/oauth/metadata.json', {
+      redirect_uri: 'http://localhost:1/callback',
+    }),
+  );
+  assert.equal(refused.statusCode, 400);
+  assert.equal(refused.json().error, 'invalid_client');
+  assert.equal(refused.json().redirectTo, undefined);
+  assert.equal(requests, 0, 'no outbound request');
+  // Registration keeps working.
+  assert.equal((await connect()).scope, 'read write');
+  process.env.OAUTH_CLIENT_METADATA = 'on';
+  assert.equal(
+    (await app.inject({ url: '/.well-known/oauth-authorization-server' })).json()
+      .client_id_metadata_document_supported,
+    true,
+  );
+});
+
+test('connection events are logged once each, with who ended it and no token material', async (t) => {
+  const { setOAuthLogger } = await import('../server/oauth/grants.ts');
+  const { app, connect, token, owner, member, memberId, db } = await oauthApp();
+  const events: Record<string, unknown>[] = [];
+  const all: unknown[] = [];
+  setOAuthLogger({
+    info: (fields, message) => {
+      events.push(fields as Record<string, unknown>);
+      all.push([fields, message]);
+    },
+  });
+  t.after(() => {
+    setOAuthLogger(null);
+    return app.close();
+  });
+  const take = () => events.splice(0);
+  const connections = async (cookie: string) =>
+    (await app.inject({ url: '/api/v1/oauth/connections', headers: { cookie } })).json();
+  const ownerId = (
+    await app.inject({ url: '/api/v1/auth/status', headers: { cookie: owner } })
+  ).json().user.id;
+
+  const mine = await connect();
+  const [approved] = take();
+  assert.deepEqual(Object.keys(approved).sort(), [
+    'clientKind',
+    'clientName',
+    'event',
+    'expiresAt',
+    'grantId',
+    'scope',
+    'userId',
+  ]);
+  assert.equal(approved.event, 'oauth.connection.approved');
+  assert.equal(approved.userId, ownerId);
+  assert.equal(approved.clientName, 'Test app');
+  assert.equal(approved.clientKind, 'registered');
+  assert.equal(approved.scope, 'write');
+
+  // The person ends it.
+  const [own] = await connections(owner);
+  await app.inject({
+    method: 'DELETE',
+    url: `/api/v1/oauth/connections/${own.id}`,
+    headers: { cookie: owner, origin },
+  });
+  assert.deepEqual(take(), [
+    {
+      event: 'oauth.connection.revoked',
+      grantId: own.id,
+      userId: ownerId,
+      clientName: 'Test app',
+      by: 'person',
+    },
+  ]);
+  // An administrator ends someone else's.
+  await connect({ cookie: member });
+  take();
+  const [theirs] = await connections(member);
+  await app.inject({
+    method: 'DELETE',
+    url: `/api/v1/admin/oauth/connections/${theirs.id}`,
+    headers: { cookie: owner, origin },
+  });
+  assert.deepEqual(take(), [
+    {
+      event: 'oauth.connection.revoked',
+      grantId: theirs.id,
+      userId: memberId,
+      clientName: 'Test app',
+      by: 'administrator',
+      actorId: ownerId,
+    },
+  ]);
+  // The app ends it through the revocation endpoint; a second call logs nothing.
+  const byApp = await connect();
+  take();
+  for (let i = 0; i < 2; i++)
+    await app.inject({
+      method: 'POST',
+      url: '/oauth/revoke',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      payload: form({ token: byApp.refresh_token, client_id: byApp.client }),
+    });
+  assert.deepEqual(
+    take().map((e) => [e.event, e.by]),
+    [['oauth.connection.revoked', 'app']],
+  );
+  // A refresh token used again after the grace period.
+  const reused = await connect();
+  take();
+  const refresh = () =>
+    token({
+      grant_type: 'refresh_token',
+      refresh_token: reused.refresh_token,
+      client_id: reused.client,
+    });
+  await refresh();
+  await db.query(
+    "UPDATE oauth_tokens SET rotated_at=NOW() - INTERVAL '11 seconds' WHERE rotated_at IS NOT NULL",
+  );
+  await refresh();
+  assert.deepEqual(
+    take().map((e) => [e.event, e.by]),
+    [
+      ['oauth.refresh_token.reused', undefined],
+      ['oauth.connection.revoked', 'refresh-token-reuse'],
+    ],
+  );
+  // A disabled account.
+  await connect({ cookie: member });
+  take();
+  await app.inject({
+    method: 'PATCH',
+    url: `/api/v1/users/${memberId}/access`,
+    headers: { cookie: owner, origin },
+    payload: { disabled: true },
+  });
+  assert.deepEqual(
+    take().map((e) => [e.event, e.by, e.userId]),
+    [['oauth.connection.revoked', 'account-disabled', memberId]],
+  );
+  // The end of a connection, once, whether a refresh or cleanup finds it first.
+  const expiring = await connect();
+  const second = await connect();
+  take();
+  await db.query("UPDATE oauth_grants SET expires_at = NOW() - INTERVAL '1 second'");
+  await token({
+    grant_type: 'refresh_token',
+    refresh_token: expiring.refresh_token,
+    client_id: expiring.client,
+  });
+  await cleanup(db, true);
+  await cleanup(db, true);
+  const expired = take();
+  assert.deepEqual(
+    expired.map((e) => e.event),
+    ['oauth.connection.expired', 'oauth.connection.expired'],
+  );
+  assert.equal(new Set(expired.map((e) => e.grantId)).size, 2);
+  assert.ok(second && mine);
+  // Nothing secret in any event: no token, code or hash.
+  assert.ok(all.length >= 9);
+  const everything = JSON.stringify(all);
+  assert.doesNotMatch(everything, /oat_|ort_|oac_|[0-9a-f]{64}/);
 });

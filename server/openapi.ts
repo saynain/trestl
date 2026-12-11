@@ -10,6 +10,18 @@ const importedFrom = {
   required: ['authorName'],
 };
 const nullableString = { type: ['string', 'null'] };
+const via = {
+  type: 'object',
+  readOnly: true,
+  description:
+    'The app or personal API token the change came through, recorded when it was made. Absent for changes made in the web app. Never a token: for an app, its name and the first 8 characters of the connection ID; for a token, its name.',
+  required: ['kind', 'name'],
+  properties: {
+    kind: { type: 'string', enum: ['app', 'token'] },
+    name: string,
+    connectionId: { ...string, description: 'App connections only' },
+  },
+};
 const date = { type: ['string', 'null'], format: 'date' };
 const uuid = { type: 'string', format: 'uuid' };
 const visibility = { type: 'string', enum: ['workspace', 'private'] };
@@ -174,6 +186,7 @@ const schemas: Record<string, unknown> = {
       position: { type: 'number' },
       externalUrl: nullableString,
       source: { $ref: '#/components/schemas/IssueSource', readOnly: true },
+      createdVia: via,
     },
   },
   Activity: {
@@ -191,6 +204,7 @@ const schemas: Record<string, unknown> = {
           'Present only for imported repository comments; body contains the original Markdown.',
         properties: { provider: { type: 'string', enum: ['github', 'gitea'] }, author: string },
       },
+      via,
       body: string,
       createdAt: string,
     },
@@ -337,6 +351,7 @@ schemas.MentionNotification = {
     actorId: uuid,
     itemId: uuid,
     activityId: { ...uuid, nullable: true },
+    via,
     kind: { type: 'string', enum: ['mention'] },
     createdAt: { type: 'string', format: 'date-time' },
     readAt: { type: 'string', format: 'date-time', nullable: true },
@@ -861,34 +876,6 @@ for (const [action, summary, description, properties] of [
     parameters: [idempotencyParameter],
     description: `Accepts an item UUID or identifier. ${description} Read-only tokens return 403.`,
   });
-paths['/mcp'] = {
-  post: {
-    summary: 'Model Context Protocol endpoint for agents (alias of /mcp)',
-    description:
-      'Model Context Protocol, Streamable HTTP, stateless, JSON responses. The canonical address is /mcp at the installation origin; this path is an alias. Serves protocol revisions 2026-07-28 and 2025-11-25 (and 2025-06-18, 2025-03-26, 2024-11-05). Send one JSON-RPC message per POST with Accept: application/json, text/event-stream; batches are refused. Tools cover projects, people, work item search and detail, the ready queue (claim, hand off, release), create, update, comment and three interactive app views. They call this API as the caller, so the same permissions apply: read-only connections see only read tools, creates, comments and queue actions require an idempotencyKey, and updates require expectedRevision. Notifications return 202. Requires a personal API token or an OAuth access token as a Bearer token; browser sessions are refused. Without one the answer is 401 with a WWW-Authenticate challenge. An OAuth access token reaches only this endpoint and the API routes its tools call; other routes answer 403. Limits: 600 requests a minute per connection, 30 failed authentications a minute per address, 512 KB bodies. See docs/mcp.md.',
-    operationId: 'post_mcp',
-    security: [{ bearerAuth: [] }],
-    requestBody: {
-      required: true,
-      content: {
-        'application/json': {
-          schema: object(
-            { jsonrpc: { type: 'string', enum: ['2.0'] }, id: {}, method: string, params: {} },
-            ['jsonrpc', 'method'],
-          ),
-        },
-      },
-    },
-    responses: {
-      200: {
-        description: 'JSON-RPC response',
-        content: { 'application/json': { schema: { type: 'object' } } },
-      },
-      202: { description: 'Notification accepted' },
-      ...errorResponses,
-    },
-  },
-};
 paths['/images'] = {
   post: {
     summary: 'Upload a PNG, JPEG, GIF, or WebP image for work item Markdown (8 MB maximum)',
@@ -1684,7 +1671,7 @@ export const openapi = {
     title: 'Trestl API',
     version: '0.4.0',
     description:
-      'Repository-independent project planning. Authenticate with a browser session or a scoped personal token. Core collection responses use data arrays; /integrations returns a direct array; item pagination uses opaque cursor values returned as nextCursor. Private project access is inherited by descendants. All dates are ISO YYYY-MM-DD and timestamps are UTC ISO 8601. The bootstrap endpoint is intended for small self-hosted workspaces. Repository imports require an admin account. Git and Confluence connections use individual credentials and explicit allowed origins. Work mutations never post to external providers; GitHub App authorization and refresh exchange credentials with GitHub.',
+      'Repository-independent project planning. Authenticate with a browser session or a scoped personal token. Core collection responses use data arrays; /integrations returns a direct array; item pagination uses opaque cursor values returned as nextCursor. Private project access is inherited by descendants. All dates are ISO YYYY-MM-DD and timestamps are UTC ISO 8601. The bootstrap endpoint is intended for small self-hosted workspaces. Repository imports require an admin account. Git and Confluence connections use individual credentials and explicit allowed origins. Work mutations never post to external providers; GitHub App authorization and refresh exchange credentials with GitHub. Changes made with a personal token or through an app connection record it as via on the activity entry, notification or created work item. Agents use the Model Context Protocol endpoint, which is not part of this API: the address is /mcp at the installation origin (see docs/mcp.md). Without a token the answer is 401 with a WWW-Authenticate challenge; a token that is not valid adds error="invalid_token".',
   },
   servers: [{ url: '/api/v1' }],
   components: {

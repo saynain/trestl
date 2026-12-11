@@ -35,6 +35,7 @@ import { registerDesktopGateway } from './desktop-gateway.ts';
 import { registerMcp } from './mcp/protocol.ts';
 import { oauthApiRoutes } from './mcp/tools.ts';
 import { resolveBearer } from './bearer.ts';
+import { actsThrough, viaFields, viaFor, viaOf } from './attribution.ts';
 import { registerOAuth } from './oauth/routes.ts';
 import { revokeUserGrants } from './oauth/grants.ts';
 import type { FetchOptions } from './oauth/clients.ts';
@@ -604,8 +605,6 @@ export async function createApp(
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api/')) return;
     const route = request.url.split('?')[0];
-    // The MCP alias authenticates by itself, like /mcp (server/mcp/protocol.ts).
-    if (route === '/api/v1/mcp') return;
     const site = await installation(store);
     const configured = await authSettings(store);
     const proxyAuth = site
@@ -648,6 +647,8 @@ export async function createApp(
       if (token && site) {
         request.user = await workspaceUser(store, token.userId, site.workspaceId);
         request.tokenScope = token.scope;
+        // Changes this request makes say which app or token made them.
+        if (request.user) actsThrough(request.user, viaOf(token));
       }
       if (!request.user) fail(401, 'Invalid API token');
       // An OAuth connection reaches only the routes the MCP tools call, matched on the
@@ -1535,6 +1536,7 @@ export async function createApp(
         completedAt: input.status === 'done' ? stamp : null,
         position: Date.now(),
         ...input,
+        ...(viaFor(u) ? { createdVia: viaFor(u) } : {}),
       };
       await validateItem(s, u, item);
       const result = await s.put('items', item);
@@ -1637,6 +1639,7 @@ export async function createApp(
         id: id(),
         itemId: item.id,
         userId: u.id,
+        ...viaFields(u),
         kind: 'event',
         body: event ?? changes.join(' · '),
         createdAt: now(),
@@ -1670,6 +1673,7 @@ export async function createApp(
             id: id(),
             itemId: item.id,
             userId: u.id,
+            ...viaFields(u),
             kind: 'event',
             body: `Cancelled untouched recurring follow-up ${next.identifier}`,
             createdAt: now(),
@@ -1702,7 +1706,13 @@ export async function createApp(
           input.followUpDate !== undefined
             ? day(item.followUpDate)
             : (storedAnchor?.followUpDay ?? day(item.followUpDate));
-        const { source: _source, externalUrl: _externalUrl, ...nativeItem } = item;
+        // The follow-up is made by Trestl, not by the app that completed this item.
+        const {
+          source: _source,
+          externalUrl: _externalUrl,
+          createdVia: _createdVia,
+          ...nativeItem
+        } = item;
         const next = {
           ...nativeItem,
           creationActorId: null,
@@ -1733,6 +1743,7 @@ export async function createApp(
           id: id(),
           itemId: item.id,
           userId: u.id,
+          ...viaFields(u),
           kind: 'event',
           body: `Created recurring follow-up ${next.identifier}`,
           createdAt: now(),
@@ -1861,6 +1872,7 @@ export async function createApp(
       id: id(),
       itemId: item.id,
       userId: u.id,
+      ...viaFields(u),
       kind: 'comment',
       body,
       createdAt: now(),

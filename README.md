@@ -56,7 +56,7 @@ Sign in in your browser and approve the code displayed in your terminal. Your CL
 
 To use Trestl Desktop instead, keep the app open and run `trestl login --desktop --profile desktop`; you type the code your terminal shows in the Trestl window and approve. Coding agents can then use Trestl as an MCP server with `claude mcp add trestl -- trestl mcp --profile desktop`, or connect to `/mcp` with a token. See [MCP for agents](cli/README.md#mcp-for-agents).
 
-Claude, ChatGPT, Claude Code, Codex, Cursor and VS Code can connect to `<origin>/mcp` and sign in with a browser approval. **Connect** in the app (the plug button in the sidebar) shows the steps for each, and [Trestl for AI clients](docs/mcp.md) describes the server.
+Claude, ChatGPT, Claude Code, Codex, Cursor, GitHub Copilot, Grok and OpenCode can connect to `<origin>/mcp` and sign in with a browser approval. **Connect** in the app (the plug button in the sidebar) shows the steps for each, and [Trestl for AI clients](docs/mcp.md) describes the server. A connection ends 30 days after you approve it (`OAUTH_CONNECTION_DAYS`), and the app then asks you to sign in again. What an app changes shows its name next to yours, such as "Ada via Claude Code".
 
 ### Project updates and weekly review
 

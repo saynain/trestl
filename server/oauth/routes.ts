@@ -14,8 +14,9 @@ import { installation } from '../installation.ts';
 import {
   ClientError,
   clientResolver,
-  isLoopbackUri,
+  isLocalUri,
   redirectHost,
+  redirectKind,
   issueClientId,
   redirectMatches,
   registrationInput,
@@ -23,7 +24,17 @@ import {
   type Client,
   type FetchOptions,
 } from './clients.ts';
-import { configuredOrigin, oauthOrigin, reachOf, resourceOf } from './config.ts';
+import {
+  clientMetadataEnabled,
+  configuredOrigin,
+  connectionDays,
+  connectPageOf,
+  knownScopesOf,
+  oauthOrigin,
+  reachOf,
+  resourceOf,
+  supportedScopes,
+} from './config.ts';
 import {
   cleanup,
   createCode,
@@ -32,6 +43,7 @@ import {
   refreshGrant,
   revokeGrant,
   revokeToken,
+  setOAuthLogger,
   type Scope,
 } from './grants.ts';
 
@@ -60,14 +72,15 @@ function readParams(body: unknown): Map<string, string> | 'duplicate' | null {
   return out;
 }
 
-const knownScopes = ['read', 'write', 'offline_access'];
-/** "read write offline_access" → the grant's scope and whether offline access was asked for. */
-function parseScope(value: string | undefined): { scope: Scope; offline: boolean } | null {
-  const parts = (value ?? '').split(' ').filter(Boolean);
-  if (parts.some((part) => !knownScopes.includes(part))) return null;
-  const offline = parts.includes('offline_access');
-  if (!parts.includes('read') && !parts.includes('write')) return { scope: 'write', offline };
-  return { scope: parts.includes('write') ? 'write' : 'read', offline };
+/**
+ * The scope a request asks for, or null when it names none Trestl knows. Unknown scopes
+ * (`openid`, `offline_access`, …) are ignored: a request of only unknown scopes is a request
+ * without a scope.
+ */
+function parseScope(value: string | null | undefined): Scope | null {
+  const known = knownScopesOf(value);
+  if (!known.length) return null;
+  return known.includes('write') ? 'write' : 'read';
 }
 
 type Validated =
@@ -78,7 +91,6 @@ type Validated =
       state: string | null;
       codeChallenge: string;
       scope: Scope;
-      offline: boolean;
       resource: string;
     }
   | { ok: false; error: string; message: string; redirectTo?: string };
@@ -92,6 +104,10 @@ function withParams(redirectUri: string, params: Record<string, string | null>) 
 
 export function registerOAuth(app: FastifyInstance, ctx: AppContext, options: OAuthOptions) {
   const { db, store } = ctx;
+  // Connection events (approved, revoked, refresh token reuse, expired) go to the server log.
+  setOAuthLogger(app.log);
+  // A wrong OAUTH_CONNECTION_DAYS stops start-up here rather than at the first sign-in.
+  connectionDays();
   const resolveClient = clientResolver(db, () => options.clientMetadata ?? {});
   /** The issuer origin when OAuth is on, else null. */
   const issuer = () => oauthOrigin(store, options.desktop);
@@ -162,11 +178,11 @@ export function registerOAuth(app: FastifyInstance, ctx: AppContext, options: OA
       return fail('invalid_request', 'PKCE with code_challenge_method=S256 is required');
     if (!/^[A-Za-z0-9_-]{43}$/.test(codeChallenge))
       return fail('invalid_request', 'code_challenge is not a S256 challenge');
-    const scope = parseScope(single('scope') ?? undefined);
-    if (!scope) return fail('invalid_scope', 'Supported scopes are read, write and offline_access');
+    // No known scope asks for everything the person may grant.
+    const scope = parseScope(single('scope')) ?? 'write';
     const resource = acceptableResource(origin, single('resource') ?? undefined);
     if (!resource) return fail('invalid_target', `The resource must be ${resourceOf(origin)}`);
-    return { ok: true, client, redirectUri, state, codeChallenge, ...scope, resource };
+    return { ok: true, client, redirectUri, state, codeChallenge, scope, resource };
   }
 
   const browserUser = (request: FastifyRequest) => {
@@ -192,11 +208,13 @@ export function registerOAuth(app: FastifyInstance, ctx: AppContext, options: OA
         name: result.client.name,
         ...(result.client.uri ? { uri: result.client.uri } : {}),
         redirectHost: redirectHost(result.redirectUri),
+        redirectKind: redirectKind(result.redirectUri),
         kind: result.client.kind,
-        loopbackOnly: result.client.redirectUris.every(isLoopbackUri),
+        localOnly: result.client.redirectUris.every(isLocalUri),
       },
       scopes: result.scope === 'write' ? ['read', 'write'] : ['read'],
       resource: result.resource,
+      connectionDays: connectionDays(),
       user: { name: user.name, email: user.email },
       installationName: await installationName(),
     };
@@ -243,7 +261,6 @@ export function registerOAuth(app: FastifyInstance, ctx: AppContext, options: OA
       workspaceId: site.workspaceId,
       scope,
       resource: result.resource,
-      offline: result.offline,
     });
     return {
       redirectTo: withParams(result.redirectUri, { code, state: result.state, iss: origin }),
@@ -265,13 +282,16 @@ export function registerOAuth(app: FastifyInstance, ctx: AppContext, options: OA
       desktop: options.desktop,
       https: url.protocol === 'https:',
       reach: reachOf(url.hostname),
+      // OAUTH_CONNECTION_DAYS: the Connect page says how long a connection lasts.
+      connectionDays: connectionDays(),
     };
   });
 
   const connectionColumns = `g.id, g.client_name AS "clientName", g.client_uri AS "clientUri",
     g.redirect_host AS "redirectHost",
-    CASE WHEN g.client_id LIKE 'https://%' THEN 'metadata' ELSE 'registered' END AS "clientKind", g.scope, g.created_at AS "createdAt", g.last_used_at AS "lastUsedAt"`;
-  const live = `g.revoked_at IS NULL AND EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id=g.id
+    CASE WHEN g.client_id LIKE 'https://%' THEN 'metadata' ELSE 'registered' END AS "clientKind", g.scope, g.created_at AS "createdAt", g.last_used_at AS "lastUsedAt",
+    g.expires_at AS "expiresAt"`;
+  const live = `g.revoked_at IS NULL AND g.expires_at > NOW() AND EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id=g.id
     AND t.kind='refresh' AND t.rotated_at IS NULL AND t.expires_at > NOW())`;
   const tidy = <T extends { clientUri?: string | null }>(row: T) => {
     const { clientUri, ...rest } = row;
@@ -296,7 +316,7 @@ export function registerOAuth(app: FastifyInstance, ctx: AppContext, options: OA
         user.id,
       ]);
       if (!owned.rows.length) ctx.fail(404, 'Connection not found');
-      await db.transaction((tx) => revokeGrant(tx, request.params.id));
+      await db.transaction((tx) => revokeGrant(tx, request.params.id, 'person'));
       return reply.code(204).send();
     },
   );
@@ -332,14 +352,14 @@ export function registerOAuth(app: FastifyInstance, ctx: AppContext, options: OA
   app.delete<{ Params: { id: string } }>(
     '/api/v1/admin/oauth/connections/:id',
     async (request, reply) => {
-      administrator(request);
+      const admin = administrator(request);
       const site = await installation(store);
       const found = await db.query('SELECT 1 FROM oauth_grants WHERE id=$1 AND workspace_id=$2', [
         request.params.id,
         site?.workspaceId ?? '',
       ]);
       if (!found.rows.length) ctx.fail(404, 'Connection not found');
-      await db.transaction((tx) => revokeGrant(tx, request.params.id));
+      await db.transaction((tx) => revokeGrant(tx, request.params.id, 'administrator', admin.id));
       return reply.code(204).send();
     },
   );
@@ -391,9 +411,10 @@ export function registerOAuth(app: FastifyInstance, ctx: AppContext, options: OA
       return {
         resource: resourceOf(origin),
         authorization_servers: [origin],
-        scopes_supported: ['read', 'write'],
+        scopes_supported: [...supportedScopes],
         bearer_methods_supported: ['header'],
         resource_name: await installationName(),
+        resource_documentation: connectPageOf(origin),
       };
     };
     const authorizationServer = async (_request: FastifyRequest, reply: FastifyReply) => {
@@ -413,9 +434,11 @@ export function registerOAuth(app: FastifyInstance, ctx: AppContext, options: OA
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none'],
         revocation_endpoint_auth_methods_supported: ['none'],
-        scopes_supported: ['read', 'write', 'offline_access'],
-        client_id_metadata_document_supported: true,
+        // Refresh tokens come with every connection, so offline_access is not a scope here.
+        scopes_supported: [...supportedScopes],
+        client_id_metadata_document_supported: clientMetadataEnabled(),
         authorization_response_iss_parameter_supported: true,
+        service_documentation: connectPageOf(origin),
       };
     };
     const publicPaths = [
@@ -529,12 +552,8 @@ export function registerOAuth(app: FastifyInstance, ctx: AppContext, options: OA
           const refreshToken = params.get('refresh_token');
           if (!refreshToken)
             return oauthError(reply, 400, 'invalid_request', 'refresh_token is required');
-          let scope: Scope | undefined;
-          if (params.has('scope')) {
-            const parsed = parseScope(params.get('scope'));
-            if (!parsed) return oauthError(reply, 400, 'invalid_scope', 'Unknown scope');
-            scope = parsed.scope;
-          }
+          // Unknown scopes are ignored; none known means the connection's own scope.
+          const scope = parseScope(params.get('scope')) ?? undefined;
           tokens = await refreshGrant(db, { refreshToken, clientId, scope, resource });
         } else
           return oauthError(

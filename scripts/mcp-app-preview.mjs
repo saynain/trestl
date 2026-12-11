@@ -448,7 +448,10 @@ function createFixtureServer(store) {
 
 /** Assembles a view from server/mcp/views the way server/mcp/apps.ts does (fixture mode). */
 function viewFromSource(uri) {
-  const match = /^ui:\/\/trestl\/(work-item|ready-work|board)\.html$/.exec(String(uri));
+  // The server adds a content hash to each address (ui://trestl/board.<hash>.html).
+  const match = /^ui:\/\/trestl\/(work-item|ready-work|board)(?:\.[0-9a-f]{6,64})?\.html$/.exec(
+    String(uri),
+  );
   if (!match) return null;
   const dir = resolve(new URL('../server/mcp/views/', import.meta.url).pathname);
   const read = (file) => readFileSync(join(dir, file), 'utf8');

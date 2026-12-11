@@ -20,12 +20,78 @@ import { workspaceUser } from '../workspaces.ts';
 import {
   accessLifetimeSeconds,
   codeLifetimeMs,
+  connectionLifetimeMs,
   refreshLifetimeMs,
   rotationGraceMs,
 } from './config.ts';
 import { redirectHost } from './clients.ts';
 
 export type Scope = 'read' | 'write';
+
+// ---- Connection events ---------------------------------------------------------------------
+//
+// One info line per event, with structured fields and never a token, code or hash. The
+// server's logger is attached by registerOAuth; until then (and in tests) events go nowhere.
+
+/** Who or what ended a connection. */
+export type RevokedBy =
+  'person' | 'administrator' | 'app' | 'account-disabled' | 'refresh-token-reuse' | 'code-reuse';
+export type OAuthEvent =
+  | {
+      event: 'oauth.connection.approved';
+      grantId: string;
+      userId: string;
+      clientName: string;
+      clientKind: 'registered' | 'metadata';
+      clientId?: string;
+      scope: Scope;
+      expiresAt: string;
+    }
+  | {
+      event: 'oauth.connection.revoked';
+      grantId: string;
+      userId: string;
+      clientName: string;
+      by: RevokedBy;
+      actorId?: string;
+    }
+  | {
+      event: 'oauth.refresh_token.reused';
+      grantId: string;
+      userId: string;
+      clientName: string;
+    }
+  | {
+      event: 'oauth.connection.expired';
+      grantId: string;
+      userId: string;
+      clientName: string;
+      expiresAt: string;
+    };
+export interface OAuthLogger {
+  info(fields: object, message: string): void;
+}
+let eventLog: OAuthLogger | null = null;
+/** Send connection events to this logger (the Fastify logger, or a test's recorder). */
+export function setOAuthLogger(logger: OAuthLogger | null) {
+  eventLog = logger;
+}
+const messages: Record<OAuthEvent['event'], string> = {
+  'oauth.connection.approved': 'App connection approved',
+  'oauth.connection.revoked': 'App connection revoked',
+  'oauth.refresh_token.reused': 'App connection refresh token used twice',
+  'oauth.connection.expired': 'App connection expired',
+};
+function logEvent(event: OAuthEvent) {
+  try {
+    eventLog?.info(event, messages[event.event]);
+  } catch {
+    /* Logging never decides whether a token works. */
+  }
+}
+const clientKindOf = (clientId: string) =>
+  clientId.startsWith('https://') ? ('metadata' as const) : ('registered' as const);
+const iso = (value: Date | string) => new Date(value).toISOString();
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const secret = (prefix: string) => `${prefix}${randomBytes(32).toString('base64url')}`;
 export const accessTokenPattern = /^oat_[A-Za-z0-9_-]{43}$/;
@@ -66,7 +132,6 @@ export async function createCode(
     workspaceId: string;
     scope: Scope;
     resource: string;
-    offline: boolean;
   },
 ) {
   const code = secret('oac_');
@@ -83,7 +148,8 @@ export async function createCode(
       input.workspaceId,
       input.scope,
       input.resource,
-      input.offline,
+      // The offline column is kept for older rows; refresh tokens do not depend on it.
+      false,
       input.clientName,
       input.clientUri ?? null,
       new Date(Date.now() + codeLifetimeMs).toISOString(),
@@ -100,12 +166,16 @@ export interface TokenResponse {
   refresh_token: string;
   scope: string;
 }
-const scopeString = (scope: Scope, offline: boolean) =>
-  `${scope === 'write' ? 'read write' : 'read'}${offline ? ' offline_access' : ''}`;
+/** The scope string returned to the app: only scopes Trestl grants, never one it ignored. */
+const scopeString = (scope: Scope) => (scope === 'write' ? 'read write' : 'read');
 
-async function issuePair(tx: Database, grantId: string, scope: Scope, offline: boolean) {
+/** A new access and refresh token for a grant. Neither outlives the grant's end. */
+async function issuePair(tx: Database, grantId: string, scope: Scope, grantEnd: Date | string) {
   const access = secret('oat_'),
     refresh = secret('ort_');
+  const now = Date.now(),
+    end = new Date(grantEnd).getTime();
+  const accessEnd = Math.min(now + accessLifetimeSeconds * 1000, end);
   await tx.query(
     `INSERT INTO oauth_tokens(hash,grant_id,kind,scope,expires_at,created_at) VALUES
      ($1,$3,'access',$4,$5,NOW()), ($2,$3,'refresh',$4,$6,NOW())`,
@@ -114,35 +184,75 @@ async function issuePair(tx: Database, grantId: string, scope: Scope, offline: b
       hash(refresh),
       grantId,
       scope,
-      new Date(Date.now() + accessLifetimeSeconds * 1000).toISOString(),
-      new Date(Date.now() + refreshLifetimeMs).toISOString(),
+      new Date(accessEnd).toISOString(),
+      new Date(Math.min(now + refreshLifetimeMs, end)).toISOString(),
     ],
   );
   return {
     access_token: access,
     token_type: 'Bearer' as const,
-    expires_in: accessLifetimeSeconds,
+    expires_in: Math.max(1, Math.floor((accessEnd - now) / 1000)),
     refresh_token: refresh,
-    scope: scopeString(scope, offline),
+    scope: scopeString(scope),
   };
 }
 
-export async function revokeGrant(db: Database, grantId: string) {
-  await db.query('UPDATE oauth_grants SET revoked_at=NOW() WHERE id=$1 AND revoked_at IS NULL', [
-    grantId,
-  ]);
+/**
+ * End a connection: mark the grant revoked and delete its tokens. Logged once, by the call
+ * that ended it. `actorId` names the administrator who ended someone else's connection.
+ */
+export async function revokeGrant(db: Database, grantId: string, by: RevokedBy, actorId?: string) {
+  const ended = (
+    await db.query<{ user_id: string; client_name: string }>(
+      'UPDATE oauth_grants SET revoked_at=NOW() WHERE id=$1 AND revoked_at IS NULL RETURNING user_id, client_name',
+      [grantId],
+    )
+  ).rows[0];
   await db.query('DELETE FROM oauth_tokens WHERE grant_id=$1', [grantId]);
+  if (ended)
+    logEvent({
+      event: 'oauth.connection.revoked',
+      grantId,
+      userId: ended.user_id,
+      clientName: ended.client_name,
+      by,
+      ...(actorId ? { actorId } : {}),
+    });
 }
 
 /** Called when an account is disabled or removed. */
 export async function revokeUserGrants(db: Database, userId: string) {
   const grants = await db.query<{ id: string }>(
-    'UPDATE oauth_grants SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL RETURNING id',
+    'SELECT id FROM oauth_grants WHERE user_id=$1 AND revoked_at IS NULL',
     [userId],
   );
-  for (const grant of grants.rows) await revokeGrant(db, grant.id);
+  for (const grant of grants.rows) await revokeGrant(db, grant.id, 'account-disabled');
   await db.query('DELETE FROM oauth_codes WHERE user_id=$1', [userId]);
 }
+
+/**
+ * Delete the tokens of a connection that reached its end, and log it once (by whichever
+ * call removed the tokens). The grant row stays until cleanup removes it.
+ */
+async function expireGrant(
+  db: Database,
+  grant: { id: string; user_id: string; client_name: string; expires_at: Date | string },
+) {
+  const removed = await db.query('DELETE FROM oauth_tokens WHERE grant_id=$1 RETURNING kind', [
+    grant.id,
+  ]);
+  if (removed.rows.length)
+    logEvent({
+      event: 'oauth.connection.expired',
+      grantId: grant.id,
+      userId: grant.user_id,
+      clientName: grant.client_name,
+      expiresAt: iso(grant.expires_at),
+    });
+}
+
+const isPast = (expiresAt: Date | string | null) =>
+  expiresAt !== null && new Date(expiresAt).getTime() <= Date.now();
 
 /** The user must still belong to this installation and be enabled. */
 async function activeUser(tx: Database, userId: string, workspaceId: string) {
@@ -199,7 +309,7 @@ export async function exchangeCode(
         sameSecret(used.client_id, input.clientId) &&
         pkceMatches(input.verifier, used.code_challenge)
       )
-        await revokeGrant(tx, used.grant_id);
+        await revokeGrant(tx, used.grant_id, 'code-reuse');
       return { error: 'This code was already used or does not exist' };
     }
     if (new Date(row.expires_at).getTime() <= Date.now()) return { error: 'The code expired' };
@@ -214,10 +324,12 @@ export async function exchangeCode(
     if (!(await activeUser(tx, row.user_id, row.workspace_id)))
       return { error: 'The account is no longer available' };
     const grantId = randomUUID();
+    // The connection ends this long after approval, however much it is used.
+    const expiresAt = new Date(Date.now() + connectionLifetimeMs());
     await tx.query(
       `INSERT INTO oauth_grants(id,user_id,workspace_id,client_id,client_name,client_uri,
-         redirect_host,scope,resource,offline,created_at,last_used_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW(),NOW())`,
+         redirect_host,scope,resource,offline,created_at,last_used_at,expires_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW(),NOW(),$11)`,
       [
         grantId,
         row.user_id,
@@ -228,13 +340,30 @@ export async function exchangeCode(
         redirectHost(row.redirect_uri),
         row.scope,
         row.resource,
-        row.offline,
+        false,
+        expiresAt.toISOString(),
       ],
     );
     await tx.query('UPDATE oauth_codes SET grant_id=$1 WHERE hash=$2', [grantId, hash(input.code)]);
-    return { tokens: await issuePair(tx, grantId, row.scope, row.offline) };
+    const tokens = await issuePair(tx, grantId, row.scope, expiresAt);
+    return {
+      tokens,
+      approved: {
+        event: 'oauth.connection.approved',
+        grantId,
+        userId: row.user_id,
+        clientName: row.client_name,
+        clientKind: clientKindOf(row.client_id),
+        // A metadata document URL says which app it is; a signed registration ID says nothing more.
+        ...(clientKindOf(row.client_id) === 'metadata' ? { clientId: row.client_id } : {}),
+        scope: row.scope,
+        expiresAt: expiresAt.toISOString(),
+      } satisfies OAuthEvent,
+    };
   });
   if ('error' in outcome) throw new GrantError('invalid_grant', outcome.error!);
+  // Logged after the transaction committed: the connection exists.
+  logEvent(outcome.approved);
   return outcome.tokens;
 }
 
@@ -292,13 +421,19 @@ export async function refreshGrant(
         user_id: string;
         workspace_id: string;
         client_id: string;
+        client_name: string;
         scope: Scope;
         resource: string;
-        offline: boolean;
         revoked_at: Date | string | null;
+        expires_at: Date | string | null;
       }>('SELECT * FROM oauth_grants WHERE id=$1 FOR UPDATE', [first.grant_id])
     ).rows[0];
     if (!grant || grant.revoked_at) return { error: 'This connection was revoked' };
+    // No token outlives the connection: at its end the app signs in again.
+    if (isPast(grant.expires_at)) {
+      await expireGrant(tx, grant as typeof grant & { expires_at: Date | string });
+      return { error: 'This connection has ended; sign in again' };
+    }
     const token = (
       await tx.query<{
         scope: Scope;
@@ -332,16 +467,27 @@ export async function refreshGrant(
       if (replay && successorLive && replay.requested !== (input.scope ?? null))
         return { error: 'This refresh token was just rotated by a different request' };
       if (replay && successorLive) return { tokens: replay.pair };
-      await revokeGrant(tx, grant.id);
+      logEvent({
+        event: 'oauth.refresh_token.reused',
+        grantId: grant.id,
+        userId: grant.user_id,
+        clientName: grant.client_name,
+      });
+      await revokeGrant(tx, grant.id, 'refresh-token-reuse');
       return { error: 'This refresh token was already used; the connection has been revoked' };
     }
     if (new Date(token.expires_at).getTime() <= Date.now())
       return { error: 'The refresh token expired' };
     if (!(await activeUser(tx, grant.user_id, grant.workspace_id))) {
-      await revokeGrant(tx, grant.id);
+      await revokeGrant(tx, grant.id, 'account-disabled');
       return { error: 'The account is no longer available' };
     }
-    const pair = await issuePair(tx, grant.id, input.scope ?? grant.scope, grant.offline);
+    const pair = await issuePair(
+      tx,
+      grant.id,
+      input.scope ?? grant.scope,
+      grant.expires_at ?? new Date(Date.now() + connectionLifetimeMs()),
+    );
     // A narrowed access token keeps the grant's scope on its refresh token.
     if (input.scope && input.scope !== grant.scope)
       await tx.query('UPDATE oauth_tokens SET scope=$1 WHERE hash=$2', [
@@ -372,7 +518,7 @@ export async function revokeToken(db: Database, token: string, clientId?: string
   ).rows[0];
   if (!row) return;
   if (clientId !== undefined && !sameSecret(row.client_id, clientId)) return;
-  await db.transaction((tx) => revokeGrant(tx, row.grant_id));
+  await db.transaction((tx) => revokeGrant(tx, row.grant_id, 'app'));
 }
 
 export interface AccessTokenOwner {
@@ -380,6 +526,8 @@ export interface AccessTokenOwner {
   workspaceId: string;
   scope: Scope;
   grantId: string;
+  /** The app's name, as the connections list shows it. */
+  clientName: string;
 }
 
 /**
@@ -401,14 +549,17 @@ export async function resolveAccessToken(
       workspace_id: string;
       resource: string;
       last_used_at: Date | string | null;
+      grant_expires_at: Date | string | null;
+      client_name: string;
     }>(
-      `SELECT t.scope, t.expires_at, t.grant_id, g.user_id, g.workspace_id, g.resource, g.last_used_at
+      `SELECT t.scope, t.expires_at, t.grant_id, g.user_id, g.workspace_id, g.resource, g.last_used_at,
+         g.expires_at AS grant_expires_at, g.client_name
        FROM oauth_tokens t JOIN oauth_grants g ON g.id=t.grant_id
        WHERE t.hash=$1 AND t.kind='access' AND g.revoked_at IS NULL`,
       [hash(token)],
     )
   ).rows[0];
-  if (!row || new Date(row.expires_at).getTime() <= Date.now() || row.resource !== resource)
+  if (!row || isPast(row.expires_at) || isPast(row.grant_expires_at) || row.resource !== resource)
     return null;
   const site = await installation(makeStore(db));
   if (!site || site.workspaceId !== row.workspace_id) return null;
@@ -419,6 +570,7 @@ export async function resolveAccessToken(
     workspaceId: row.workspace_id,
     scope: row.scope,
     grantId: row.grant_id,
+    clientName: row.client_name,
   };
 }
 
@@ -428,6 +580,18 @@ export async function cleanup(db: Database, force = false) {
   if (!force && Date.now() - lastCleanup < 60_000) return;
   lastCleanup = Date.now();
   await db.query("DELETE FROM oauth_codes WHERE expires_at < NOW() - INTERVAL '1 hour'");
+  // Connections past their end lose their tokens (logged once each); the rows go below.
+  const past = await db.query<{
+    id: string;
+    user_id: string;
+    client_name: string;
+    expires_at: Date | string;
+  }>(
+    `SELECT g.id, g.user_id, g.client_name, g.expires_at FROM oauth_grants g
+     WHERE g.revoked_at IS NULL AND g.expires_at <= NOW()
+       AND EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id=g.id)`,
+  );
+  for (const grant of past.rows) await expireGrant(db, grant);
   // Rotated refresh tokens stay until they expire: presenting one later is theft and must be recognised.
   await db.query('DELETE FROM oauth_tokens WHERE expires_at < NOW()');
   await db.query(

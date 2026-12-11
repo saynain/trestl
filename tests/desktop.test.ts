@@ -88,7 +88,7 @@ test('desktop gateway admits local tools with a token, never browsers or foreign
   registerDesktopGateway(app, token);
   app.get('/', async () => 'Trestl');
   app.get('/api/v1/items', async () => ({ data: [] }));
-  app.post('/api/v1/mcp', async () => ({ jsonrpc: '2.0', id: 1, result: {} }));
+  app.post('/mcp', async () => ({ jsonrpc: '2.0', id: 1, result: {} }));
   app.post('/cli-auth/device', async () => ({ started: true }));
   app.post('/cli-auth/token', async () => ({ error: 'authorization_pending' }));
   app.get('/cli-auth/device', async () => ({ wrong: true }));
@@ -108,7 +108,7 @@ test('desktop gateway admits local tools with a token, never browsers or foreign
 
   // CLI, MCP clients and scripts: loopback host, a bearer token, no browser headers.
   assert.equal((await send('GET', '/api/v1/items', bearer)).statusCode, 200);
-  assert.equal((await send('POST', '/api/v1/mcp', bearer)).statusCode, 200);
+  assert.equal((await send('POST', '/mcp', bearer)).statusCode, 200);
   assert.equal(
     (await send('GET', '/api/v1/items', { ...bearer, host: `localhost:${port}` })).statusCode,
     200,
@@ -132,7 +132,7 @@ test('desktop gateway admits local tools with a token, never browsers or foreign
     ['GET', '/api/v1/items', { ...bearer, origin: 'https://evil.test' }],
     ['GET', '/api/v1/items', { ...bearer, origin }],
     ['GET', '/api/v1/items', { ...bearer, 'sec-fetch-site': 'same-site' }],
-    ['POST', '/api/v1/mcp', { ...bearer, origin: `http://localhost:${port}` }],
+    ['POST', '/mcp', { ...bearer, origin: `http://localhost:${port}` }],
     ['POST', '/cli-auth/device', { origin: 'https://evil.test' }],
     ['POST', '/cli-auth/device', { 'sec-fetch-site': 'cross-site' }],
     ['POST', '/cli-auth/token', { host: 'evil.test' }],

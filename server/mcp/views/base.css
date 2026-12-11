@@ -729,6 +729,14 @@ button.chip[aria-expanded='true'] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.comment-via {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .comment-head .muted {
   flex-shrink: 0;
   font-size: 12px;
@@ -918,6 +926,30 @@ button.row-main:focus-visible {
 }
 .more:hover {
   color: var(--text);
+}
+a.button,
+a.more {
+  text-decoration: none;
+}
+/* The address of a link the host could not open, to copy. */
+.link-address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.link-address-field {
+  flex: 1 1 220px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: 12px;
 }
 @media (max-width: 400px) {
   /* Narrow: titles take two lines rather than truncating to a few words. */

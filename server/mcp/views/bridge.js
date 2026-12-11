@@ -242,6 +242,10 @@
   function canCallTools() {
     return connected && !tornDown && !!hostCapabilities.serverTools;
   }
+  /** Does the host open links for the view (`ui/open-link`)? */
+  function canOpenLinks() {
+    return connected && !tornDown && !!hostCapabilities.openLinks;
+  }
   /** Opens an http(s) address in the host's browser. Other schemes are refused here. */
   /** @param {string} url */
   function openLink(url) {
@@ -306,6 +310,7 @@
     BridgeError,
     callTool,
     canCallTools,
+    canOpenLinks,
     openLink,
     sendMessage,
     updateModelContext,

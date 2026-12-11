@@ -3,15 +3,20 @@
  * from React so they can be tested.
  */
 
+/** Where the app returns: a web address, a loopback address, or an app on this computer. */
+export type RedirectKind = 'web' | 'loopback' | 'app';
+
 /** The client part of `GET /api/v1/oauth/authorize-request`. */
 export type ConsentClient = {
   id: string;
   name: string;
   uri?: string | null;
   redirectHost: string;
+  redirectKind: RedirectKind;
   /** `registered`: dynamic registration, anyone can choose the name. `metadata`: an HTTPS document. */
   kind: 'registered' | 'metadata';
-  loopbackOnly: boolean;
+  /** Every address the app registered returns to this computer (loopback or an app scheme). */
+  localOnly: boolean;
 };
 
 /**
@@ -35,20 +40,49 @@ export function requestOutcome(status: number, body: any): RequestOutcome {
         (typeof body?.error_description === 'string' && body.error_description) ||
         (typeof body?.error === 'string' && body.error) ||
         'The request is not valid.';
-  const returnTo = returnTarget(body?.redirectTo);
+  const target = typeof body?.redirectTo === 'string' ? destination(body.redirectTo) : null;
+  const returnTo = target && { url: target.url, host: target.host };
   return { kind: 'invalid', message, ...(returnTo ? { returnTo } : {}) };
 }
 
-/** An address the server built for returning to the app, with the host to name on the button. */
-function returnTarget(value: unknown) {
-  if (typeof value !== 'string') return null;
+/** Short app schemes the server accepts besides reverse-domain ones (server/oauth/clients.ts). */
+const namedAppSchemes = ['cursor', 'vscode', 'vscode-insiders'];
+
+/**
+ * An address the server built for returning to the app, checked again before the page
+ * follows it: https, http (the server allows it only on loopback), or an app scheme in the
+ * form the server accepts. Anything else, such as `javascript:` or `data:`, is never followed.
+ */
+export function destination(
+  value: string,
+): { url: string; host: string; kind: RedirectKind } | null {
+  let url: URL;
   try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-    return { url: url.href, host: url.host };
+    url = new URL(value);
   } catch {
     return null;
   }
+  if (url.protocol === 'https:') return { url: url.href, host: url.host, kind: 'web' };
+  if (url.protocol === 'http:')
+    return ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+      ? { url: url.href, host: url.hostname, kind: 'loopback' }
+      : { url: url.href, host: url.host, kind: 'web' };
+  const scheme = url.protocol.slice(0, -1);
+  if (
+    !/^[a-z][a-z0-9+.-]{0,62}$/.test(scheme) ||
+    !(scheme.includes('.') || namedAppSchemes.includes(scheme)) ||
+    !url.href.startsWith(`${scheme}:/`) ||
+    !/^[\x21-\x7E]+$/.test(url.href) ||
+    url.username ||
+    url.password ||
+    url.hash
+  )
+    return null;
+  return {
+    url: url.href,
+    host: url.host ? `${url.protocol}//${url.host}` : url.protocol,
+    kind: 'app',
+  };
 }
 
 /** Notes shown under the request. Every name an app supplies is shown as its claim. */
@@ -57,6 +91,21 @@ export function consentNotes(client: ConsentClient) {
     /** A self-registered app chose its own name; nothing checked it. */
     unverifiedName: client.kind === 'registered',
     /** Any app that returns only to this computer, however it identified itself. */
-    localApp: client.loopbackOnly,
+    localApp: client.localOnly,
   };
+}
+
+/** The sentence that says how long a connection lasts. */
+export function connectionLength(days: number) {
+  return `This connection lasts ${days === 1 ? '1 day' : `${days} days`}. After that, the app asks you to sign in again.`;
+}
+
+/**
+ * What the page says once it has sent the browser back to the app. A web address replaces
+ * the page; a loopback app answers on this computer and may leave the tab open; an app
+ * scheme makes the browser ask to open the app and leaves the page where it is.
+ */
+export function sentMessage(kind: RedirectKind | null, host: string, appName: string) {
+  if (kind === 'app') return `If your browser asks, open ${appName}. Then you can close this tab.`;
+  return host ? `Returning you to ${host}…` : 'Returning you to the app…';
 }

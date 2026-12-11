@@ -94,9 +94,24 @@ export interface IssueSource {
   lastSyncedAt: string | null;
   connected: boolean;
 }
+/**
+ * The app or personal API token a change came through, copied when the change was made so it
+ * stays true after the connection ends. Absent for changes made in the web app.
+ */
+export type Via =
+  | {
+      kind: 'app';
+      /** The app's name, as the Connect page shows it. */
+      name: string;
+      /** The first 8 characters of the connection's ID, as the connections list shows it. */
+      connectionId: string;
+    }
+  | { kind: 'token'; /** The personal API token's name. */ name: string };
 export interface WorkItem {
   /** Immutable verified creator; null/absent means no local creation attribution. */
   creationActorId?: string | null;
+  /** The app or token the item was created through; absent when created in the web app. */
+  createdVia?: Via;
   importedFrom?: { authorName: string; identifier?: string };
   /** Absent on records created before milestone linking. */
   milestoneId?: string | null;
@@ -134,6 +149,8 @@ export interface Activity {
   userId: string;
   kind: 'comment' | 'event';
   source?: { provider: 'github' | 'gitea'; author: string };
+  /** The app or token the change came through; absent when made in the web app. */
+  via?: Via;
   body: string;
   createdAt: string;
 }
@@ -162,6 +179,8 @@ export interface MentionNotification {
   itemId: string;
   /** Null for a description mention; otherwise the comment's activity ID. */
   activityId: string | null;
+  /** The app or token the mention came through; absent when made in the web app. */
+  via?: Via;
   kind: 'mention';
   createdAt: string;
   readAt: string | null;

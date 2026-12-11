@@ -1,5 +1,5 @@
 import { randomBytes, createHash } from 'node:crypto';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import * as oidc from 'openid-client';
 import { z } from 'zod';
 import type { AppContext } from './context.ts';
@@ -55,9 +55,19 @@ export function publicAuth(s: AuthSettings | null) {
     proxySecretConfigured: !!encryptedProxySecret,
   };
 }
+/**
+ * The longest consent page address sign-in returns to: the same bound the consent page's own
+ * query has (`/api/v1/oauth/authorize-request`). The address is kept on the server with the
+ * sign-in state, never in a cookie; only the state travels in one.
+ */
+export const maxConsentReturn = 16384;
 /** After provider sign-in, only the OAuth consent page may be returned to (no open redirect). */
 export function consentReturn(value: string) {
-  if (value.length > 8192 || !value.startsWith('/oauth/authorize?') || /[\\\s]/.test(value))
+  if (
+    value.length > maxConsentReturn ||
+    !value.startsWith('/oauth/authorize?') ||
+    /[\\\s]/.test(value)
+  )
     return false;
   const url = new URL(value, 'https://trestl.invalid');
   return url.origin === 'https://trestl.invalid' && url.pathname === '/oauth/authorize';
@@ -205,7 +215,16 @@ export function registerAuthSettings(
     });
     return publicAuth(next);
   });
-  app.get('/api/v1/auth/provider/start', async (request, reply) => {
+  /**
+   * Starts Google or OIDC sign-in. GET takes `cli_code` or `return_to` in the query; the
+   * sign-in page POSTs `return_to` as a form instead, because a long consent address,
+   * percent-encoded once more into a query, can pass Node's 16 KB limit on request headers.
+   */
+  const startProvider = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    params: URLSearchParams,
+  ) => {
     const settings = await authSettings(ctx.store);
     if (!settings || !['google', 'oidc'].includes(settings.mode))
       ctx.fail(400, 'External sign-in is not configured');
@@ -213,10 +232,10 @@ export function registerAuthSettings(
       "DELETE FROM entities WHERE collection='signInStates' AND (data->>'expiresAt')::bigint < $1",
       [Date.now()],
     );
-    const cliCode = new URL(request.url, settings.origin).searchParams.get('cli_code');
+    const cliCode = params.get('cli_code');
     if (cliCode !== null && !/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(cliCode))
       ctx.fail(400, 'Invalid CLI sign-in code.');
-    const returnTo = new URL(request.url, settings.origin).searchParams.get('return_to');
+    const returnTo = params.get('return_to');
     if (returnTo !== null && !consentReturn(returnTo)) ctx.fail(400, 'Invalid return address.');
     const config = await configuration(settings);
     const state = oidc.randomState(),
@@ -247,7 +266,25 @@ export function registerAuthSettings(
       code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
       code_challenge_method: 'S256',
     });
-    return reply.redirect(url.href);
+    // 303 after the form POST, so the browser follows with a GET.
+    return reply.redirect(url.href, request.method === 'POST' ? 303 : 302);
+  };
+  app.get('/api/v1/auth/provider/start', (request, reply) =>
+    startProvider(request, reply, new URL(request.url, 'http://trestl.invalid').searchParams),
+  );
+  app.register(async (scope) => {
+    scope.addContentTypeParser(
+      'application/x-www-form-urlencoded',
+      { parseAs: 'string', bodyLimit: 64 * 1024 },
+      (_request, body, done) => done(null, new URLSearchParams(body as string)),
+    );
+    scope.post('/api/v1/auth/provider/start', (request, reply) =>
+      startProvider(
+        request,
+        reply,
+        request.body instanceof URLSearchParams ? request.body : new URLSearchParams(),
+      ),
+    );
   });
   app.get('/api/v1/auth/provider/callback', async (request, reply) => {
     const settings = await authSettings(ctx.store);

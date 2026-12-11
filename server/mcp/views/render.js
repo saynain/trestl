@@ -489,21 +489,73 @@
   function link(href, content) {
     const url = T.safeUrl(href);
     if (!url) return h('span', { class: 'link-text' }, content);
+    return externalLink(url, {}, content);
+  }
+  /**
+   * A real link to a web address (target _blank). A host that opens links for views gets the
+   * click through `ui/open-link`; otherwise the browser follows the link itself. A sandboxed
+   * frame may block both, so when the host refuses, or when the browser had to try in a host
+   * frame, the address is shown beside the link to copy.
+   * @param {string} href
+   * @param {Record<string, any>} props
+   * @param {...any} children
+   */
+  function externalLink(href, props, ...children) {
+    const url = T.safeUrl(href);
+    if (!url) return h('span', { class: 'link-text' }, ...children);
     return h(
       'a',
       {
-        href: url,
         title: url,
+        ...props,
+        href: url,
+        target: '_blank',
         rel: 'noopener noreferrer',
         on: {
           click: (/** @type {MouseEvent} */ event) => {
+            const anchor = /** @type {HTMLElement} */ (event.currentTarget);
+            if (!T.canOpenLinks()) {
+              if (window.parent !== window) showAddress(anchor, url);
+              return;
+            }
             event.preventDefault();
-            T.openLink(url).catch(() => undefined);
+            T.openLink(url).catch(() => showAddress(anchor, url));
           },
         },
       },
-      content,
+      ...children,
     );
+  }
+  /**
+   * Shows an address beside the link that could not open it, selected for copying.
+   * @param {HTMLElement} anchor
+   * @param {string} url
+   */
+  function showAddress(anchor, url) {
+    const next = anchor.nextElementSibling;
+    if (next && next.classList.contains('link-address')) return;
+    const field = /** @type {HTMLInputElement} */ (
+      h('input', {
+        class: 'link-address-field',
+        type: 'text',
+        readonly: true,
+        value: url,
+        'aria-label': 'Address to copy',
+        on: {
+          focus: (/** @type {FocusEvent} */ e) =>
+            /** @type {HTMLInputElement} */ (e.target).select(),
+        },
+      })
+    );
+    anchor.after(
+      h(
+        'span',
+        { class: 'link-address', role: 'status' },
+        'If it did not open, copy the address: ',
+        field,
+      ),
+    );
+    field.focus();
   }
 
   // ---- Menus ---------------------------------------------------------------------------------
@@ -1011,15 +1063,9 @@
         );
       if (webUrl)
         actions.push(
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'button ghost sm',
-              dataset: { key: 'open' },
-              title: webUrl,
-              on: { click: () => T.openLink(webUrl).catch(() => undefined) },
-            },
+          externalLink(
+            webUrl,
+            { class: 'button ghost sm', dataset: { key: 'open' } },
             'Open in Trestl',
             icon('external'),
           ),
@@ -1060,6 +1106,17 @@
               { class: 'comment-head' },
               avatar(author),
               h('span', { class: 'comment-author', text: author ? author.name : 'Someone' }),
+              // The app or token the comment came through: "via Claude Code".
+              c.via && typeof c.via.name === 'string'
+                ? h('span', {
+                    class: 'comment-via',
+                    text: `via ${c.via.name}`,
+                    title:
+                      typeof c.via.connectionId === 'string'
+                        ? `${c.via.name}, connection ${c.via.connectionId}`
+                        : undefined,
+                  })
+                : null,
               h('time', {
                 class: 'muted',
                 datetime: typeof c.createdAt === 'string' ? c.createdAt : undefined,
@@ -1176,15 +1233,12 @@
   /** "Open in Trestl" for list headers; the label hides on narrow frames, the icon stays. */
   /** @param {string} webUrl */
   function openButton(webUrl) {
-    return h(
-      'button',
+    return externalLink(
+      webUrl,
       {
-        type: 'button',
         class: 'button ghost sm open-web',
         dataset: { key: 'open-web' },
-        title: webUrl,
         'aria-label': 'Open in Trestl',
-        on: { click: () => T.openLink(webUrl).catch(() => undefined) },
       },
       h('span', { class: 'wide-label', text: 'Open in Trestl' }),
       icon('external'),
@@ -1223,5 +1277,6 @@
     itemRef,
     revisionOf,
     openButton,
+    externalLink,
   });
 })();

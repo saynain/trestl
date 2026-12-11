@@ -134,9 +134,23 @@ test('OIDC validates signed identities, PKCE, browser state and domain; recovery
       cliCode = '',
       startUrl = '/api/v1/auth/provider/start' +
         (cliCode ? `?cli_code=${encodeURIComponent(cliCode)}` : ''),
+      /** A form POST of the address to return to, as the sign-in page sends it. */
+      returnTo?: string,
     ) => {
-      const response = await app.inject({ url: startUrl });
-      assert.equal(response.statusCode, 302, response.body);
+      const response = await app.inject(
+        returnTo === undefined
+          ? { url: startUrl }
+          : {
+              method: 'POST',
+              url: '/api/v1/auth/provider/start',
+              headers: {
+                'content-type': 'application/x-www-form-urlencoded',
+                origin: 'http://localhost',
+              },
+              payload: new URLSearchParams({ return_to: returnTo }).toString(),
+            },
+      );
+      assert.equal(response.statusCode, returnTo === undefined ? 302 : 303, response.body);
       const url = new URL(response.headers.location!);
       assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
       const code = String(grants.size) + Math.random();
@@ -180,6 +194,43 @@ test('OIDC validates signed identities, PKCE, browser state and domain; recovery
     });
     assert.equal(consented.statusCode, 302, consented.body);
     assert.equal(consented.headers.location, authorize);
+    // A long consent address: a 2,048-character state of percent-encoded characters and a long
+    // client ID. The sign-in page posts it, so encoding it into a query cannot pass Node's
+    // 16 KB header limit; up to 16,384 characters come back unchanged.
+    const longAuthorize =
+      '/oauth/authorize?response_type=code&client_id=' +
+      encodeURIComponent(`https://app.example.test/${'c'.repeat(1900)}/client.json`) +
+      '&redirect_uri=http%3A%2F%2F127.0.0.1%3A3000%2Fcb&scope=read%20write&state=' +
+      encodeURIComponent('/:?'.repeat(682)) +
+      '&code_challenge=x&code_challenge_method=S256';
+    assert.ok(longAuthorize.length > 8192 && longAuthorize.length <= 16384);
+    const longStart = await start(undefined, true, undefined, false, '', undefined, longAuthorize);
+    const longReturn = await app.inject({
+      url: longStart.callback,
+      headers: { cookie: longStart.cookie },
+    });
+    assert.equal(longReturn.statusCode, 302, longReturn.body);
+    assert.equal(longReturn.headers.location, longAuthorize);
+    const tooLong = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/provider/start',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'http://localhost' },
+      payload: new URLSearchParams({
+        return_to: `/oauth/authorize?state=${'a'.repeat(16384)}`,
+      }).toString(),
+    });
+    assert.equal(tooLong.statusCode, 400);
+    // A form from another site may not start a sign-in.
+    const crossSite = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/provider/start',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        origin: 'https://evil.example',
+      },
+      payload: new URLSearchParams({ return_to: authorize }).toString(),
+    });
+    assert.equal(crossSite.statusCode, 403);
     assert.equal(
       (await app.inject({ url: providerStartUrl('/cli-login', '?code=ABCD-EFGH') })).statusCode,
       302,

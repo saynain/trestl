@@ -27,8 +27,6 @@ const headerValue = (value: string) =>
 export async function mcpBridge(serverUrl: () => Promise<string>, token: string): Promise<void> {
   const write = (message: unknown) => process.stdout.write(`${JSON.stringify(message)}\n`);
   let negotiated: string | undefined;
-  /** Installations older than the /mcp route serve only the /api/v1/mcp alias. */
-  let path = '/mcp';
   async function forward(line: string) {
     let id: unknown;
     let message: any;
@@ -63,19 +61,13 @@ export async function mcpBridge(serverUrl: () => Promise<string>, token: string)
     let response: Response;
     try {
       url = await serverUrl();
-      const send = () =>
-        fetch(`${url}${path}`, {
-          method: 'POST',
-          redirect: 'error',
-          signal: AbortSignal.timeout(60_000),
-          headers,
-          body: line,
-        });
-      response = await send();
-      if (response.status === 404 && path === '/mcp') {
-        path = '/api/v1/mcp';
-        response = await send();
-      }
+      response = await fetch(`${url}/mcp`, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(60_000),
+        headers,
+        body: line,
+      });
     } catch (error) {
       return fail(
         error instanceof CliError

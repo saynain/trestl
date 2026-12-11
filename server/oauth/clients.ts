@@ -7,7 +7,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
 import type { IncomingMessage } from 'node:http';
 import type { Database } from '../db.ts';
-import { isPublicAddress, reachOf } from './config.ts';
+import { clientMetadataEnabled, isPublicAddress, knownScopesOf, reachOf } from './config.ts';
 
 export interface Client {
   id: string;
@@ -39,28 +39,66 @@ export function cleanName(value: unknown, fallback: string) {
   return Array.from(text).slice(0, 80).join('').trim() || fallback;
 }
 
-/** A redirect URI a client may register: https, or http on a loopback host. Never a fragment. */
-export function validRedirectUri(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length > maxUriLength || value.includes('#')) return false;
+/**
+ * Private-use schemes of MCP clients that are not in reverse-domain form. Short schemes are
+ * otherwise refused, because many of them hand their target to a browser, another host or
+ * a program (`microsoft-edge:`, `ms-word:`, `x-safari-https:`, `search-ms:`, `intent:`).
+ */
+export const namedAppSchemes = ['cursor', 'vscode', 'vscode-insiders'];
+
+/**
+ * Where a redirect URI returns: `web` (https, any host), `loopback` (http on this computer)
+ * or `app` (a private-use scheme, RFC 8252 §7.1: an app on this computer).
+ */
+export type RedirectKind = 'web' | 'loopback' | 'app';
+
+/**
+ * The kind of a redirect URI a client may register, or null. Never a fragment, user
+ * information, white space, control characters or a backslash (the URL parser would drop or
+ * rewrite them, so what is stored would not be what is followed).
+ *
+ * An app scheme must be lowercase and either reverse-domain (contains a dot, as RFC 8252
+ * §7.1 asks: `com.example.app:/callback`) or one of `namedAppSchemes`. That leaves out every
+ * scheme a browser runs or loads (`javascript`, `data`, `vbscript`, `file`, `blob`, `about`,
+ * `view-source`, `ws`, `wss`, `ftp`), plain `http` to another host, and the handoff schemes
+ * above. After the scheme comes a path (`:/`), and nothing later may contain a colon, so the
+ * address cannot carry a second scheme or a port.
+ */
+export function redirectKind(value: unknown): RedirectKind | null {
+  if (typeof value !== 'string' || !value || value.length > maxUriLength) return null;
+  if (/[\u0000- \u007F-\u009F\\#]/.test(value)) return null;
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    return false;
+    return null;
   }
-  if (url.username || url.password || url.hash) return false;
-  if (url.protocol === 'https:') return !!url.hostname;
-  return url.protocol === 'http:' && loopbackHosts.includes(url.hostname);
+  if (url.username || url.password || url.hash) return null;
+  if (url.protocol === 'https:') return url.hostname ? 'web' : null;
+  if (url.protocol === 'http:') return loopbackHosts.includes(url.hostname) ? 'loopback' : null;
+  const scheme = url.protocol.slice(0, -1);
+  if (!/^[a-z][a-z0-9+.-]{0,62}$/.test(scheme) || !value.startsWith(`${scheme}:/`)) return null;
+  if (!scheme.includes('.') && !namedAppSchemes.includes(scheme)) return null;
+  if (!/^[\x21-\x7E]+$/.test(value) || value.slice(scheme.length + 1).includes(':')) return null;
+  return 'app';
 }
 
-export const isLoopbackUri = (value: string) => {
-  const url = new URL(value);
-  return url.protocol === 'http:' && loopbackHosts.includes(url.hostname);
+export function validRedirectUri(value: unknown): value is string {
+  return redirectKind(value) !== null;
+}
+
+export const isLoopbackUri = (value: string) => redirectKind(value) === 'loopback';
+
+/** Loopback and app redirects both return to the computer the browser runs on. */
+export const isLocalUri = (value: string) => {
+  const kind = redirectKind(value);
+  return kind === 'loopback' || kind === 'app';
 };
 
 /**
  * Exact string match, except that a loopback http URI may use any port (RFC 8252 §7.3):
- * scheme, host, path and query must still be identical.
+ * scheme, host, path and query must still be identical. App and web redirects match only
+ * exactly.
  */
 export function redirectMatches(registered: string[], requested: string) {
   if (!validRedirectUri(requested)) return false;
@@ -78,11 +116,30 @@ export function redirectMatches(registered: string[], requested: string) {
   });
 }
 
-/** The host a person sees on the consent page: no port for loopback, whose port changes per run. */
+/**
+ * Where a person is told the app returns: the host for web addresses, the host without its
+ * port for loopback (the port changes per run), and the scheme with any host for an app
+ * (`cursor://anysphere.cursor-mcp`, `com.example.app:`).
+ */
 export const redirectHost = (uri: string) => {
   const url = new URL(uri);
-  return isLoopbackUri(uri) ? url.hostname : url.host;
+  const kind = redirectKind(uri);
+  if (kind === 'loopback') return url.hostname;
+  if (kind === 'app') return url.host ? `${url.protocol}//${url.host}` : url.protocol;
+  return url.host;
 };
+
+/**
+ * Keep the redirect URIs Trestl accepts, without duplicates. RFC 7591 §3.2.1 lets the server
+ * replace requested metadata, so a registration that also lists addresses Trestl refuses
+ * still works with the rest; the response says what was kept.
+ */
+export function acceptedRedirectUris(values: unknown[]) {
+  return [...new Set(values.filter(validRedirectUri))];
+}
+
+const redirectRule =
+  'Use https, http on 127.0.0.1, localhost or [::1], or an app scheme such as com.example.app:/callback, without a fragment';
 
 export class ClientError extends Error {
   constructor(
@@ -115,15 +172,14 @@ export function registrationInput(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     throw new ClientError('invalid_client_metadata', 'Send the client metadata as a JSON object');
   const input = body as Record<string, unknown>;
-  const uris = input.redirect_uris;
-  if (!Array.isArray(uris) || uris.length < 1 || uris.length > 10)
-    throw new ClientError('invalid_redirect_uri', 'redirect_uris must list 1 to 10 URIs');
-  for (const uri of uris)
-    if (!validRedirectUri(uri))
-      throw new ClientError(
-        'invalid_redirect_uri',
-        'Each redirect URI must use https, or http on 127.0.0.1, localhost or [::1], without a fragment',
-      );
+  const listed = input.redirect_uris;
+  if (!Array.isArray(listed) || listed.length < 1 || listed.length > 20)
+    throw new ClientError('invalid_redirect_uri', 'redirect_uris must list 1 to 20 URIs');
+  const uris = acceptedRedirectUris(listed);
+  if (!uris.length)
+    throw new ClientError('invalid_redirect_uri', `No redirect URI can be used. ${redirectRule}.`);
+  if (uris.length > 10)
+    throw new ClientError('invalid_redirect_uri', 'Register at most 10 redirect URIs');
   const method = input.token_endpoint_auth_method;
   if (method !== undefined && method !== 'none')
     throw new ClientError(
@@ -145,13 +201,15 @@ export function registrationInput(body: unknown) {
     throw new ClientError('invalid_client_metadata', 'response_types must be ["code"]');
   if (input.scope !== undefined && (typeof input.scope !== 'string' || input.scope.length > 200))
     throw new ClientError('invalid_client_metadata', 'scope must be a short string');
+  // Scopes Trestl does not know (openid, offline_access, …) are dropped, never echoed.
+  const scope = knownScopesOf(input.scope as string | undefined).join(' ');
   return {
     name: cleanName(input.client_name, 'Unnamed app'),
-    redirectUris: [...new Set(uris as string[])],
+    redirectUris: uris,
     clientUri: optionalUri(input.client_uri, 'client_uri'),
     logoUri: optionalUri(input.logo_uri, 'logo_uri'),
     grantTypes: grantTypes as string[],
-    scope: input.scope as string | undefined,
+    scope: scope || undefined,
   };
 }
 
@@ -294,9 +352,12 @@ export async function fetchMetadataDocument(clientId: string, options: FetchOpti
       document.token_endpoint_auth_method !== 'none'
     )
       fail('Only public clients (token_endpoint_auth_method "none") are supported');
-    const uris = document.redirect_uris;
-    if (!Array.isArray(uris) || !uris.length || uris.length > 20 || !uris.every(validRedirectUri))
-      fail('The client metadata document has invalid redirect_uris');
+    const listed = document.redirect_uris;
+    if (!Array.isArray(listed) || !listed.length || listed.length > 20)
+      fail('The client metadata document must list 1 to 20 redirect_uris');
+    // As with registration: keep the addresses Trestl accepts, refuse only when none is left.
+    const uris = acceptedRedirectUris(listed as unknown[]);
+    if (!uris.length) fail('The client metadata document has no redirect_uris Trestl can use');
     const grantTypes = document.grant_types,
       responseTypes = document.response_types;
     if (
@@ -318,7 +379,7 @@ export async function fetchMetadataDocument(clientId: string, options: FetchOpti
         typeof document.client_uri === 'string'
           ? optionalUriOrUndefined(document.client_uri)
           : undefined,
-      redirectUris: uris as string[],
+      redirectUris: uris,
       kind: 'metadata',
     };
     return { client, cacheMs: Math.min(Math.max(maxAge, 5 * 60_000), 24 * 3600_000) };
@@ -475,6 +536,12 @@ export function clientResolver(db: Database, fetchOptions: () => FetchOptions) {
     if (typeof clientId !== 'string' || !clientId || clientId.length > maxClientIdLength)
       throw new ClientError('invalid_client', 'Unknown client');
     if (clientId.startsWith('https://')) {
+      // Turned off: refuse before any cache lookup or outbound request.
+      if (!clientMetadataEnabled())
+        throw new ClientError(
+          'invalid_client',
+          'This app identified itself by a web address, which this Trestl server is set up not to look up. Remove Trestl in the app and add it again so the app registers itself.',
+        );
       const cached = cache.get(clientId);
       if (cached && cached.until > Date.now()) return cached.client;
       const { client, cacheMs } = await fetchMetadataDocument(clientId, fetchOptions());

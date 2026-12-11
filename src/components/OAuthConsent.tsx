@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { CornerDownLeft, Eye, LoaderCircle, PencilLine, TriangleAlert } from 'lucide-react';
 import { post } from '../lib/api';
-import { classifyHost } from '../lib/connect';
-import { consentNotes, requestOutcome, type ConsentClient } from '../lib/consent';
+import {
+  connectionLength,
+  consentNotes,
+  destination,
+  requestOutcome,
+  sentMessage,
+  type ConsentClient,
+  type RedirectKind,
+} from '../lib/consent';
 import { Logo } from './ui';
 import './auth.css';
 import './oauth-consent.css';
@@ -14,13 +21,22 @@ type AuthorizeRequest = {
   resource?: string;
   user: { name: string; email: string };
   installationName: string;
+  /** Days from approval until the app must sign in again (`OAUTH_CONNECTION_DAYS`). */
+  connectionDays?: number;
 };
 
 type State =
   | { kind: 'loading' }
   | { kind: 'invalid'; message: string; returnTo?: { url: string; host: string } }
   | { kind: 'ready'; request: AuthorizeRequest }
-  | { kind: 'sent'; approved: boolean; host: string; closeHint: boolean };
+  | {
+      kind: 'sent';
+      approved: boolean;
+      host: string;
+      target: RedirectKind | null;
+      appName: string;
+      closeHint: boolean;
+    };
 
 const hostOf = (value: string) => {
   try {
@@ -73,20 +89,25 @@ export default function OAuthConsent({ onSignOut }: { onSignOut: () => void }) {
   useEffect(() => {
     heading.current?.focus();
   }, [state.kind]);
-  function leave(redirectTo: string, approved: boolean) {
-    let host = '';
-    let loopback = false;
-    try {
-      const url = new URL(redirectTo);
-      host = url.host;
-      loopback = url.protocol === 'http:' && classifyHost(url.hostname) === 'loopback';
-    } catch {
-      /* The server returned it; show no host. */
+  function leave(redirectTo: string, approved: boolean, appName: string) {
+    // Follow only the kinds of address the server accepts; never javascript: or data:.
+    const target = destination(redirectTo);
+    if (!target) {
+      setError('Trestl returned an address it cannot open. Start again from the app.');
+      setBusy('');
+      return;
     }
-    setState({ kind: 'sent', approved, host, closeHint: false });
-    window.location.assign(redirectTo);
+    setState({
+      kind: 'sent',
+      approved,
+      host: target.host,
+      target: target.kind,
+      appName,
+      closeHint: false,
+    });
+    window.location.assign(target.url);
     // A local app answers on this computer and may leave this tab open.
-    if (loopback)
+    if (target.kind === 'loopback')
       window.setTimeout(
         () => setState((value) => (value.kind === 'sent' ? { ...value, closeHint: true } : value)),
         1500,
@@ -101,7 +122,7 @@ export default function OAuthConsent({ onSignOut }: { onSignOut: () => void }) {
         decision,
         scope: request.scopes.includes('write') && allowWrite ? 'write' : 'read',
       });
-      leave(result.redirectTo, decision === 'approve');
+      leave(result.redirectTo, decision === 'approve', request.client.name);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong. Try again.');
       setBusy('');
@@ -159,9 +180,7 @@ export default function OAuthConsent({ onSignOut }: { onSignOut: () => void }) {
           <p role="status">
             {state.closeHint
               ? 'You can close this tab.'
-              : state.host
-                ? `Returning you to ${state.host}…`
-                : 'Returning you to the app…'}
+              : sentMessage(state.target, state.host, state.appName)}
           </p>
         </main>
       </div>
@@ -228,9 +247,16 @@ export default function OAuthConsent({ onSignOut }: { onSignOut: () => void }) {
         </section>
         <p className="consent-return">
           <CornerDownLeft size={15} aria-hidden="true" />
-          <span>
-            After you approve, you return to <strong>{client.redirectHost}</strong>.
-          </span>
+          {client.redirectKind === 'app' ? (
+            <span>
+              After you approve, your browser asks to open the app that handles{' '}
+              <strong>{client.redirectHost}</strong> links on this computer.
+            </span>
+          ) : (
+            <span>
+              After you approve, you return to <strong>{client.redirectHost}</strong>.
+            </span>
+          )}
         </p>
         {notes.localApp && (
           <div className="consent-warning" role="note">
@@ -266,7 +292,10 @@ export default function OAuthConsent({ onSignOut }: { onSignOut: () => void }) {
             Approve
           </button>
         </div>
-        <p className="auth-note">You can disconnect it at any time from Connect in Trestl.</p>
+        <p className="auth-note">
+          {request.connectionDays ? `${connectionLength(request.connectionDays)} ` : ''}You can
+          disconnect it at any time from Connect in Trestl.
+        </p>
       </main>
     </div>
   );

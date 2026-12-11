@@ -127,12 +127,31 @@
 .connect-subtabs {
   display: flex;
   width: max-content;
+  max-width: 100%;
   margin: -12px auto 28px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.connect-subtabs::-webkit-scrollbar {
+  display: none;
 }
 .connect-subtabs > [role='tab'] {
+  flex-shrink: 0;
+  gap: 6px;
   height: var(--control);
-  padding: 0 12px;
+  padding: 0 10px;
   font-size: var(--text-ui);
+  white-space: nowrap;
+}
+.connect-subtabs > [role='tab'] svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.connect-subtabs > [role='tab'][aria-selected='true'] svg {
+  color: var(--text-2);
+}
+.app-mark {
+  flex-shrink: 0;
 }
 
 .connect-tiles {
@@ -267,6 +286,38 @@
 }
 .connect-actions:empty {
   display: none;
+}
+.connect-alt-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+  margin-top: 12px;
+}
+.connect-alt-link,
+.connect-docs-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-decoration: none;
+  transition: color var(--dur-1);
+}
+.connect-alt-link:hover,
+.connect-docs-link:hover {
+  color: var(--text);
+}
+.connect-docs-link {
+  margin-right: auto;
+}
+.connect-config {
+  display: block;
+  color: var(--text);
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .connect-note {
   margin-top: 12px;
@@ -442,6 +493,12 @@
   line-height: var(--leading-lg);
   letter-spacing: -0.01em;
 }
+.connect-dialog-intro {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
+}
 .connect-dialog-body {
   display: flex;
   flex-direction: column;
@@ -529,16 +586,77 @@
   align-self: stretch;
 }
 
+/* What you can ask: one row per request, hairlines between, actions at the right. */
+.connect-requests {
+  margin-top: 40px;
+}
+.connect-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-bottom: 8px;
+}
+.connect-section-head h2,
+.connect-connections > h2 {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: var(--leading-lg);
+  letter-spacing: -0.01em;
+}
+.connect-section-head p {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.connect-request-list {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  list-style: none;
+}
+.connect-request {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: var(--row);
+  padding: 6px 0;
+}
+.connect-request + .connect-request {
+  border-top: 1px solid var(--border);
+}
+.connect-request-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
+  text-wrap: pretty;
+}
+.connect-request-actions {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-right: -8px;
+}
+.connect-request-actions .button {
+  color: var(--text-2);
+}
+.connect-request-actions .button:hover {
+  color: var(--text);
+}
+.connect-request-actions svg {
+  color: var(--muted);
+}
+
 /* Connections */
 .connect-connections {
   margin-top: 40px;
 }
 .connect-connections > h2 {
   margin-bottom: 8px;
-  font-size: var(--text-lg);
-  font-weight: 600;
-  line-height: var(--leading-lg);
-  letter-spacing: -0.01em;
 }
 .connect-connections > h2:focus {
   outline: none;
@@ -576,6 +694,48 @@
 .connect-footer-note.is-alone {
   margin-top: 24px;
 }
+.connect-row .settings-list-icon svg {
+  color: var(--text-2);
+}
+
+/* Everyone's connections (administrators): a disclosure under your own. */
+.connect-everyone {
+  margin-top: 32px;
+}
+.connect-disclosure {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control);
+  margin-left: -8px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  transition: background-color var(--dur-1);
+}
+.connect-disclosure:hover {
+  background: var(--surface-hover);
+}
+.connect-disclosure svg {
+  color: var(--muted);
+  transition: transform var(--dur-2) var(--ease);
+}
+.connect-disclosure[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.connect-disclosure .settings-count {
+  font-size: var(--text-ui);
+  font-weight: 500;
+}
+.connect-everyone-body {
+  padding-top: 8px;
+}
+.connect-card.is-unavailable {
+  margin-top: 20px;
+}
 
 @media (max-width: 760px) {
   .connect-card {
@@ -585,6 +745,13 @@
   .connect-subtabs {
     margin-top: -8px;
     margin-bottom: 24px;
+  }
+  /* Four apps fit a phone's width without their marks. */
+  .connect-subtabs > [role='tab'] {
+    padding: 0 8px;
+  }
+  .connect-subtabs > [role='tab'] svg {
+    display: none;
   }
   .connect-tabs > [role='tab'] {
     height: 40px;
@@ -598,5 +765,15 @@
   }
   .connect-actions > .button {
     flex: 1 1 auto;
+  }
+  .connect-request {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 10px 0 6px;
+  }
+  .connect-request-actions {
+    justify-content: flex-start;
+    margin: 0 0 0 -8px;
   }
 }

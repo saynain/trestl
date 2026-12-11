@@ -1,13 +1,13 @@
 /*
  * What the Connect page shows for each app: commands, links, config snippets and steps, built from
  * the server's MCP information. Pure functions, so every app's output is tested
- * (tests/connect.test.ts). Each command and link was checked against the app's documentation;
- * docs/mcp.md lists the sources.
+ * (tests/connect.test.ts). Each command and link was checked against the app's documentation or
+ * its `--help`; docs/mcp.md lists the sources.
  */
 
 export type Reach = 'public' | 'private' | 'loopback';
 
-/** `GET /api/v1/mcp/info`, or the same derived from the page's origin on an older server. */
+/** `GET /api/v1/mcp/info`. */
 export interface McpInfo {
   url: string;
   origin: string;
@@ -15,14 +15,26 @@ export interface McpInfo {
   desktop: boolean;
   https: boolean;
   reach: Reach;
-  /** True when the server has no `/api/v1/mcp/info` route and the values were derived here. */
-  legacy?: boolean;
+  /** `OAUTH_CONNECTION_DAYS`, when the server reports it. */
+  connectionDays?: number;
 }
 
 export type ConnectClient =
-  'claude' | 'chatgpt' | 'claude-code' | 'codex' | 'cursor' | 'vscode' | 'any' | 'cli';
+  | 'claude'
+  | 'chatgpt'
+  | 'claude-code'
+  | 'codex'
+  | 'cursor'
+  | 'vscode'
+  | 'grok'
+  | 'opencode'
+  | 'any'
+  | 'cli';
 export type ConnectTab =
   'claude' | 'chatgpt' | 'claude-code' | 'codex' | 'cursor' | 'other' | 'cli';
+export type OtherClient = 'vscode' | 'grok' | 'opencode' | 'any';
+/** Apps that connect from their vendor's servers, not from this computer. */
+export type HostedClient = 'claude' | 'chatgpt' | 'grok';
 
 export const connectTabs: { id: ConnectTab; label: string }[] = [
   { id: 'claude', label: 'Claude' },
@@ -34,9 +46,11 @@ export const connectTabs: { id: ConnectTab; label: string }[] = [
   { id: 'cli', label: 'Trestl CLI' },
 ];
 /** The inner switch of "Other apps". */
-export const otherClients: { id: 'vscode' | 'any'; label: string }[] = [
-  { id: 'vscode', label: 'VS Code' },
-  { id: 'any', label: 'Any MCP app' },
+export const otherClients: { id: OtherClient; label: string }[] = [
+  { id: 'vscode', label: 'GitHub Copilot' },
+  { id: 'grok', label: 'Grok' },
+  { id: 'opencode', label: 'OpenCode' },
+  { id: 'any', label: 'Any app' },
 ];
 export const clientNames: Record<ConnectClient, string> = {
   claude: 'Claude',
@@ -44,15 +58,21 @@ export const clientNames: Record<ConnectClient, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
   cursor: 'Cursor',
-  vscode: 'VS Code',
+  vscode: 'GitHub Copilot',
+  grok: 'Grok',
+  opencode: 'OpenCode',
   any: 'any MCP app',
   cli: 'Trestl CLI',
 };
 const clients = Object.keys(clientNames) as ConnectClient[];
 export const isConnectClient = (value: unknown): value is ConnectClient =>
   typeof value === 'string' && (clients as string[]).includes(value);
+const isOther = (client: ConnectClient): client is OtherClient =>
+  otherClients.some((other) => other.id === client);
 export const tabOf = (client: ConnectClient): ConnectTab =>
-  client === 'vscode' || client === 'any' ? 'other' : client;
+  isOther(client) ? 'other' : (client as ConnectTab);
+export const isHosted = (client: ConnectClient): client is HostedClient =>
+  client === 'claude' || client === 'chatgpt' || client === 'grok';
 
 /** Hosts that answer only on this computer, and hosts on a private network. */
 export function classifyHost(hostname: string): Reach {
@@ -86,18 +106,13 @@ export function classifyHost(hostname: string): Reach {
   return 'public';
 }
 
-/** What an older server without `/api/v1/mcp/info` can still be told: its address, token access. */
-export function fallbackInfo(origin: string, desktop: boolean): McpInfo {
-  const url = new URL(origin);
-  return {
-    url: `${url.origin}/api/v1/mcp`,
-    origin: url.origin,
-    oauth: false,
-    desktop,
-    https: url.protocol === 'https:',
-    reach: classifyHost(url.hostname),
-    legacy: true,
-  };
+/**
+ * Why the page has no connection details. Every Trestl server with MCP has the info route, so this
+ * is the website's demo (its mock API refuses the call with its own message) or a failed request.
+ */
+export function infoUnavailable(error: unknown) {
+  const message = error instanceof Error ? error.message.trim() : '';
+  return message || 'Could not load the connection details. Check your connection and try again.';
 }
 
 /** Quote a word for POSIX shells (and zsh) only when it needs quoting. */
@@ -119,14 +134,38 @@ export function cursorInstallLink(config: Record<string, unknown>) {
   return `cursor://anysphere.cursor-deeplink/mcp/install?name=trestl&config=${encodeURIComponent(base64Json(config))}`;
 }
 
+/** VS Code's install link: it shows the server and adds it to the profile on Install. */
+export function vscodeInstallLink(config: Record<string, unknown>, insiders = false) {
+  return `${insiders ? 'vscode-insiders' : 'vscode'}:mcp/install?${encodeURIComponent(JSON.stringify({ name: 'trestl', ...config }))}`;
+}
+
+/**
+ * Claude's "Add custom connector" dialog with the name and address filled in. Not documented by
+ * Anthropic, but used by other products with real clients; at worst it opens the connectors page.
+ * `organization` opens the same dialog in the organization's settings (Team and Enterprise).
+ */
+export function claudeConnectorLink(url: string, name: string, organization = false) {
+  return `https://claude.ai/${organization ? 'admin-settings' : 'customize'}/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent(name)}&connectorUrl=${encodeURIComponent(url)}`;
+}
+
+/**
+ * The name Claude lists the connector under. An installation with its own name keeps it, so two
+ * Trestl servers (work and home) stay apart in Claude's list.
+ */
+export function connectorName(installationName?: string | null) {
+  const name = installationName?.trim().replace(/\s+/g, ' ') ?? '';
+  if (!name || name.toLowerCase() === 'trestl') return 'Trestl';
+  return /trestl/i.test(name) ? name : `Trestl (${name})`;
+}
+
 const stdio = { command: 'trestl', args: ['mcp'] };
 
 export type HostedProblem = 'desktop' | 'no-oauth' | 'not-public' | 'port';
 /**
- * Claude and ChatGPT connect from their own servers: they need a public HTTPS address and OAuth.
- * Claude also connects only on port 443.
+ * Claude, ChatGPT and Grok connect from their own servers: they need a public HTTPS address and
+ * OAuth. Claude also connects only on port 443.
  */
-export function hostedProblem(info: McpInfo, client: 'claude' | 'chatgpt'): HostedProblem | null {
+export function hostedProblem(info: McpInfo, client: HostedClient): HostedProblem | null {
   if (info.desktop) return 'desktop';
   if (!info.oauth) return 'no-oauth';
   if (!info.https || info.reach !== 'public') return 'not-public';
@@ -145,8 +184,12 @@ export interface Guide {
   lead: string;
   /** Commands for a terminal, one per line, without a prompt. */
   terminal?: string[];
-  /** A primary link button (deep link or the app's settings page). */
+  /** A configuration to copy, shown in the panel where an app has no command or link. */
+  config?: { label: string; code: string };
+  /** The primary link button (an install link or the app's settings page). */
   link?: { label: string; href: string };
+  /** Quieter links under the actions (an organization's settings, VS Code Insiders). */
+  altLinks?: { label: string; href: string }[];
   /** Shown instead of the action when this app cannot connect to this installation. */
   notice?: string;
   /** A button to the tab that does work here, beside a notice. */
@@ -155,25 +198,43 @@ export interface Guide {
   note?: string;
   /** Numbered sections in place of a single terminal (the Trestl CLI). */
   sections?: GuideSection[];
+  /** The "How to connect" dialog's subtitle. */
+  intro?: string;
   /** The "How to connect" dialog: paragraphs, then numbered steps. Text between backticks is code. */
   preface?: string[];
   steps: string[];
-  /** A quiet line after the steps. */
+  /** A quiet line after the steps. Text between backticks is code. */
   footnote?: string;
   snippets: { label: string; code: string }[];
   /** "Use a token instead", for apps that take a static header. */
   token?: { text: string; code: string; command?: boolean };
   /** The read-only field under the action. */
   field: { label: string; value: string } | null;
+  /** The app's own documentation, in the dialog's footer. */
+  docs?: string;
 }
 
 export interface GuideOptions {
   /** The CLI release that matches this server, for the install commands. */
   cliVersion: string;
+  /** The installation's name, for the connector name in Claude. */
+  installationName?: string | null;
 }
 
 const insecureNote =
   'Some apps sign in only over HTTPS. If signing in fails, use the Trestl CLI instead.';
+
+const docs: Partial<Record<ConnectClient, string>> = {
+  claude:
+    'https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp',
+  chatgpt: 'https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-connectors',
+  'claude-code': 'https://code.claude.com/docs/en/mcp',
+  codex: 'https://learn.chatgpt.com/docs/extend/mcp',
+  cursor: 'https://cursor.com/docs/context/mcp',
+  vscode: 'https://code.visualstudio.com/docs/copilot/customization/mcp-servers',
+  grok: 'https://docs.grok.com/grok/connectors',
+  opencode: 'https://opencode.ai/docs/mcp-servers/',
+};
 
 export function connectGuide(client: ConnectClient, info: McpInfo, options: GuideOptions): Guide {
   const url = shellQuote(info.url);
@@ -183,11 +244,13 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
     : `trestl login --url ${shellQuote(info.origin)}`;
   const address = { label: 'Server address', value: info.url };
   const command = { label: 'Command', value: 'trestl mcp' };
+  const name = clientNames[client];
   const cliLead = (app: string) =>
     info.desktop
       ? `Sign the Trestl CLI in to this app, then add it to ${app}. You approve the sign-in in this window.`
       : `Sign the Trestl CLI in, then add it to ${app}. The CLI keeps the token, so ${app} never sees it.`;
   const cliNote = 'Needs the Trestl CLI.';
+  const cliIntro = `The Trestl CLI signs in once and keeps the token. ${name} starts it as a local server.`;
   const cliSteps = (app: string, add: string) => [
     'Install the Trestl CLI (see the Trestl CLI tab).',
     info.desktop
@@ -196,35 +259,46 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
     add,
     `Ask ${app} about your work, for example “What is ready for me?”`,
   ];
+  const intro = `The first time, ${name} opens a Trestl sign-in page in your browser. Approve it there.`;
   // Plain HTTP on another computer: clients may refuse to sign in.
   const insecure = info.oauth && !info.https && info.reach !== 'loopback';
+  const note = insecure ? insecureNote : undefined;
   switch (client) {
     case 'claude':
-    case 'chatgpt': {
-      const name = clientNames[client];
+    case 'chatgpt':
+    case 'grok': {
       const problem = hostedProblem(info, client);
-      const company = client === 'claude' ? 'Anthropic' : 'OpenAI';
-      const local = client === 'claude' ? 'claude-code' : 'codex';
+      const company = client === 'claude' ? 'Anthropic' : client === 'chatgpt' ? 'OpenAI' : 'xAI';
+      const local = client === 'chatgpt' ? 'codex' : 'claude-code';
       const heading = `Use Trestl in ${name}`;
+      const connector = connectorName(options.installationName);
       const footnote =
         client === 'claude'
-          ? 'On Team and Enterprise plans, an owner adds the connector under Admin settings → Connectors first. Members then choose Connect.'
-          : undefined;
+          ? 'On Team and Enterprise plans, an owner adds Trestl under Organization settings → Connectors first (Add for your organization). Members then choose Connect under Customize → Connectors.'
+          : client === 'chatgpt'
+            ? 'Custom MCP servers are available on ChatGPT Business, Enterprise and Edu, on the web. Admins and owners add them; on Enterprise and Edu they can let others add them too.'
+            : 'On Grok Business or Enterprise, a team admin adds the connector in the console first.';
       const setup =
         client === 'claude'
           ? [
-              'Open Claude and go to Customize → Connectors.',
-              'Choose + Add, then Add custom connector.',
-              'Name it Trestl and paste the server address.',
-              'Choose Connect, then approve Claude in the window that opens.',
+              'Choose Add Trestl to Claude. Claude opens Add custom connector with the name and address filled in. If it opens only the connectors page, choose + Add, then Add custom connector, and paste the server address.',
+              'Keep OAuth as the sign-in method. If Claude asks how to identify itself, choose Automatic registration (DCR). Then choose Add.',
+              'Choose Connect and approve Claude in the Trestl window that opens.',
+              'Trestl now works on claude.ai and in the Claude desktop and mobile apps. Try a request below.',
             ]
-          : [
-              'Open ChatGPT on the web and go to Plugins.',
-              'Choose +, then Add custom MCP server.',
-              'Paste the server address, including `/mcp`.',
-              'Choose OAuth for authentication and create it.',
-              'Approve ChatGPT in the window that opens.',
-            ];
+          : client === 'chatgpt'
+            ? [
+                'Open Plugins in ChatGPT on the web, choose +, then Add custom MCP server.',
+                `Name it ${connector} and paste the server address, including \`/mcp\`, under Connection.`,
+                'Choose OAuth for authentication and leave the client ID and secret empty. If ChatGPT asks how to register, choose Dynamic Client Registration (DCR).',
+                'Confirm I understand and want to continue, choose Create as a plugin, then approve ChatGPT in the Trestl window that opens.',
+                'In a new chat, type @ and choose Trestl.',
+              ]
+            : [
+                'Open Connectors in Grok on the web and choose New Connector, then Custom.',
+                `Name it ${connector} and paste the server address.`,
+                'Approve Grok in the Trestl window that opens. Grok finds Trestl’s tools by itself.',
+              ];
       if (problem) {
         const notice =
           problem === 'desktop'
@@ -253,27 +327,57 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
           notice,
           instead: { label: `Set up ${clientNames[local]}`, client: local },
           preface,
-          steps: problem === 'desktop' ? [] : setup,
+          steps:
+            problem === 'desktop'
+              ? []
+              : client === 'claude'
+                ? [
+                    'Open Customize → Connectors in Claude, choose + Add, then Add custom connector.',
+                    ...setup.slice(1),
+                  ]
+                : setup,
           footnote: problem === 'desktop' ? undefined : footnote,
           snippets: [],
           field: info.desktop ? null : address,
+          docs: docs[client],
         };
       }
+      if (client === 'claude')
+        return {
+          client,
+          heading,
+          lead: 'Claude opens with the name and address filled in. Choose Add, then Connect, and approve Claude in Trestl.',
+          link: { label: 'Add Trestl to Claude', href: claudeConnectorLink(info.url, connector) },
+          altLinks: [
+            {
+              label: 'Add for your organization',
+              href: claudeConnectorLink(info.url, connector, true),
+            },
+          ],
+          intro,
+          steps: setup,
+          footnote,
+          snippets: [],
+          field: address,
+          docs: docs.claude,
+        };
       return {
         client,
         heading,
         lead:
-          client === 'claude'
-            ? 'Claude can’t fill in the address for you. Copy it below, then add Trestl as a custom connector.'
-            : 'Copy the address below, then add Trestl as a custom MCP server. Available on ChatGPT Business, Enterprise and Edu.',
+          client === 'chatgpt'
+            ? 'ChatGPT can’t fill in the address for you. Copy it below, then add Trestl as a custom MCP server.'
+            : 'Grok can’t fill in the address for you. Copy it below, then add Trestl as a custom connector.',
         link:
-          client === 'claude'
-            ? { label: 'Open Claude connectors', href: 'https://claude.ai/customize/connectors' }
-            : { label: 'Open ChatGPT', href: 'https://chatgpt.com/plugins' },
+          client === 'chatgpt'
+            ? { label: 'Open ChatGPT Plugins', href: 'https://chatgpt.com/plugins' }
+            : { label: 'Open Grok connectors', href: 'https://grok.com/connectors' },
+        intro,
         steps: setup,
         footnote,
         snippets: [],
         field: address,
+        docs: docs[client],
       };
     }
     case 'claude-code': {
@@ -290,6 +394,7 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
           lead: cliLead('Claude Code'),
           terminal: [login, 'claude mcp add --scope user trestl -- trestl mcp'],
           note: cliNote,
+          intro: cliIntro,
           steps: cliSteps(
             'Claude Code',
             'Run `claude mcp add --scope user trestl -- trestl mcp` to add Trestl for all your projects.',
@@ -297,6 +402,7 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
           snippets: [],
           token: info.desktop ? undefined : token,
           field: info.desktop ? command : address,
+          docs: docs['claude-code'],
         };
       return {
         client,
@@ -306,16 +412,20 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
           `claude mcp add --transport http --scope user trestl ${url}`,
           'claude mcp login trestl',
         ],
-        note: insecure ? insecureNote : undefined,
+        note,
+        intro,
         steps: [
           'Run the first command. It adds Trestl to Claude Code for all your projects.',
-          'Run `claude mcp login trestl`, or type `/mcp` in Claude Code and choose trestl.',
+          'Run `claude mcp login trestl`, or in Claude Code run `/mcp`, choose trestl and sign in.',
           'Approve Claude Code in the browser window that opens.',
-          'Ask Claude Code about your work, for example “What is ready for me?”',
+          'Ask Claude Code about your work. Try a request below.',
         ],
+        footnote:
+          'In an SSH session, run `claude mcp login --no-browser trestl` and paste the address your browser ends on back into the terminal.',
         snippets: [],
         token,
         field: address,
+        docs: docs['claude-code'],
       };
     }
     case 'codex': {
@@ -331,26 +441,35 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
           lead: cliLead('Codex'),
           terminal: [login, 'codex mcp add trestl -- trestl mcp'],
           note: cliNote,
+          intro: cliIntro,
           steps: cliSteps('Codex', 'Run `codex mcp add trestl -- trestl mcp`.'),
           snippets: [],
           token: info.desktop ? undefined : token,
           field: info.desktop ? command : address,
+          docs: docs.codex,
         };
+      // `codex mcp add` signs in by itself when the server asks for OAuth; a login line would sign
+      // in a second time and leave a second connection. Checked against this server with Codex
+      // 0.175.0: `add` printed "Detected OAuth support. Starting OAuth flow…" and made one
+      // connection; a following `codex mcp login trestl` signed in again and made a second.
       return {
         client,
         heading,
-        lead: 'Run both commands in a terminal. The second opens your browser so you can approve Codex.',
-        terminal: [`codex mcp add trestl --url ${url}`, 'codex mcp login trestl'],
-        note: insecure ? insecureNote : undefined,
+        lead: 'Run the command in a terminal. Codex opens your browser so you can approve it. The Codex IDE extension uses the same setup.',
+        terminal: [`codex mcp add trestl --url ${url}`],
+        note,
+        intro,
         steps: [
-          'Run the first command. It adds Trestl to ~/.codex/config.toml.',
-          'Run `codex mcp login trestl`.',
+          'Run the command. It adds Trestl to `~/.codex/config.toml` and opens your browser.',
           'Approve Codex in the browser window that opens.',
-          'Ask Codex about your work, for example “What is ready for me?”',
+          'Start a new Codex session, in the terminal or the IDE extension, and ask about your work.',
         ],
+        footnote:
+          'To sign in again later, for example after the connection ends, run `codex mcp login trestl`.',
         snippets: [],
         token,
         field: address,
+        docs: docs.codex,
       };
     }
     case 'cursor': {
@@ -363,11 +482,12 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
             ? 'Sign the Trestl CLI in to this app, then add it to Cursor. You approve the sign-in in this window.'
             : 'Sign the Trestl CLI in, then add it to Cursor. The CLI keeps the token, so Cursor never sees it.',
           terminal: [login],
-          link: { label: 'Add to Cursor', href: cursorInstallLink(stdio) },
+          link: { label: 'Add Trestl to Cursor', href: cursorInstallLink(stdio) },
           note: cliNote,
+          intro: cliIntro,
           steps: cliSteps(
             'Cursor',
-            'Choose Add to Cursor and confirm in Cursor, or add the configuration below to `~/.cursor/mcp.json`.',
+            'Choose Add Trestl to Cursor and confirm Install in Cursor, or add the configuration below to `~/.cursor/mcp.json`.',
           ),
           snippets: [
             {
@@ -376,16 +496,18 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
             },
           ],
           field: info.desktop ? command : address,
+          docs: docs.cursor,
         };
       return {
         client,
         heading,
-        lead: 'Opens Cursor with Trestl filled in. Confirm, then sign in when Cursor asks.',
-        link: { label: 'Add to Cursor', href: cursorInstallLink({ url: info.url }) },
-        note: insecure ? insecureNote : undefined,
+        lead: 'Cursor opens with Trestl filled in. Install it, then choose Connect and approve Cursor.',
+        link: { label: 'Add Trestl to Cursor', href: cursorInstallLink({ url: info.url }) },
+        note,
+        intro,
         steps: [
-          'Choose Add to Cursor and confirm in Cursor, or add the configuration below to `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one project).',
-          'When Cursor shows that trestl needs to sign in, choose it.',
+          'Choose Add Trestl to Cursor and confirm Install in Cursor, or add the configuration below to `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one project).',
+          'In Cursor Settings → Tools & MCP, choose Connect next to trestl.',
           'Approve Cursor in the browser window that opens.',
         ],
         snippets: [
@@ -395,45 +517,115 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
           },
         ],
         field: address,
+        docs: docs.cursor,
       };
     }
     case 'vscode': {
-      const heading = 'Use Trestl in VS Code';
-      if (viaCli)
+      const heading = 'Use Trestl in GitHub Copilot';
+      const footnote =
+        'With Copilot Business or Enterprise, an administrator must allow MCP servers in Copilot.';
+      if (viaCli) {
+        const config = { type: 'stdio', ...stdio };
         return {
           client,
           heading,
           lead: info.desktop
-            ? 'Sign the Trestl CLI in to this app, then add it to VS Code. You approve the sign-in in this window.'
-            : 'Sign the Trestl CLI in, then add it to VS Code. The CLI keeps the token, so VS Code never sees it.',
-          terminal: [
-            login,
-            `code --add-mcp ${shellQuote(JSON.stringify({ name: 'trestl', type: 'stdio', ...stdio }))}`,
-          ],
+            ? 'Sign the Trestl CLI in to this app, then add it to VS Code for Copilot. You approve the sign-in in this window.'
+            : 'Sign the Trestl CLI in, then add it to VS Code for Copilot. The CLI keeps the token, so VS Code never sees it.',
+          terminal: [login],
+          link: { label: 'Add Trestl to VS Code', href: vscodeInstallLink(config) },
+          altLinks: [{ label: 'Add to VS Code Insiders', href: vscodeInstallLink(config, true) }],
           note: cliNote,
+          intro: cliIntro,
           steps: cliSteps(
-            'GitHub Copilot in VS Code',
-            'Run the `code --add-mcp` command, or run MCP: Add Server in VS Code, choose a command (stdio) server and enter `trestl mcp`.',
+            'GitHub Copilot',
+            'Choose Add Trestl to VS Code and then Install, or run the command below.',
+          ),
+          footnote,
+          snippets: [
+            {
+              label: 'Terminal',
+              code: `code --add-mcp ${shellQuote(JSON.stringify({ name: 'trestl', ...config }))}`,
+            },
+          ],
+          field: info.desktop ? command : address,
+          docs: docs.vscode,
+        };
+      }
+      const config = { type: 'http', url: info.url };
+      return {
+        client,
+        heading,
+        lead: 'VS Code opens with Trestl ready to install for Copilot. Install it, then allow the sign-in when VS Code asks.',
+        link: { label: 'Add Trestl to VS Code', href: vscodeInstallLink(config) },
+        altLinks: [{ label: 'Add to VS Code Insiders', href: vscodeInstallLink(config, true) }],
+        note,
+        intro,
+        steps: [
+          'Choose Add Trestl to VS Code, then Install. Or run the command below, or run MCP: Open User Configuration in VS Code and add the configuration below.',
+          'Open Copilot Chat in Agent mode. When VS Code asks to sign in to trestl, allow it.',
+          'Approve VS Code in the browser window that opens. Trestl’s tools are then available to Copilot in Agent mode.',
+        ],
+        footnote,
+        snippets: [
+          {
+            label: 'Terminal',
+            code: `code --add-mcp ${shellQuote(JSON.stringify({ name: 'trestl', ...config }))}`,
+          },
+          {
+            label: 'mcp.json',
+            code: JSON.stringify({ servers: { trestl: config } }, null, 2),
+          },
+        ],
+        field: address,
+        docs: docs.vscode,
+      };
+    }
+    case 'opencode': {
+      const heading = 'Use Trestl in OpenCode';
+      if (viaCli)
+        return {
+          client,
+          heading,
+          lead: cliLead('OpenCode'),
+          terminal: [login, 'opencode mcp add --global trestl -- trestl mcp'],
+          note: cliNote,
+          intro: cliIntro,
+          steps: cliSteps(
+            'OpenCode',
+            'Run `opencode mcp add --global trestl -- trestl mcp` to add Trestl for all your projects.',
           ),
           snippets: [],
           field: info.desktop ? command : address,
+          docs: docs.opencode,
         };
       return {
         client,
         heading,
-        lead: 'Run the command to add Trestl to VS Code, then sign in when VS Code asks.',
-        terminal: [
-          `code --add-mcp ${shellQuote(JSON.stringify({ name: 'trestl', type: 'http', url: info.url }))}`,
-        ],
-        note: insecure ? insecureNote : undefined,
+        lead: 'Run both commands in a terminal. The second opens your browser so you can approve OpenCode.',
+        terminal: [`opencode mcp add --global trestl --url ${url}`, 'opencode mcp auth trestl'],
+        note,
+        intro,
         steps: [
-          'Run the command, or run MCP: Add Server in VS Code, choose HTTP, paste the server address and name it trestl.',
-          'When VS Code asks to sign in to trestl, allow it.',
-          'Approve VS Code in the browser window that opens.',
-          'Use Trestl from GitHub Copilot Chat in agent mode.',
+          'Run the first command. It adds Trestl to OpenCode for all your projects. Or add the configuration below to your OpenCode configuration.',
+          'Run `opencode mcp auth trestl`, or in OpenCode run `/mcps` and choose trestl.',
+          'Approve OpenCode in the browser window that opens.',
         ],
-        snippets: [],
+        snippets: [
+          {
+            label: 'opencode.json',
+            code: JSON.stringify(
+              {
+                $schema: 'https://opencode.ai/config.json',
+                mcp: { servers: { trestl: { type: 'remote', url: info.url } } },
+              },
+              null,
+              2,
+            ),
+          },
+        ],
         field: address,
+        docs: docs.opencode,
       };
     }
     case 'any': {
@@ -445,6 +637,7 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
           lead: 'Apps that start local MCP servers can run the Trestl CLI. Sign it in, then give the app the command below.',
           terminal: [login],
           note: cliNote,
+          intro: cliIntro,
           steps: [
             'Install the Trestl CLI (see the Trestl CLI tab).',
             info.desktop
@@ -453,7 +646,10 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
             'In your app, add a local (stdio) MCP server named trestl with the command `trestl` and the argument `mcp`.',
           ],
           snippets: [
-            { label: 'Most apps’ configuration', code: JSON.stringify({ trestl: stdio }, null, 2) },
+            {
+              label: 'Most apps’ configuration',
+              code: JSON.stringify({ mcpServers: { trestl: stdio } }, null, 2),
+            },
           ],
           token: info.desktop
             ? undefined
@@ -466,12 +662,18 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
       return {
         client,
         heading,
-        lead: 'Apps that support remote MCP servers with OAuth sign-in can use Trestl. Add a custom server and paste the address.',
-        note: insecure ? insecureNote : undefined,
+        lead: 'Apps that support remote MCP servers with OAuth sign-in can use Trestl. No client ID or secret is needed.',
+        config: {
+          label: 'Configuration, as most apps take it',
+          code: JSON.stringify({ mcpServers: { trestl: { type: 'http', url: info.url } } }),
+        },
+        note,
+        intro:
+          'The first time, your app opens a Trestl sign-in page in your browser. Approve it there.',
         steps: [
-          'In your app, add a remote MCP server (it may be called a connector or an integration). Choose Streamable HTTP if the app asks for a transport.',
-          'Name it Trestl and paste the server address.',
-          'Choose OAuth if the app asks how to sign in, then approve the app in the browser window that opens.',
+          'In your app, add a remote MCP server (it may be called a connector or an integration) with the server address or the configuration. Choose Streamable HTTP if the app asks for a transport.',
+          'Choose OAuth if the app asks how to sign in. No client ID or secret is needed: the app registers itself.',
+          'Approve the app in the browser window that opens.',
         ],
         snippets: [],
         token: {
@@ -523,11 +725,133 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
   }
 }
 
+/* ---- What you can ask ------------------------------------------------------------------------ */
+
+export interface ConnectRequest {
+  id: string;
+  prompt: string;
+}
+
+/**
+ * Ready-made requests, drawn from what the MCP tools and prompts do. The last one is for coding
+ * agents working in a repository; chat apps do not get it.
+ */
+export function connectRequests(client: ConnectClient, project?: string | null): ConnectRequest[] {
+  if (client === 'cli') return [];
+  const requests: ConnectRequest[] = [
+    {
+      id: 'next',
+      prompt: 'What should I work on next? List my ready work in Trestl and suggest one item.',
+    },
+    {
+      id: 'inbox',
+      prompt:
+        'Triage my Trestl inbox: suggest a project, type and priority for each item, and change nothing until I agree.',
+    },
+    {
+      id: 'status',
+      prompt: `Summarise where ${project?.trim() || '[project]'} stands in Trestl: what is in progress, in review, next and at risk.`,
+    },
+  ];
+  if (!isHosted(client))
+    requests.push({
+      id: 'pick-up',
+      prompt:
+        'Pick up the next ready Trestl item for this repository, do it, and hand it off with the pull request.',
+    });
+  return requests;
+}
+
+export interface RequestActions {
+  /** Opens a hosted app with the request filled in. */
+  tryIn?: { label: string; href: string };
+  /** A terminal command that starts the agent with the request. */
+  command?: string;
+}
+
+/** What each request row offers for the selected app. Copying the request is always offered. */
+export function requestActions(
+  client: ConnectClient,
+  info: McpInfo,
+  prompt: string,
+): RequestActions {
+  if (isHosted(client)) {
+    if (hostedProblem(info, client)) return {};
+    const page = `${info.origin}/#/connect?tab=${client}`;
+    const text = `${prompt}\n\nIf Trestl is not connected, ask me to connect it from ${page} first.`;
+    const base =
+      client === 'claude'
+        ? 'https://claude.ai/new?q='
+        : client === 'chatgpt'
+          ? 'https://chatgpt.com/?q='
+          : 'https://grok.com/?q=';
+    return {
+      tryIn: { label: `Try in ${clientNames[client]}`, href: base + encodeURIComponent(text) },
+    };
+  }
+  const quoted = `'${prompt.replace(/'/g, `'\\''`)}'`;
+  if (client === 'claude-code') return { command: `claude ${quoted}` };
+  if (client === 'codex') return { command: `codex ${quoted}` };
+  if (client === 'opencode') return { command: `opencode --prompt ${quoted}` };
+  return {};
+}
+
+/* ---- Connections ----------------------------------------------------------------------------- */
+
+/** The app a connection's name points to, for its mark in the list. Names are chosen by the app. */
+export function clientForName(name: string): ConnectClient | null {
+  const value = name.toLowerCase();
+  if (/claude[\s-]?code/.test(value)) return 'claude-code';
+  if (/claude/.test(value)) return 'claude';
+  if (/chatgpt|openai/.test(value)) return 'chatgpt';
+  if (/codex/.test(value)) return 'codex';
+  if (/cursor/.test(value)) return 'cursor';
+  if (/visual studio code|vs ?code|copilot/.test(value)) return 'vscode';
+  if (/grok/.test(value)) return 'grok';
+  if (/opencode/.test(value)) return 'opencode';
+  return null;
+}
+
+/** "Claude Code", "Claude Code ×2 and Cursor": one name per app, with a count when it repeats. */
+export function connectionSummary(names: string[]) {
+  const counts = new Map<string, number>();
+  for (const name of names.map((value) => value.trim()).filter(Boolean))
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  return joinNames([...counts].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name)));
+}
+
 /** "Claude Code", "Claude Code and Cursor", "Claude, Claude Code and Cursor". */
 export function joinNames(names: string[]) {
   const unique = [...new Set(names.filter(Boolean))];
   if (unique.length <= 1) return unique[0] ?? '';
   return `${unique.slice(0, -1).join(', ')} and ${unique[unique.length - 1]}`;
+}
+
+/**
+ * How long connections last, said once near the list: the server's setting when it reports it,
+ * else read from a connection's own dates. Nothing when neither is known.
+ */
+export function connectionLifetime(
+  days: number | undefined,
+  connections: { createdAt: string; expiresAt?: string | null }[],
+) {
+  let count = days && days > 0 ? Math.round(days) : 0;
+  if (!count)
+    for (const row of connections) {
+      if (!row.expiresAt) continue;
+      const span = Date.parse(row.expiresAt) - Date.parse(row.createdAt);
+      if (span > 0) {
+        count = Math.round(span / 86_400_000);
+        break;
+      }
+    }
+  if (count) {
+    const length = count === 1 ? '1 day' : `${count} days`;
+    return `A connection ends ${length} after you approve it. The app then asks you to sign in again.`;
+  }
+  if (connections.some((row) => row.expiresAt))
+    return 'A connection ends on the date shown. The app then asks you to sign in again.';
+  return '';
 }
 
 /** The tab to open: `?tab=` first, then the last one chosen, then the first that works here. */
@@ -538,6 +862,7 @@ export function initialClient(
 ): ConnectClient {
   if (requested === 'other')
     return isConnectClient(saved) && tabOf(saved) === 'other' ? saved : 'vscode';
+  if (requested === 'copilot') return 'vscode';
   if (isConnectClient(requested)) return requested;
   if (isConnectClient(saved)) return saved;
   return info && !hostedProblem(info as McpInfo, 'claude') ? 'claude' : 'claude-code';
