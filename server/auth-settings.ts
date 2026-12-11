@@ -55,6 +55,13 @@ export function publicAuth(s: AuthSettings | null) {
     proxySecretConfigured: !!encryptedProxySecret,
   };
 }
+/** After provider sign-in, only the OAuth consent page may be returned to (no open redirect). */
+export function consentReturn(value: string) {
+  if (value.length > 8192 || !value.startsWith('/oauth/authorize?') || /[\\\s]/.test(value))
+    return false;
+  const url = new URL(value, 'https://trestl.invalid');
+  return url.origin === 'https://trestl.invalid' && url.pathname === '/oauth/authorize';
+}
 export function validServerUrl(value: string) {
   const u = new URL(value);
   if (
@@ -209,6 +216,8 @@ export function registerAuthSettings(
     const cliCode = new URL(request.url, settings.origin).searchParams.get('cli_code');
     if (cliCode !== null && !/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(cliCode))
       ctx.fail(400, 'Invalid CLI sign-in code.');
+    const returnTo = new URL(request.url, settings.origin).searchParams.get('return_to');
+    if (returnTo !== null && !consentReturn(returnTo)) ctx.fail(400, 'Invalid return address.');
     const config = await configuration(settings);
     const state = oidc.randomState(),
       verifier = oidc.randomPKCECodeVerifier(),
@@ -221,6 +230,7 @@ export function registerAuthSettings(
       expiresAt: Date.now() + 600000,
       linkUserId: request.user?.id,
       cliCode,
+      returnTo,
     });
     reply.setCookie('trestl_signin', state, {
       path: '/api/v1/auth/provider',
@@ -255,6 +265,7 @@ export function registerAuthSettings(
           expiresAt: number;
           linkUserId?: string;
           cliCode?: string;
+          returnTo?: string | null;
         };
       }>("DELETE FROM entities WHERE collection='signInStates' AND id=$1 RETURNING data", [
         hash(state),
@@ -336,7 +347,9 @@ export function registerAuthSettings(
     return reply.redirect(
       stored.cliCode && /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(stored.cliCode)
         ? `/cli-login?code=${stored.cliCode}`
-        : '/',
+        : stored.returnTo && consentReturn(stored.returnTo)
+          ? stored.returnTo
+          : '/',
     );
   });
 }

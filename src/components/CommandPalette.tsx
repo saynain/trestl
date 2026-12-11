@@ -9,6 +9,7 @@ import {
   Settings,
   Inbox,
   CircleCheck,
+  Plug,
 } from 'lucide-react';
 import { useApp } from '../lib/context';
 import { itemActions, shortcuts, formatShortcut, type ShortcutId } from '../lib/shortcuts';
@@ -132,6 +133,13 @@ export default function CommandPalette({
       shortcut: hint('settings'),
       icon: <Settings size={16} />,
       run: () => navigate('settings'),
+    },
+    {
+      id: 'connect',
+      kind: 'command',
+      label: 'Connect an app',
+      icon: <Plug size={16} />,
+      run: () => navigate('connect'),
     },
     {
       id: 'shortcuts',

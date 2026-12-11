@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { applyAppearance, watchAppearance } from './lib/themes';
-import CliLoginApproval from './components/CliLoginApproval';
+import CliLoginApproval, { CliLoginDialog } from './components/CliLoginApproval';
+import OAuthConsent from './components/OAuthConsent';
 const WeeklyReview = lazy(() =>
   import('./components/ProjectUpdates').then((module) => ({ default: module.WeeklyReview })),
 );
@@ -45,6 +46,7 @@ import {
   MoreHorizontal,
   PanelLeft,
   Pencil,
+  Plug,
   Plus,
   Settings as SettingsIcon,
   SquareKanban,
@@ -53,7 +55,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { Bootstrap, Project, Status, User, WorkItem } from '../shared/types';
-import { api, ApiError, fetchBootstrap, patch, remove } from './lib/api';
+import { api, ApiError, fetchBootstrap, patch, post, remove } from './lib/api';
 import {
   readUiPreferences,
   saveUiPreferences,
@@ -92,6 +94,7 @@ import ProjectAccess from './components/ProjectAccess';
 import { ExportProject, ImportProject } from './components/ProjectTransfer';
 const Settings = lazy(() => import('./components/Settings'));
 const People = lazy(() => import('./components/People'));
+const Connect = lazy(() => import('./components/Connect'));
 export default function App() {
   const [auth, setAuth] = useState<{
     needsSetup: boolean;
@@ -106,6 +109,14 @@ export default function App() {
   const [commandMode, setCommandMode] = useState<'all' | 'items'>('all');
   const [commandItemId, setCommandItemId] = useState<string>();
   const [help, setHelp] = useState(false);
+  // Trestl Desktop: a CLI asked to sign in; the native shell forwards it here without the
+  // code, which the person types. One dialog however many requests arrive.
+  const [cliLogin, setCliLogin] = useState(false);
+  useEffect(() => {
+    const show = () => setCliLogin(true);
+    window.addEventListener('trestl:cli-login', show);
+    return () => window.removeEventListener('trestl:cli-login', show);
+  }, []);
   const [itemAction, setItemAction] = useState<ItemAction>();
   const [mobileNav, setMobileNav] = useState(false);
   const [profilePreferences, setProfilePreferences] = useState<{
@@ -443,6 +454,20 @@ export default function App() {
     );
   if (!data) return null;
   if (route.page === 'cli-login') return <CliLoginApproval email={data.user.email} />;
+  if (route.page === 'oauth-authorize')
+    return (
+      <OAuthConsent
+        onSignOut={() =>
+          void post<{ redirectUrl?: string }>('/auth/logout', {})
+            .then((result) =>
+              result.redirectUrl
+                ? window.location.assign(result.redirectUrl)
+                : window.location.reload(),
+            )
+            .catch((e: Error) => toast(e.message, 'error'))
+        }
+      />
+    );
   const project =
     route.page === 'project' ? data.projects.find((p) => p.id === route.id) : undefined;
   const view = route.page === 'view' ? data.views.find((v) => v.id === route.id) : undefined;
@@ -470,9 +495,11 @@ export default function App() {
                 ? 'Administration'
                 : route.page === 'account-settings'
                   ? 'Account settings'
-                  : route.page === 'inbox'
-                    ? 'Inbox'
-                    : 'Work items');
+                  : route.page === 'connect'
+                    ? 'Connect'
+                    : route.page === 'inbox'
+                      ? 'Inbox'
+                      : 'Work items');
   const ancestors = project
     ? projectAncestors(data.projects, project)
     : itemProject
@@ -497,13 +524,15 @@ export default function App() {
                   ? SettingsIcon
                   : route.page === 'account-settings'
                     ? UserRound
-                    : view?.filters.type === 'idea'
-                      ? Lightbulb
-                      : view?.filters.followUp
-                        ? Hourglass
-                        : view
-                          ? Bookmark
-                          : Layers;
+                    : route.page === 'connect'
+                      ? Plug
+                      : view?.filters.type === 'idea'
+                        ? Lightbulb
+                        : view?.filters.followUp
+                          ? Hourglass
+                          : view
+                            ? Bookmark
+                            : Layers;
   const closeItem = () => {
     if (itemPage) {
       const back = itemReturn.current;
@@ -811,6 +840,8 @@ export default function App() {
                   />
                 ) : route.page === 'people' ? (
                   <People userId={route.id} />
+                ) : route.page === 'connect' ? (
+                  <Connect key={data.user.id} tab={route.tab} />
                 ) : route.page === 'notifications' ? (
                   <Notifications key={`${data.user.id}:${data.workspace?.id}`} tab={route.tab} />
                 ) : route.page === 'home' ? (
@@ -924,6 +955,7 @@ export default function App() {
           />
         )}
         {help && <ShortcutHelp onClose={() => setHelp(false)} />}
+        {cliLogin && <CliLoginDialog email={data.user.email} onClose={() => setCliLogin(false)} />}
         {projectPicker && (
           <ProjectPicker
             anchor={projectPicker.anchor}

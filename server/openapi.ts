@@ -863,9 +863,9 @@ for (const [action, summary, description, properties] of [
   });
 paths['/mcp'] = {
   post: {
-    summary: 'Model Context Protocol endpoint for agents',
+    summary: 'Model Context Protocol endpoint for agents (alias of /mcp)',
     description:
-      'Model Context Protocol (Streamable HTTP, stateless; responses are JSON, never an event stream). Send one JSON-RPC message per POST. Tools cover projects, work item search and detail, the ready queue (claim, hand off, release), create, update and comment. They call this API as the token owner, so the same permissions apply: read-only tokens see only read tools, creates, comments and queue actions require an idempotencyKey, and updates require expectedRevision. Notifications return 202. Requires a personal API token; browser sessions are refused.',
+      'Model Context Protocol, Streamable HTTP, stateless, JSON responses. The canonical address is /mcp at the installation origin; this path is an alias. Serves protocol revisions 2026-07-28 and 2025-11-25 (and 2025-06-18, 2025-03-26, 2024-11-05). Send one JSON-RPC message per POST with Accept: application/json, text/event-stream; batches are refused. Tools cover projects, people, work item search and detail, the ready queue (claim, hand off, release), create, update, comment and three interactive app views. They call this API as the caller, so the same permissions apply: read-only connections see only read tools, creates, comments and queue actions require an idempotencyKey, and updates require expectedRevision. Notifications return 202. Requires a personal API token or an OAuth access token as a Bearer token; browser sessions are refused. Without one the answer is 401 with a WWW-Authenticate challenge. An OAuth access token reaches only this endpoint and the API routes its tools call; other routes answer 403. Limits: 600 requests a minute per connection, 30 failed authentications a minute per address, 512 KB bodies. See docs/mcp.md.',
     operationId: 'post_mcp',
     security: [{ bearerAuth: [] }],
     requestBody: {

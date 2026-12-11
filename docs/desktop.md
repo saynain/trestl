@@ -54,8 +54,10 @@ while Trestl is open. Install the [Trestl CLI](https://trestl.dev/docs/integrati
 trestl login --desktop --profile desktop
 ```
 
-The Trestl window comes forward with the request. Check that the code matches your
-terminal and click **Approve CLI access**. Then add Trestl to your agent as an MCP server:
+The Trestl window comes forward and asks for the code your terminal shows. Type it, check
+the request, and click **Approve CLI access**. The window never fills in the code itself, so
+a program you did not start cannot be approved with one click; the name it shows is the one
+the program asking chose. Then add Trestl to your agent as an MCP server:
 
 ```sh
 claude mcp add trestl -- trestl mcp --profile desktop
@@ -63,11 +65,11 @@ codex mcp add trestl -- trestl mcp --profile desktop
 ```
 
 Agents can then find ready work, claim it, hand it off for review and update items,
-as you. **Account settings → API tokens → Connect an agent** shows these commands and
-this app's local addresses.
+as you. **Connect** (the plug button at the bottom of the sidebar) shows these commands
+for each app. See [Trestl for AI clients](mcp.md).
 
 Clients without the CLI can use the local API at `http://127.0.0.1:<port>/api/v1` and
-MCP at `http://127.0.0.1:<port>/api/v1/mcp`, with a personal API token from
+MCP at `http://127.0.0.1:<port>/mcp`, with a personal API token from
 **Account settings → API tokens** sent as `Authorization: Bearer <token>`. The Raycast
 extension accepts the same URL and token. The port is in the `port` file in the data
 folder. It stays the same across restarts unless another program has taken it; CLI

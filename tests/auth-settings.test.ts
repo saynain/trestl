@@ -6,6 +6,7 @@ import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { createApp } from '../server/app.ts';
 import type { AppContext } from '../server/context.ts';
 import { cookieOf, memberSession } from './installation-fixture.ts';
+import { providerStartUrl } from '../src/lib/sign-in.ts';
 
 test('OIDC validates signed identities, PKCE, browser state and domain; recovery and revocation remain available', async () => {
   const previous = process.env.APP_SECRET;
@@ -131,12 +132,10 @@ test('OIDC validates signed identities, PKCE, browser state and domain; recovery
       sub = email,
       badNonce = false,
       cliCode = '',
+      startUrl = '/api/v1/auth/provider/start' +
+        (cliCode ? `?cli_code=${encodeURIComponent(cliCode)}` : ''),
     ) => {
-      const response = await app.inject({
-        url:
-          '/api/v1/auth/provider/start' +
-          (cliCode ? `?cli_code=${encodeURIComponent(cliCode)}` : ''),
-      });
+      const response = await app.inject({ url: startUrl });
       assert.equal(response.statusCode, 302, response.body);
       const url = new URL(response.headers.location!);
       assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
@@ -164,6 +163,35 @@ test('OIDC validates signed identities, PKCE, browser state and domain; recovery
     assert.equal(signed.statusCode, 302, signed.body);
     assert.equal(signed.headers.location, '/cli-login?code=ABCD-EFGH');
     const memberCookie = cookieOf(signed);
+    // Signed out on the OAuth consent page: the sign-in page's link returns to the same URL.
+    const authorize =
+      '/oauth/authorize?response_type=code&client_id=abc&redirect_uri=http%3A%2F%2F127.0.0.1%3A3000%2Fcb&scope=read%20write&state=s%2B1&code_challenge=x&code_challenge_method=S256';
+    const toConsent = await start(
+      undefined,
+      true,
+      undefined,
+      false,
+      '',
+      providerStartUrl('/oauth/authorize', authorize.slice('/oauth/authorize'.length)),
+    );
+    const consented = await app.inject({
+      url: toConsent.callback,
+      headers: { cookie: toConsent.cookie },
+    });
+    assert.equal(consented.statusCode, 302, consented.body);
+    assert.equal(consented.headers.location, authorize);
+    assert.equal(
+      (await app.inject({ url: providerStartUrl('/cli-login', '?code=ABCD-EFGH') })).statusCode,
+      302,
+    );
+    assert.equal(
+      (
+        await app.inject({
+          url: `/api/v1/auth/provider/start?return_to=${encodeURIComponent('https://evil.example/')}`,
+        })
+      ).statusCode,
+      400,
+    );
     const boot = (
       await app.inject({ url: '/api/v1/bootstrap', headers: { cookie: memberCookie } })
     ).json();

@@ -1,5 +1,17 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+
+/**
+ * Proof that this service is the desktop app the CLI expects, before the CLI sends it a
+ * token: HMAC(key, "<port>:<nonce>"), with a key derived from the data folder's app-secret
+ * (readable only by the person who runs the app). A process that took over a stale port
+ * cannot answer; the port in the proof stops a relay to the real app on another port.
+ * cli/desktop.ts computes the same value.
+ */
+export function desktopIdentityProof(appSecret: string, port: number, nonce: string) {
+  const key = Buffer.from(hkdfSync('sha256', appSecret, '', 'trestl desktop identity v1', 32));
+  return createHmac('sha256', key).update(`${port}:${nonce}`).digest('base64url');
+}
 
 function matches(actual: string | undefined, expected: string) {
   if (!actual) return false;
@@ -28,8 +40,20 @@ const approvalPage = `<!doctype html>
  * cannot add an Authorization header across origins without a CORS preflight, which the
  * service never grants. A browser that opens a CLI sign-in link is told to use the app.
  */
+const identityPath = '/__desktop/identity';
+
 export function registerDesktopGateway(app: FastifyInstance, token: string) {
   let launched = false;
+  app.post(identityPath, { bodyLimit: 1024 }, async (request, reply) => {
+    const nonce = (request.body as { nonce?: unknown } | null)?.nonce;
+    const secret = process.env.APP_SECRET ?? '';
+    const address = app.server.address();
+    if (typeof nonce !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(nonce))
+      return reply.code(400).send({ message: 'Send a nonce' });
+    if (secret.length < 32 || !address || typeof address === 'string')
+      return reply.code(503).send({ message: 'Not available' });
+    return { proof: desktopIdentityProof(secret, address.port, nonce) };
+  });
   const localTool = (request: FastifyRequest, port: number, path: string) => {
     if (
       ![`127.0.0.1:${port}`, `localhost:${port}`].includes(request.headers.host ?? '') ||
@@ -37,9 +61,12 @@ export function registerDesktopGateway(app: FastifyInstance, token: string) {
       request.headers['sec-fetch-site']
     )
       return false;
-    if (path.startsWith('/api/v1/'))
+    if (path.startsWith('/api/v1/') || path === '/mcp')
       return /^Bearer \S+$/i.test(request.headers.authorization ?? '');
-    return request.method === 'POST' && ['/cli-auth/device', '/cli-auth/token'].includes(path);
+    return (
+      request.method === 'POST' &&
+      ['/cli-auth/device', '/cli-auth/token', identityPath].includes(path)
+    );
   };
   app.addHook('onRequest', async (request, reply) => {
     const address = app.server.address();

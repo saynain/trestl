@@ -68,7 +68,7 @@ export async function browserLogin(
   const inApp = data.approveIn === 'desktop';
   process.stderr.write(
     inApp
-      ? `Approve this sign-in in the Trestl window. Confirm code ${data.userCode}. Requested access: ${scope}.\nWaiting for approval (Ctrl+C to cancel)…\n`
+      ? `Type this code in the Trestl window to approve the sign-in: ${data.userCode}\nRequested access: ${scope}.\nWaiting for approval (Ctrl+C to cancel)…\n`
       : `Open ${expectedUri}\nConfirm code ${data.userCode} in your browser. Requested access: ${scope}.\nWaiting for approval (Ctrl+C to cancel)…\n`,
   );
   if (!options.noBrowser && !inApp) {

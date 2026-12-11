@@ -23,10 +23,19 @@ const relation = {id:'relation-id',itemId:'item-id',targetId:'dependent-id',kind
 const item = {id:'item-id',identifier:'K8S-1',title:'Cluster upgrade',description:'Upgrade plan',status:'todo',priority:'high',projectId:'project-id',dueDate:null,revision:3};
 globalThis.fetch = async (input, options) => {
   const url = new URL(input); const path=url.pathname;
+  if(path==='/__desktop/identity') {
+    // Plays Trestl Desktop: proves it holds the data folder's app-secret.
+    if(options.headers.Authorization)throw new Error('A token was sent before the desktop proved itself');
+    const {createHmac,hkdfSync}=process.getBuiltinModule('node:crypto');
+    const {readFileSync}=process.getBuiltinModule('node:fs');
+    const secret=process.env.TEST_DESKTOP_IMPOSTOR?'0'.repeat(64):readFileSync(process.env.TRESTL_DESKTOP_DATA_DIR+'/app-secret','utf8').trim();
+    const key=Buffer.from(hkdfSync('sha256',secret,'','trestl desktop identity v1',32));
+    return Response.json({proof:createHmac('sha256',key).update(url.port+':'+JSON.parse(options.body).nonce).digest('base64url')});
+  }
   if(options.headers.Authorization!=='Bearer test-token')throw new Error('Missing authorization');
   if(path.endsWith('/auth/status'))return Response.json({authenticated: !process.env.TEST_REJECT_TOKEN,user:{id:'user-id',name:'Test User',email:'test@example.com'}});
   if(process.env.TEST_UPSTREAM_ERROR)return Response.json({message:'test-token upstream failed'},{status:Number(process.env.TEST_UPSTREAM_ERROR)||503});
-  if(path.endsWith('/api/v1/mcp')) {
+  if(path.endsWith('/mcp')) {
     const message=JSON.parse(options.body);
     if(options.method!=='POST'||options.headers.Accept!=='application/json, text/event-stream')throw new Error('Bad MCP request');
     if(message.id===undefined)return new Response(null,{status:202});
@@ -862,6 +871,7 @@ function desktopData(name, port, pid = process.pid) {
   const directory = join(testRoot, name);
   mkdirSync(directory, { recursive: true });
   writeFileSync(join(directory, 'port'), String(port));
+  writeFileSync(join(directory, 'app-secret'), 'a'.repeat(64));
   if (pid) writeFileSync(join(directory, 'desktop.lock'), String(pid));
   return directory;
 }
@@ -899,6 +909,19 @@ test('login --desktop finds the running app, saves a desktop profile and follows
   assert.match(both.stderr, /Choose --desktop or --url/);
   assert.equal(authRun(config, ['list', '--desktop'], { env }).status, 2);
 
+  // No token is sent to a listener that cannot prove it is the desktop app.
+  const impostor = authRun(config, ['list', '--profile', 'desk', '--json'], {
+    env: { ...env, TEST_DESKTOP_IMPOSTOR: '1' },
+  });
+  assert.equal(impostor.status, 6, impostor.stderr);
+  assert.match(JSON.parse(impostor.stderr).error.message, /did not prove it is Trestl Desktop/);
+  // Nor when the recorded process id now belongs to another account (EPERM), such as pid 1.
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+    writeFileSync(join(data, 'desktop.lock'), '1');
+    const foreign = authRun(config, ['list', '--profile', 'desk', '--json'], { env });
+    assert.equal(foreign.status, 6);
+    assert.match(JSON.parse(foreign.stderr).error.message, /not running/);
+  }
   // No token is sent to a recorded port once the app has stopped.
   const exited = spawnSync(process.execPath, ['-e', '']).pid;
   writeFileSync(join(data, 'desktop.lock'), String(exited));

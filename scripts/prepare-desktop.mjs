@@ -134,6 +134,9 @@ const result = await build({
   external: ['@electric-sql/pglite', 'pg-native'],
   metafile: true,
 });
+// The MCP app views are plain files read at startup (server/mcp/apps.ts looks beside server.cjs).
+await rm(resolve(resources, 'mcp-views'), { recursive: true, force: true });
+await cp('server/mcp/views', resolve(resources, 'mcp-views'), { recursive: true });
 // Keep PGlite's WASM/data files and relative loaders intact.
 const pglite = resolve(dirname(fileURLToPath(import.meta.resolve('@electric-sql/pglite'))), '..');
 const destination = resolve(resources, 'node_modules/@electric-sql/pglite');

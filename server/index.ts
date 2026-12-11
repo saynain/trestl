@@ -2,12 +2,13 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import { createApp } from './app.ts';
+import { serverOnlyPath } from './mcp/protocol.ts';
 const app = await createApp({ logger: true });
 const dist = resolve('dist');
 if (existsSync(dist)) {
   await app.register(fastifyStatic, { root: dist, prefix: '/' });
   app.setNotFoundHandler((request, reply) =>
-    request.url.startsWith('/api/')
+    serverOnlyPath(request.url)
       ? reply.code(404).send({ error: 'not_found', message: 'Endpoint not found' })
       : reply.sendFile('index.html'),
   );

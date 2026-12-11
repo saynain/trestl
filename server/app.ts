@@ -32,7 +32,12 @@ import { filterRoadmapReferences, roadmapUpdate, validateRoadmapReferences } fro
 import Fastify, { type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import { registerDesktopGateway } from './desktop-gateway.ts';
-import { registerMcp } from './mcp.ts';
+import { registerMcp } from './mcp/protocol.ts';
+import { oauthApiRoutes } from './mcp/tools.ts';
+import { resolveBearer } from './bearer.ts';
+import { registerOAuth } from './oauth/routes.ts';
+import { revokeUserGrants } from './oauth/grants.ts';
+import type { FetchOptions } from './oauth/clients.ts';
 import rateLimit from '@fastify/rate-limit';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -276,8 +281,11 @@ export async function createApp(
     proxyAuth?: ProxyAuthConfig | null;
     desktopToken?: string;
     /** Desktop only: show a pending CLI sign-in in the app window, where it is approved. */
-    onDesktopCliLogin?: (userCode: string) => void;
+    /** Desktop: a CLI asked to sign in; show the window (it asks for the code). */
+    onDesktopCliLogin?: () => void;
     imageStorageLimitBytes?: number;
+    /** Tests only: replace DNS and HTTPS for OAuth client metadata documents. */
+    oauthClientMetadata?: FetchOptions;
   } = {},
 ) {
   const environmentProxy =
@@ -592,9 +600,12 @@ export async function createApp(
     );
     reply.setCookie('trestl_session', secret, cookieOptions);
   };
+  const oauthRoutes = new Set(oauthApiRoutes);
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api/')) return;
     const route = request.url.split('?')[0];
+    // The MCP alias authenticates by itself, like /mcp (server/mcp/protocol.ts).
+    if (route === '/api/v1/mcp') return;
     const site = await installation(store);
     const configured = await authSettings(store);
     const proxyAuth = site
@@ -633,17 +644,19 @@ export async function createApp(
         fail(403, 'Cross-site requests are not allowed');
     }
     if (bearer) {
-      const token = (
-        await db.query<{ user_id: string; scope: string; workspace_id: string }>(
-          'SELECT user_id,scope,workspace_id FROM tokens WHERE hash=$1',
-          [hash(bearer)],
-        )
-      ).rows[0];
-      if (token && site && token.workspace_id === site.workspaceId) {
-        request.user = await workspaceUser(store, token.user_id, token.workspace_id);
+      const token = await resolveBearer({ db, store }, request);
+      if (token && site) {
+        request.user = await workspaceUser(store, token.userId, site.workspaceId);
         request.tokenScope = token.scope;
       }
       if (!request.user) fail(401, 'Invalid API token');
+      // An OAuth connection reaches only the routes the MCP tools call, matched on the
+      // registered route pattern (never the raw URL). Personal API tokens are not limited.
+      if (
+        token?.kind === 'oauth' &&
+        !oauthRoutes.has(`${request.method} ${request.routeOptions.url ?? ''}`)
+      )
+        fail(403, 'An app connection can use only the Trestl MCP tools');
     } else if (proxyAuth) {
       const recovery =
         request.cookies.trestl_session &&
@@ -719,9 +732,7 @@ export async function createApp(
     )
       return;
     requireUser(request);
-    // MCP is a POST transport for reads and writes alike; each tool call is checked inside.
-    if (request.tokenScope === 'read' && writes && route !== '/api/v1/mcp')
-      fail(403, 'This token is read-only');
+    if (request.tokenScope === 'read' && writes) fail(403, 'This token is read-only');
   });
   app.get('/health', async () => ({ status: 'ok' }));
   app.get('/ready', async (_request, reply) => {
@@ -827,7 +838,11 @@ export async function createApp(
         : process.env.APP_ORIGIN || `http://localhost:${process.env.PORT ?? 4317}`,
     options.desktopToken ? { onPending: options.onDesktopCliLogin ?? (() => {}) } : undefined,
   );
-  registerMcp(app);
+  registerMcp(app, ctx, { desktop: !!options.desktopToken });
+  registerOAuth(app, ctx, {
+    desktop: !!options.desktopToken,
+    clientMetadata: options.oauthClientMetadata,
+  });
 
   app.post('/api/v1/auth/logout', async (request, reply) => {
     if (request.cookies.trestl_session)
@@ -2367,6 +2382,7 @@ export async function createApp(
       await s.put('users', account);
       if (disabled) {
         await tx.query('DELETE FROM tokens WHERE user_id=$1', [target.id]);
+        await revokeUserGrants(tx, target.id);
         await tx.query('DELETE FROM sessions WHERE user_id=$1', [target.id]);
       }
       return { ok: true };

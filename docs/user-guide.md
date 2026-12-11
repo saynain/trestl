@@ -140,6 +140,10 @@ See [the CLI guide](../cli/README.md) for installation, authentication, preceden
 
 The native Raycast extension includes **Search Work Items**, **My Work**, **Search Projects**, and **Create Work Item**. Preview descriptions and activity, edit planning fields, complete work, and capture tasks with projects, assignees, and dates. Follow [the extension instructions](../extensions/raycast/README.md) for setup, token scopes, and shortcuts. It is not installed or published automatically.
 
+## AI clients (MCP)
+
+Claude, ChatGPT, Claude Code, Codex, Cursor, VS Code and other MCP clients can use your projects and work items as you. Open **Connect** (the plug button at the bottom of the sidebar) for the steps for each app with your installation's address filled in; apps you connect are listed there and can be revoked at any time. See [Trestl for AI clients](mcp.md).
+
 ## API and repository connections
 
 The API lives under `/api/v1`. Send `Authorization: Bearer <token>` for integrations and scripts. The browser uses an HTTP-only session cookie. The [OpenAPI document](http://localhost:4317/api/v1/openapi.json) is served by the running app at `/api/v1/openapi.json` and describes the endpoint contract.

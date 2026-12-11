@@ -79,32 +79,24 @@ fn external(url: &tauri::Url) {
     }
 }
 
-/// A CLI on this computer asked to sign in. Approval happens in the main window.
-fn cli_login_code(line: &[u8]) -> Option<String> {
-    let value: serde_json::Value = serde_json::from_slice(line).ok()?;
-    let code = value.get("cliLogin")?.as_str()?;
-    let valid = code.len() == 9
-        && code.char_indices().all(|(index, character)| {
-            if index == 4 {
-                character == '-'
-            } else {
-                "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains(character)
-            }
-        });
-    valid.then(|| code.to_string())
+/// A CLI on this computer asked to sign in. The line carries no code: the main window asks
+/// the person to type the code their terminal shows, so a program cannot get a one-click
+/// approval. The service already limits how often it asks.
+fn is_cli_login(line: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(line)
+        .ok()
+        .and_then(|value| value.get("cliLogin").and_then(|flag| flag.as_bool()))
+        == Some(true)
 }
 
-fn show_cli_login(app: &tauri::AppHandle, code: String) {
+fn show_cli_login(app: &tauri::AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(window) = handle.get_webview_window("main") {
             let _ = window.unminimize();
             let _ = window.show();
             let _ = window.set_focus();
-            let _ = window.eval(format!(
-                "window.dispatchEvent(new CustomEvent('trestl:cli-login', {{detail: {}}}))",
-                serde_json::Value::String(code)
-            ));
+            let _ = window.eval("window.dispatchEvent(new CustomEvent('trestl:cli-login'))");
         }
     });
 }
@@ -184,8 +176,8 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             match reader.read_until(b'\n', &mut next) {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
-                    if let Some(code) = cli_login_code(&next) {
-                        show_cli_login(&shell, code);
+                    if is_cli_login(&next) {
+                        show_cli_login(&shell);
                     }
                 }
             }

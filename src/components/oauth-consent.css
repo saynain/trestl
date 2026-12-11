@@ -1,0 +1,247 @@
+/*
+ * The OAuth consent screen (/oauth/authorize) and the desktop CLI approval dialog. The consent
+ * screen is the sign-in column (auth.css) at 400px: the question, who is asking, what it gets and
+ * where it goes back to, then two equal buttons.
+ */
+.auth-card.consent-card {
+  width: 400px;
+}
+.consent-card h1 {
+  display: block;
+  text-wrap: balance;
+}
+.consent-card h1:focus {
+  outline: none;
+}
+.consent-card h1 strong {
+  font-weight: 600;
+}
+.consent-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.consent-tiles {
+  display: flex;
+  align-items: center;
+  margin-bottom: 24px;
+}
+.consent-tile {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-xs);
+}
+.consent-tile .logo.small {
+  width: 26px;
+  height: 21px;
+}
+.consent-tile.is-client {
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+/* A short dotted link between the app and Trestl. */
+.consent-tiles-link {
+  width: 28px;
+  height: 2px;
+  margin: 0 6px;
+  background-image: radial-gradient(circle, var(--faint) 1px, transparent 1.2px);
+  background-size: 6px 2px;
+}
+
+.auth-card > p.consent-client {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  overflow-wrap: anywhere;
+}
+.consent-uri {
+  font-family: var(--font-mono);
+}
+.auth-card > p.consent-user {
+  margin-top: 12px;
+}
+.consent-link {
+  padding: 0;
+  color: var(--text-2);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+.consent-link:hover {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
+
+/* What the app gets: rows inside one hairline box. */
+.consent-access {
+  margin-top: 24px;
+}
+.consent-access h2 {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: var(--leading-sm);
+}
+.consent-access ul {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  list-style: none;
+}
+.consent-access li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 12px;
+  color: var(--text);
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
+}
+.consent-access li + li {
+  border-top: 1px solid var(--border);
+}
+.consent-access li > svg {
+  flex-shrink: 0;
+  color: var(--text-2);
+}
+.consent-access li > span,
+.consent-access li > label {
+  flex: 1;
+  min-width: 0;
+}
+.consent-access li.is-off > label {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--faint);
+}
+.consent-access li.is-off > svg {
+  color: var(--faint);
+}
+.consent-scope-summary {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+/* A switch: 28 × 16, ink when on. */
+.consent-switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background-color var(--dur-1);
+}
+.consent-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--bg);
+  box-shadow: var(--shadow-xs);
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.consent-switch[aria-checked='true'] {
+  background: var(--primary-bg);
+}
+.consent-switch[aria-checked='true']::after {
+  background: var(--primary-fg);
+  transform: translateX(12px);
+}
+/* A larger invisible hit area than the 16px track. */
+.consent-switch::before {
+  content: '';
+  position: absolute;
+  inset: -8px -6px;
+}
+
+.auth-card > p.consent-return {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 16px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.consent-return svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--muted);
+}
+.consent-return strong {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+.consent-warning {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warning) 40%, var(--border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--warning) 8%, var(--bg));
+  color: var(--text);
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
+}
+.consent-warning svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--warning);
+}
+.auth-card > .form-error {
+  margin-top: 16px;
+}
+
+/* Deny and Approve: the same size, side by side. */
+.consent-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 24px;
+}
+.consent-actions .button {
+  height: 36px;
+  min-height: 36px;
+}
+
+/* The desktop window's CLI approval dialog. */
+.cli-login-dialog .auth-code {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xl);
+  letter-spacing: 0.12em;
+  line-height: var(--leading-2xl);
+  text-align: center;
+}
+.cli-login-dialog strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.cli-login-dialog .form-actions {
+  padding-top: 0;
+}
