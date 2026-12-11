@@ -1,0 +1,116 @@
+/*
+ * Toasts (Sonner, see Toaster.tsx), restyled with the app tokens. Selectors start at the
+ * toaster's class so they outrank the stylesheet Sonner injects at runtime.
+ */
+.app-toaster[data-sonner-toaster] {
+  --width: 360px;
+  font-family: var(--font-sans);
+}
+.app-toaster.is-hidden {
+  display: none;
+}
+.app-toaster [data-sonner-toast] {
+  transition:
+    transform 320ms var(--ease-out),
+    opacity 320ms var(--ease-out),
+    height 320ms var(--ease-out),
+    box-shadow var(--dur-3);
+}
+.app-toaster [data-sonner-toast][data-styled='true'] {
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
+}
+.app-toaster [data-sonner-toast][data-styled='true']:focus-visible {
+  box-shadow:
+    var(--shadow-pop),
+    0 0 0 2px var(--accent);
+}
+.app-toaster [data-sonner-toast][data-styled='true'] [data-icon] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  color: var(--muted);
+}
+.app-toaster [data-sonner-toast][data-styled='true'] [data-icon] svg {
+  margin: 0;
+}
+.app-toaster [data-sonner-toast][data-type='success'] [data-icon] {
+  color: var(--success);
+}
+.app-toaster [data-sonner-toast][data-type='error'] [data-icon] {
+  color: var(--danger);
+}
+.app-toaster [data-sonner-toast][data-styled='true'] [data-content] {
+  gap: 0;
+}
+.app-toaster [data-sonner-toast][data-styled='true'] [data-title] {
+  color: var(--text);
+  font-weight: 450;
+  line-height: var(--leading-ui);
+}
+/* The action (Undo, Open…) is a small ghost button. */
+.app-toaster [data-sonner-toast][data-styled='true'] [data-button] {
+  height: var(--control-sm);
+  margin: 0 0 0 auto;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  transition: background-color var(--dur-1);
+}
+.app-toaster [data-sonner-toast][data-styled='true'] [data-button]:hover {
+  background: var(--surface-hover);
+}
+.app-toaster [data-sonner-toast][data-styled='true'] [data-button]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+/* Dismiss sits at the end of the row as a quiet icon button. The toaster attribute outranks
+   Sonner's per-theme close button rules. */
+.app-toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-close-button] {
+  position: static;
+  order: 10;
+  flex-shrink: 0;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  transform: none;
+  transition:
+    background-color var(--dur-1),
+    color var(--dur-1);
+}
+.app-toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-close-button]:hover,
+.app-toaster[data-sonner-toaster]
+  [data-sonner-toast][data-styled='true']:hover
+  [data-close-button]:hover {
+  border: 0;
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.app-toaster[data-sonner-toaster]
+  [data-sonner-toast][data-styled='true']
+  [data-close-button]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+@media print {
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+}

@@ -1,46 +1,90 @@
+/* Milestone progress, the items inside a milestone, and the linked milestone list. */
 .milestone-progress {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 8px;
-  font-size: var(--text-sm);
   color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.milestone-progress progress {
-  width: 64px;
-  height: 6px;
-  accent-color: var(--accent);
+.milestone-progress .progress-track {
+  width: 48px;
+}
+.milestone-progress > span:last-child {
+  min-width: 28px;
 }
 .milestone-items {
-  padding: 12px;
+  padding: 12px 20px 20px;
   font-size: var(--text-ui);
 }
 .milestone-items ul {
-  list-style: none;
+  margin: 8px -20px 0;
   padding: 0;
-  margin: 10px 0 0;
+  list-style: none;
+}
+.milestone-items li {
+  border-bottom: 1px solid var(--border);
+}
+.milestone-items li:last-child {
+  border-bottom: 0;
 }
 .milestone-items li button {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
+  height: var(--row);
+  padding: 0 20px;
+  color: var(--text);
   text-align: left;
-  padding: 8px 0;
+  transition: background-color var(--duration-hover);
 }
 .milestone-items li button:hover {
-  color: var(--accent);
+  background: var(--surface);
+}
+.milestone-items li button code {
+  flex-shrink: 0;
+  min-width: 56px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+.milestone-items li button > span {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 450;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.milestone-items-empty {
+  margin-top: 12px;
+  color: var(--muted);
 }
 .milestone-linked-list details {
   border-bottom: 1px solid var(--border);
 }
 .milestone-linked-list summary {
-  cursor: pointer;
-  padding: 12px 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--row);
   font-size: var(--text-ui);
+  cursor: pointer;
 }
-.milestone-linked-list summary > * {
-  margin-right: 14px;
+.milestone-linked-list summary strong {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+.milestone-linked-list details > .button {
+  margin: 0 0 12px 12px;
+}
+.milestone-date {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 .milestone-title-button {
   flex: 1;

@@ -1,44 +1,89 @@
+/* Project export and import dialogs. */
 .transfer-body {
-  padding: 24px;
   display: grid;
-  gap: 18px;
-  overflow: auto;
+  gap: 16px;
+  padding: 20px 20px 0;
+  color: var(--text-2);
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
 }
 .transfer-body p {
   margin: 0;
-  line-height: 1.6;
 }
+.transfer-body strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.transfer-body .muted,
+.transfer-hint,
+.transfer-file {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.transfer-file {
+  font-family: var(--font-mono);
+}
+.transfer-body input[type='file'] {
+  padding: 4px 4px 4px 4px;
+  color: var(--text-2);
+}
+.transfer-body input[type='file']::file-selector-button {
+  height: 22px;
+  margin-right: 10px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+/* The shared .modal-footer, pinned to the bottom of the scrolling dialog body. */
 .transfer-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 4px -20px 0;
+}
+.transfer-restart {
+  margin-right: auto;
+  margin-left: -10px;
 }
 .transfer-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 22px;
-  padding-block: 12px;
+  gap: 4px 20px;
+  padding: 10px 0;
   border-block: 1px solid var(--border);
-}
-.transfer-summary span {
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.transfer-summary strong {
+  font-weight: 600;
 }
 .transfer-fields {
-  padding: 0;
-  margin: 0;
-  border: 0;
   display: grid;
   gap: 16px;
   min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 .transfer-fields legend {
+  margin-bottom: 12px;
+  padding: 0;
+  color: var(--text);
+  font-size: var(--text-lg);
   font-weight: 600;
-  margin-bottom: 16px;
+  line-height: var(--leading-lg);
 }
 .transfer-fields h3 {
-  font-size: var(--text-md);
-  margin: 8px 0 0;
+  margin-top: 8px;
+  color: var(--text);
+  font-size: var(--text-lg);
+  font-weight: 600;
 }
 .transfer-project {
   display: grid;
@@ -47,19 +92,28 @@
 }
 .transfer-notes {
   font-size: var(--text-sm);
-  line-height: 1.6;
+  line-height: var(--leading-sm);
 }
 .transfer-notes summary {
+  color: var(--text-2);
+  font-weight: 500;
   cursor: pointer;
-  font-weight: 600;
+}
+.transfer-notes summary:hover {
+  color: var(--text);
 }
 .transfer-notes ul {
-  padding-left: 20px;
   display: grid;
-  gap: 8px;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
 }
 .transfer-error {
-  color: var(--danger, #c33);
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--danger-soft);
+  color: var(--danger);
   overflow-wrap: anywhere;
 }
 @media (max-width: 640px) {
@@ -70,6 +124,10 @@
     grid-column: 1 / -1;
   }
   .transfer-body {
-    padding: 16px;
+    padding: 16px 16px 0;
+  }
+  .transfer-actions {
+    margin: 4px -16px 0;
+    padding-left: 16px;
   }
 }

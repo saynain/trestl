@@ -200,7 +200,7 @@ export default function ConfluenceSearch({
             <p className="confluence-search-context">
               <BookOpen size={15} />
               <span>{new URL(connection.baseUrl).hostname}</span>
-              <span className="muted">· Your Confluence permissions</span>
+              <span className="muted">Your Confluence permissions</span>
             </p>
             <form className="confluence-search-form" onSubmit={search}>
               <div>
@@ -309,7 +309,16 @@ export default function ConfluenceSearch({
                                 <>
                                   {preview.updatedAt && (
                                     <time className="muted">
-                                      Updated {new Date(preview.updatedAt).toLocaleDateString()}
+                                      Updated{' '}
+                                      {new Date(preview.updatedAt).toLocaleDateString('en-GB', {
+                                        day: 'numeric',
+                                        month: 'short',
+                                        year:
+                                          new Date(preview.updatedAt).getFullYear() ===
+                                          new Date().getFullYear()
+                                            ? undefined
+                                            : 'numeric',
+                                      })}
                                     </time>
                                   )}
                                   <p>{preview.excerpt || 'This page has no text to preview.'}</p>

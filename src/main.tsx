@@ -1,21 +1,25 @@
+// Global sheets load first so component sheets can build on them.
+import '@fontsource-variable/inter';
+import '@fontsource-variable/inter/wght-italic.css';
+import './styles/tokens.css';
+import './styles/base.css';
+import './styles/primitives.css';
+import './styles/shell.css';
+import './lib/themes/themes.css';
+import './desktop.css';
 import { watchDesktopUpdates } from './lib/desktop-updates';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { KeyboardProvider } from './lib/keyboard';
-import '@fontsource-variable/inter';
-import '@fontsource-variable/inter/wght-italic.css';
-import './styles.css';
-import './components/navigation.css';
-import './lib/themes/themes.css';
-import './desktop.css';
+import { installTooltips } from './components/Tooltip';
+import { watchOverlayExits } from './components/motion';
 (window as Window & { EXCALIDRAW_ASSET_PATH?: string }).EXCALIDRAW_ASSET_PATH =
   '/excalidraw-assets/';
-document.documentElement.dataset.theme =
-  import.meta.env.VITE_TRESTL_DESKTOP === 'true' &&
-  window.matchMedia('(prefers-color-scheme: dark)').matches
-    ? 'dark'
-    : 'light';
+// Until someone signs in and their appearance preference applies (App.tsx), follow the system.
+document.documentElement.dataset.theme = window.matchMedia('(prefers-color-scheme: dark)').matches
+  ? 'dark'
+  : 'light';
 if (import.meta.env.VITE_TRESTL_DESKTOP === 'true') {
   watchDesktopUpdates();
   document.documentElement.dataset.desktop =
@@ -23,6 +27,9 @@ if (import.meta.env.VITE_TRESTL_DESKTOP === 'true') {
       ? 'macos'
       : import.meta.env.VITE_TRESTL_DESKTOP_PLATFORM;
 }
+// One delegated tooltip for every title, and exit motion for popovers rendered elsewhere.
+installTooltips();
+watchOverlayExits();
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {import.meta.env.VITE_TRESTL_DESKTOP === 'true' && (

@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom';
+import { setOrigin, useExitRef } from './motion';
 import { useId, useRef, useState, useLayoutEffect, type TextareaHTMLAttributes } from 'react';
 import {
   mentionMarkdown,
@@ -30,7 +31,9 @@ export function MentionTextarea({
   const { data } = useApp();
   const ref = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
+  const helpId = `${listId}-help`;
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuExitRef = useExitRef(menuRef, 'mention');
   const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0, width: 0 });
   const [caret, setCaret] = useState(0);
   const [focused, setFocused] = useState(false);
@@ -98,6 +101,11 @@ export function MentionTextarea({
       window.removeEventListener('scroll', position, true);
     };
   }, [isOpen, options.length, caret]);
+  // Grow from the edge of the field the menu opens against, once it has been placed.
+  useLayoutEffect(() => {
+    if (isOpen && menuRef.current && ref.current)
+      setOrigin(menuRef.current, ref.current.getBoundingClientRect());
+  }, [isOpen, menuPosition]);
   useLayoutEffect(() => {
     if (isOpen)
       menuRef.current
@@ -142,6 +150,7 @@ export function MentionTextarea({
           setFocused(false);
           props.onBlur?.(e);
         }}
+        aria-describedby={[props['aria-describedby'], helpId].filter(Boolean).join(' ')}
         aria-controls={query ? listId : undefined}
         aria-expanded={!!query}
         aria-autocomplete="list"
@@ -169,7 +178,7 @@ export function MentionTextarea({
       />
       {query &&
         createPortal(
-          <div className="mention-menu" ref={menuRef} style={menuPosition}>
+          <div className="mention-menu" ref={menuExitRef} style={menuPosition}>
             <div className="mention-menu-heading">
               {mentionTriggers[query.kind]}{' '}
               {query.kind === 'user'
@@ -205,12 +214,21 @@ export function MentionTextarea({
               )}
             </div>
             <div className="mention-menu-hint">
-              ↑ ↓ to choose · Enter to insert · Esc to dismiss
+              <span>
+                <kbd>↑</kbd>
+                <kbd>↓</kbd> choose
+              </span>
+              <span>
+                <kbd>↵</kbd> insert
+              </span>
+              <span>
+                <kbd>esc</kbd> dismiss
+              </span>
             </div>
           </div>,
           document.body,
         )}
-      <div className="mention-help">
+      <div className="mention-help sr-only" id={helpId}>
         {kinds?.length === 1 && kinds[0] === 'canvas'
           ? '! canvases'
           : '@ people · / work items · $ projects · ! canvases · % milestones'}

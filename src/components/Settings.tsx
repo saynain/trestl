@@ -118,108 +118,85 @@ export default function Settings({
       setSigningOut(false);
     }
   }
+  const where =
+    import.meta.env.VITE_TRESTL_DESKTOP === 'true' ? 'on this computer' : 'in this browser';
+  const itemLayouts = [
+    { id: 'side-panel', label: 'Side panel', description: 'Open along the right edge.' },
+    { id: 'centered', label: 'Centered box', description: 'Open in the middle of the screen.' },
+    { id: 'page', label: 'Full page', description: 'Open as its own page, with a link back.' },
+  ];
   return (
     <div className="settings-page">
-      <header className="settings-heading">
-        <h1>{accountScope ? 'Account settings' : 'Administration'}</h1>
-        <p>
-          {accountScope
-            ? 'Your profile, preferences, and API access.'
-            : `Manage ${data.workspace?.name ?? 'your installation'} and how your team works together.`}
-        </p>
-      </header>
-      <div className="settings-layout">
-        <nav className="settings-navigation" aria-label="Settings sections">
-          {[
-            accountScope
-              ? { label: 'Your account', detail: data.user.email, tabs: accountTabs }
-              : {
-                  label: 'Installation',
-                  detail: data.workspace?.name ?? 'Workspace',
-                  tabs: workspaceTabs,
-                },
-          ].map((group) => (
-            <div className="settings-navigation-group" key={group.label}>
-              <div className="settings-navigation-heading">
-                <span>{group.label}</span>
-                <strong title={group.detail}>{group.detail}</strong>
-              </div>
-              <div className="settings-navigation-links">
-                {group.tabs.map((item) => (
-                  <a
-                    key={item.id}
-                    href={`#/${accountScope ? 'account-settings' : 'settings'}?tab=${item.id}`}
-                    aria-current={tab === item.id ? 'page' : undefined}
-                  >
-                    {item.label}
-                  </a>
-                ))}
-              </div>
-            </div>
-          ))}
-        </nav>
-        <div className="settings-content" key={`${data.user.id}:${data.user.workspaceId}:${tab}`}>
-          {tab === 'profile' && (
-            <AccountSettings signingOut={signingOut} onSignOut={() => void signOut()} />
-          )}
-          {tab === 'appearance' && (
-            <>
-              <AppearanceSettings key={data.user.id} />
-              <section className="settings-section">
-                <h2>Work item view</h2>
-                <p>
-                  Choose how work items open. This preference is saved for your profile{' '}
-                  {import.meta.env.VITE_TRESTL_DESKTOP === 'true'
-                    ? 'on this computer'
-                    : 'in this browser'}
-                  .
-                </p>
-                <div className="settings-item-layout" role="group" aria-label="Work item view">
-                  {[
-                    {
-                      id: 'side-panel',
-                      label: 'Side panel',
-                      description: 'Open along the right edge.',
-                    },
-                    {
-                      id: 'centered',
-                      label: 'Centered box',
-                      description: 'Open in the middle of the screen.',
-                    },
-                    {
-                      id: 'page',
-                      label: 'Full page',
-                      description: 'Open as its own page, with a link back.',
-                    },
-                  ].map(({ id, label, description }) => (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={uiPreferences.itemLayout === id}
-                      className={`settings-layout-option ${uiPreferences.itemLayout === id ? 'selected' : ''}`}
-                      onClick={() => updateUiPreferences({ itemLayout: id as ItemLayout })}
-                    >
-                      <strong>{label}</strong>
-                      <span>{description}</span>
-                    </button>
-                  ))}
-                </div>
-                <p className="settings-helper">On small screens, work items use the full screen.</p>
-              </section>
-            </>
-          )}
-          {tab === 'authentication' && <AuthenticationSettings />}
-          {tab === 'version' && <ServerVersionSettings />}
-          {tab === 'general' && <WorkspaceGeneral />}
-          {tab === 'people' && <WorkspacePeople />}
-          {tab === 'integrations' && <WorkspaceIntegrations />}
-          {tab === 'api' && <ApiSettings mode="export" />}
-          {tab === 'tokens' && <ApiSettings mode="tokens" />}
+      <nav className="settings-navigation" aria-label="Settings sections">
+        <div
+          className="settings-navigation-heading"
+          title={accountScope ? data.user.email : (data.workspace?.name ?? 'Workspace')}
+        >
+          {accountScope ? data.user.email : (data.workspace?.name ?? 'Workspace')}
         </div>
+        <div className="settings-navigation-links">
+          {tabs.map((item) => (
+            <a
+              key={item.id}
+              href={`#/${accountScope ? 'account-settings' : 'settings'}?tab=${item.id}`}
+              aria-current={tab === item.id ? 'page' : undefined}
+            >
+              {item.label}
+            </a>
+          ))}
+        </div>
+      </nav>
+      <div className="settings-content" key={`${data.user.id}:${data.user.workspaceId}:${tab}`}>
+        {tab === 'profile' && (
+          <AccountSettings signingOut={signingOut} onSignOut={() => void signOut()} />
+        )}
+        {tab === 'appearance' && (
+          <>
+            <header className="settings-page-header">
+              <div>
+                <h1>Appearance</h1>
+                <p>Saved for your profile {where}.</p>
+              </div>
+            </header>
+            <AppearanceSettings key={data.user.id} />
+            <section className="settings-section">
+              <h2>Work items</h2>
+              <div className="settings-rows">
+                <div className="settings-row">
+                  <div className="settings-row-label">
+                    <strong>Open work items in</strong>
+                    <span>On small screens, work items use the full screen.</span>
+                  </div>
+                  <div
+                    className="segmented settings-item-layout"
+                    role="group"
+                    aria-label="Work item view"
+                  >
+                    {itemLayouts.map(({ id, label, description }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        title={description}
+                        aria-pressed={uiPreferences.itemLayout === id}
+                        onClick={() => updateUiPreferences({ itemLayout: id as ItemLayout })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </section>
+          </>
+        )}
+        {tab === 'authentication' && <AuthenticationSettings />}
+        {tab === 'version' && <ServerVersionSettings />}
+        {tab === 'general' && <WorkspaceGeneral />}
+        {tab === 'people' && <WorkspacePeople />}
+        {tab === 'integrations' && <WorkspaceIntegrations />}
+        {tab === 'api' && <ApiSettings mode="export" />}
+        {tab === 'tokens' && <ApiSettings mode="tokens" />}
       </div>
-      <footer className="settings-footer">
-        Trestl <span>·</span> A steady place for work.
-      </footer>
     </div>
   );
 }
@@ -229,11 +206,14 @@ function WorkspaceIntegrations() {
   const [connections, setConnections] = useState<GitConnection[]>([]);
   return (
     <>
-      <p className="settings-context-note">
-        Repository imports share issues with people who can access the destination project. New Git
-        connections are shared with everyone in this installation. Confluence search uses your
-        personal account and its permissions.
-      </p>
+      <header className="settings-page-header">
+        <div>
+          <h1>Integrations</h1>
+          <p title="Repository imports share issues with people who can access the destination project. New Git connections are shared with everyone in this installation. Confluence search uses your personal account and its permissions.">
+            Connect Git repositories and Confluence documentation.
+          </p>
+        </div>
+      </header>
       <GitSettings onChange={setConnections} />
       {data.user.role === 'admin' ? (
         <Integrations connections={connections} />
@@ -332,180 +312,175 @@ function Integrations({ connections }: { connections: GitConnection[] }) {
     }
   }
   return (
-    <>
-      <section className="settings-section">
-        <div className="settings-section-header">
-          <div>
-            <h2>Repository imports</h2>
-            <p>
-              Optionally sync a repository into a project using one of your saved Git connections.
-            </p>
+    <section className="settings-section">
+      <div className="settings-section-header">
+        <div>
+          <h2>Repository imports</h2>
+          <p>Sync a repository into a project using a saved Git connection.</p>
+        </div>
+        {admin && (
+          <button
+            className="button"
+            onClick={() => {
+              setAdding(!adding);
+              setError('');
+            }}
+          >
+            {adding ? <X size={15} /> : <Plus size={15} />}
+            {adding ? 'Cancel' : 'Add repository import'}
+          </button>
+        )}
+      </div>
+      {error && (
+        <div className="settings-error" role="alert">
+          {error}
+        </div>
+      )}
+      {adding && (
+        <form className="settings-form" onSubmit={create}>
+          <div className="settings-form-grid">
+            <label className="field">
+              Saved Git connection
+              <Select className="select" name="connectionId" required defaultValue="">
+                <option value="" disabled>
+                  Select a connection
+                </option>
+                {connections.map((connection) => (
+                  <option value={connection.id} key={connection.id}>
+                    {connection.name} · {connection.provider === 'github' ? 'GitHub' : 'Gitea'}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label className="field">
+              Connection name
+              <input
+                className="input"
+                name="name"
+                required
+                placeholder="Platform engineering"
+                maxLength={100}
+              />
+            </label>
           </div>
-          {admin && (
+          <div className="settings-form-grid">
+            <label className="field">
+              Repository
+              <input
+                className="input"
+                name="repository"
+                required
+                placeholder="organization/repository"
+              />
+            </label>
+            <label className="field">
+              Import into project
+              <Select className="select" name="projectId" required defaultValue="">
+                <option value="" disabled>
+                  Select a project
+                </option>
+                {data.projects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          </div>
+          <p className="settings-helper">
+            The project is the destination for imported work. Your saved connection remains
+            available from every project.
+          </p>
+          {!connections.length && (
+            <p className="settings-helper">Save a Git connection above to add an import.</p>
+          )}
+          {!data.projects.length && (
+            <p className="settings-helper">Create a project to choose an import destination.</p>
+          )}
+          <div className="settings-form-actions">
             <button
               className="button primary"
-              onClick={() => {
-                setAdding(!adding);
-                setError('');
-              }}
+              disabled={!!busy || !data.projects.length || !connections.length}
             >
-              {adding ? <X size={15} /> : <Plus size={15} />}
-              {adding ? 'Cancel' : 'Add repository import'}
+              {busy === 'create' && <Loader2 size={14} className="settings-spin" />}Add repository
+              import
             </button>
-          )}
+          </div>
+        </form>
+      )}
+      {loading && (
+        <div className="settings-loading">
+          <Loader2 className="settings-spin" size={14} />
+          Loading connections…
         </div>
-        {error && (
-          <div className="settings-error" role="alert">
-            {error}
-          </div>
-        )}
-        {adding && (
-          <form className="settings-form" onSubmit={create}>
-            <div className="settings-form-grid">
-              <label className="field">
-                Saved Git connection
-                <Select className="select" name="connectionId" required defaultValue="">
-                  <option value="" disabled>
-                    Select a connection
-                  </option>
-                  {connections.map((connection) => (
-                    <option value={connection.id} key={connection.id}>
-                      {connection.name} · {connection.provider === 'github' ? 'GitHub' : 'Gitea'}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-              <label className="field">
-                Connection name
-                <input
-                  className="input"
-                  name="name"
-                  required
-                  placeholder="Platform engineering"
-                  maxLength={100}
-                />
-              </label>
-            </div>
-            <div className="settings-form-grid">
-              <label className="field">
-                Repository
-                <input
-                  className="input"
-                  name="repository"
-                  required
-                  placeholder="organization/repository"
-                />
-              </label>
-              <label className="field">
-                Import into project
-                <Select className="select" name="projectId" required defaultValue="">
-                  <option value="" disabled>
-                    Select a project
-                  </option>
-                  {data.projects.map((project) => (
-                    <option key={project.id} value={project.id}>
-                      {project.name}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-            </div>
-            <p className="settings-helper">
-              The project is the destination for imported work. Your saved connection remains
-              available from every project.
-            </p>
-            <div className="settings-form-actions">
-              <button
-                className="button primary"
-                disabled={!!busy || !data.projects.length || !connections.length}
-              >
-                {busy === 'create' && <Loader2 size={14} className="settings-spin" />}Add repository
-                import
-              </button>
-            </div>
-            {!connections.length && (
-              <p className="settings-helper">Save a Git connection above to add an import.</p>
-            )}
-            {!data.projects.length && (
-              <p className="settings-helper">Create a project to choose an import destination.</p>
-            )}
-          </form>
-        )}
-        {loading && (
-          <div className="settings-loading">
-            <Loader2 className="settings-spin" size={16} />
-            Loading connections…
-          </div>
-        )}
-        {!loading && !error && !integrations.length && (
-          <div className="settings-empty">
-            <GitHubIcon size={27} strokeWidth={1.3} />
-            <strong>Your projects, connected</strong>
-            <p>
-              Import repository issues while keeping planning, deadlines, and internal discussion in
-              your workspace.
-            </p>
-            {!admin && <p>Ask an administrator to connect a repository.</p>}
-          </div>
-        )}
-        <div className="settings-connections">
+      )}
+      {!loading && !error && !integrations.length && (
+        <div className="settings-empty">
+          <p title="Import repository issues while keeping planning, deadlines, and internal discussion in your workspace.">
+            No repository imports yet.
+          </p>
+          {!admin && <p>Ask an administrator to connect a repository.</p>}
+        </div>
+      )}
+      {integrations.length > 0 && (
+        <div className="settings-list">
           {integrations.map((integration) => (
-            <div className="settings-connection" key={integration.id}>
-              <div className="settings-connection-heading">
-                <span className="settings-provider-icon">
+            <div className="settings-list-entry" key={integration.id}>
+              <div className="settings-list-row">
+                <span className="settings-list-icon" aria-hidden="true">
                   {integration.provider === 'github' ? (
-                    <GitHubIcon size={19} />
+                    <GitHubIcon size={16} />
                   ) : (
-                    <Link2 size={19} />
+                    <Link2 size={16} />
                   )}
                 </span>
-                <div>
+                <div className="settings-list-main">
                   <strong>{integration.name}</strong>
                   <span>
-                    {integration.repository} <span>→</span>{' '}
+                    {integration.repository} →{' '}
                     {data.projects.find((project) => project.id === integration.projectId)?.name ||
                       'Project unavailable'}
                   </span>
                 </div>
+                <span className={`settings-list-meta ${integration.lastError ? 'is-error' : ''}`}>
+                  {integration.lastError ? 'Last sync failed' : 'Last synced'}{' '}
+                  {formatDate(integration.lastSyncedAt)}
+                </span>
                 {admin && (
-                  <div className="settings-connection-actions">
+                  <div className="settings-list-actions">
                     <button
-                      className="button"
+                      className="button sm"
                       disabled={!!busy}
                       onClick={() => void sync(integration.id)}
                     >
                       <RefreshCw
-                        size={14}
+                        size={13}
                         className={busy === integration.id ? 'settings-spin' : ''}
                       />
                       Sync
                     </button>
                     <button
-                      className="button ghost"
+                      className="icon-button sm settings-quiet-action"
                       title="Disconnect repository"
                       aria-label={`Disconnect ${integration.name}`}
                       onClick={() => setConfirmDelete(integration.id)}
                     >
-                      <Trash2 size={15} />
+                      <Trash2 size={14} />
                     </button>
                   </div>
                 )}
               </div>
-              <p className="settings-sync-status">
-                {integration.lastError ? 'Last sync failed' : 'Last synced'} ·{' '}
-                {formatDate(integration.lastSyncedAt)}
-              </p>
               {integration.lastError && (
                 <div className="settings-error">{integration.lastError}</div>
               )}
               {confirmDelete === integration.id && (
-                <div className="settings-confirm">
+                <div className="settings-confirm" role="group" aria-label="Confirm disconnect">
                   <span>Disconnect this repository? Imported work items are kept.</span>
-                  <button className="button" onClick={() => setConfirmDelete('')}>
+                  <button className="button sm" onClick={() => setConfirmDelete('')}>
                     Cancel
                   </button>
                   <button
-                    className="button settings-danger"
+                    className="button sm danger solid"
                     disabled={!!busy}
                     onClick={() => void disconnect(integration.id)}
                   >
@@ -516,12 +491,15 @@ function Integrations({ connections }: { connections: GitConnection[] }) {
             </div>
           ))}
         </div>
-        <p className="settings-helper">
+      )}
+      <details className="settings-learn-more">
+        <summary>Learn more</summary>
+        <p>
           Sync brings repository changes into Trestl. It does not post comments or modify the source
           repository.
         </p>
-      </section>
-    </>
+      </details>
+    </section>
   );
 }
 
@@ -611,13 +589,15 @@ function ApiSettings({ mode = 'both' }: { mode?: 'tokens' | 'export' | 'both' })
       toast('Could not access clipboard. Select and copy the token manually.', 'error');
     }
   }
+  const scopeLabel = (scope: string) =>
+    scope === 'admin' ? 'Admin' : scope === 'write' ? 'Read & write' : 'Read only';
   return (
     <>
       {mode !== 'export' && (
-        <section className="settings-section">
-          <div className="settings-section-header">
+        <>
+          <header className="settings-page-header">
             <div>
-              <h2>{'Your API tokens'}</h2>
+              <h1>API tokens</h1>
               <p>
                 Connect CLI, Raycast, and other tools to {data.workspace?.name} using your account’s
                 permissions.
@@ -627,169 +607,194 @@ function ApiSettings({ mode = 'both' }: { mode?: 'tokens' | 'export' | 'both' })
               {adding ? <X size={15} /> : <Plus size={15} />}
               {adding ? 'Cancel' : 'Create token'}
             </button>
-          </div>
-          {error && (
-            <div className="settings-error" role="alert">
-              {error}
-            </div>
-          )}
-          {secret && (
-            <div className="settings-secret" role="status">
-              <div>
-                <CheckCircle2 size={16} />
-                <strong>Your new API token</strong>
-                <button
-                  className="button ghost"
-                  onClick={() => setSecret('')}
-                  aria-label="Dismiss new token"
-                >
-                  <X size={15} />
-                </button>
+          </header>
+          <section className="settings-section">
+            {error && (
+              <div className="settings-error" role="alert">
+                {error}
               </div>
-              <p>Copy this token now. You won't be able to see it again.</p>
-              <div>
-                <input
-                  className="input"
-                  readOnly
-                  value={secret}
-                  aria-label="New API token"
-                  onFocus={(event) => event.currentTarget.select()}
-                />
-                <button className="button" onClick={() => void copy()}>
-                  {copied ? <Check size={15} /> : <Copy size={15} />}
-                  {copied ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-            </div>
-          )}
-          {adding && (
-            <form className="settings-form" onSubmit={create}>
-              <label className="field">
-                Token name
-                <input
-                  className="input"
-                  name="name"
-                  required
-                  autoFocus
-                  maxLength={100}
-                  placeholder="My CLI"
-                />
-              </label>
-              <label className="settings-checkbox">
-                <input type="checkbox" name="write" />
-                Allow creating and updating work
-              </label>
-              <p className="settings-helper">
-                This token accesses {data.workspace?.name} as you. Leave this unchecked for
-                read-only access.
-              </p>
-              <div className="settings-form-actions">
-                <button className="button primary" disabled={!!busy}>
-                  {busy === 'create' && <Loader2 className="settings-spin" size={14} />}Create token
-                </button>
-              </div>
-            </form>
-          )}
-          {loading ? (
-            <div className="settings-loading">
-              <Loader2 className="settings-spin" size={16} />
-              Loading tokens…
-            </div>
-          ) : !error && !tokens.length ? (
-            <div className="settings-empty">
-              <KeyRound size={25} strokeWidth={1.3} />
-              <strong>No API tokens yet</strong>
-              <p>Create a personal token when you’re ready to connect another tool.</p>
-            </div>
-          ) : (
-            <div className="settings-token-list">
-              {tokens.map((token) => (
-                <div key={token.id} className="settings-token">
-                  <div className="settings-token-main">
-                    <KeyRound size={16} />
-                    <div>
-                      <strong>{token.name}</strong>
-                      <span>
-                        {data.workspaces?.find((w) => w.id === token.workspaceId)?.name ??
-                          'Previous installation'}{' '}
-                        · Created {formatDate(token.createdAt)}
-                      </span>
-                    </div>
-                    <span className="settings-badge">
-                      {token.scope === 'admin'
-                        ? 'Admin'
-                        : token.scope === 'write'
-                          ? 'Read & write'
-                          : 'Read only'}
-                    </span>
-                    <button
-                      className="button ghost"
-                      aria-label={`Revoke ${token.name}`}
-                      onClick={() => setConfirmDelete(token.id)}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                  {confirmDelete === token.id && (
-                    <div className="settings-confirm">
-                      <span>Revoke this token? Connected tools will lose access immediately.</span>
-                      <button className="button" onClick={() => setConfirmDelete('')}>
-                        Cancel
-                      </button>
-                      <button
-                        className="button settings-danger"
-                        disabled={!!busy}
-                        onClick={() => void revoke(token.id)}
-                      >
-                        Revoke token
-                      </button>
-                    </div>
-                  )}
+            )}
+            {secret && (
+              <div className="settings-secret" role="status">
+                <div className="settings-secret-title">
+                  <CheckCircle2 size={16} aria-hidden="true" />
+                  <strong>Your new API token</strong>
+                  <button
+                    className="icon-button sm"
+                    onClick={() => setSecret('')}
+                    aria-label="Dismiss new token"
+                  >
+                    <X size={14} />
+                  </button>
                 </div>
-              ))}
-            </div>
-          )}
-          <div className="settings-tip">
-            <KeyRound size={18} />
-            <div>
-              <strong>One API for your whole workflow</strong>
-              <p>
-                Use <code>/api/v1</code> with an <code>Authorization: Bearer &lt;token&gt;</code>{' '}
-                header. Tokens follow your account’s permissions for the selected installation.
-              </p>
-              <a href="/api/v1/openapi.json" target="_blank" rel="noreferrer">
-                Open API specification <ExternalLink size={12} />
-              </a>
-            </div>
-          </div>
-        </section>
+                <p>Copy this token now. You won't be able to see it again.</p>
+                <div className="settings-secret-value">
+                  <input
+                    className="input"
+                    readOnly
+                    value={secret}
+                    aria-label="New API token"
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <button className="button lg" onClick={() => void copy()}>
+                    {copied ? <Check size={15} /> : <Copy size={15} />}
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              </div>
+            )}
+            {adding && (
+              <form className="settings-form" onSubmit={create}>
+                <label className="field">
+                  Token name
+                  <input
+                    className="input"
+                    name="name"
+                    required
+                    autoFocus
+                    maxLength={100}
+                    placeholder="My CLI"
+                  />
+                </label>
+                <label className="check-field">
+                  <input type="checkbox" name="write" />
+                  <span>
+                    Allow creating and updating work
+                    <small>
+                      This token accesses {data.workspace?.name} as you. Leave this unchecked for
+                      read-only access.
+                    </small>
+                  </span>
+                </label>
+                <div className="settings-form-actions">
+                  <button className="button primary" disabled={!!busy}>
+                    {busy === 'create' && <Loader2 className="settings-spin" size={14} />}Create
+                    token
+                  </button>
+                </div>
+              </form>
+            )}
+            {loading ? (
+              <div className="settings-loading">
+                <Loader2 className="settings-spin" size={14} />
+                Loading tokens…
+              </div>
+            ) : !error && !tokens.length ? (
+              <div className="settings-empty">
+                <strong>No API tokens yet</strong>
+                <p>Create a personal token when you’re ready to connect another tool.</p>
+              </div>
+            ) : (
+              <div className="settings-list settings-token-list">
+                <div className="settings-list-columns" aria-hidden="true">
+                  <span>Name</span>
+                  <span>Access</span>
+                  <span>Created</span>
+                </div>
+                {tokens.map((token) => (
+                  <div key={token.id} className="settings-list-entry">
+                    <div className="settings-list-row settings-token">
+                      <span className="settings-list-icon" aria-hidden="true">
+                        <KeyRound size={15} />
+                      </span>
+                      <div className="settings-list-main">
+                        <strong>{token.name}</strong>
+                      </div>
+                      <span className="settings-token-scope">{scopeLabel(token.scope)}</span>
+                      <span
+                        className="settings-list-meta"
+                        title={
+                          data.workspaces?.find((w) => w.id === token.workspaceId)?.name ??
+                          'Previous installation'
+                        }
+                      >
+                        {formatDate(token.createdAt)}
+                      </span>
+                      <div className="settings-list-actions">
+                        <button
+                          className="icon-button sm settings-quiet-action"
+                          title="Revoke token"
+                          aria-label={`Revoke ${token.name}`}
+                          onClick={() => setConfirmDelete(token.id)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                    {confirmDelete === token.id && (
+                      <div className="settings-confirm" role="group" aria-label="Confirm revoke">
+                        <span>
+                          Revoke this token? Connected tools will lose access immediately.
+                        </span>
+                        <button className="button sm" onClick={() => setConfirmDelete('')}>
+                          Cancel
+                        </button>
+                        <button
+                          className="button sm danger solid"
+                          disabled={!!busy}
+                          onClick={() => void revoke(token.id)}
+                        >
+                          Revoke token
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+          <section className="settings-section">
+            <h2>Using the API</h2>
+            <p>
+              Use <code>/api/v1</code> with an <code>Authorization: Bearer &lt;token&gt;</code>{' '}
+              header. Tokens follow your account’s permissions for the selected installation.
+            </p>
+            <a
+              className="settings-link"
+              href="/api/v1/openapi.json"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open API specification <ExternalLink size={12} aria-hidden="true" />
+            </a>
+          </section>
+        </>
       )}
       {mode !== 'tokens' && (
-        <section className="settings-section">
-          <div className="settings-section-header">
+        <>
+          <header className="settings-page-header">
             <div>
-              <h2>Your data, always yours</h2>
+              <h1>Export</h1>
               <p>Download the projects and work you have permission to access as JSON.</p>
             </div>
-            <button className="button" disabled={!!busy} onClick={() => void download()}>
-              {busy === 'export' ? (
-                <Loader2 size={15} className="settings-spin" />
-              ) : (
-                <Download size={15} />
-              )}
-              Export data
-            </button>
-          </div>
-          <p className="settings-helper">
-            Includes accessible projects, work items, discussion, and supporting records.
-            Credentials and API tokens are excluded.
-          </p>
-          {error && (
-            <p className="settings-error" role="alert">
-              {error}
-            </p>
-          )}
-        </section>
+          </header>
+          <section className="settings-section">
+            <div className="settings-rows">
+              <div className="settings-row">
+                <div className="settings-row-label">
+                  <strong>Export data</strong>
+                  <span>
+                    Includes accessible projects, work items, discussion, and supporting records.
+                    Credentials and API tokens are excluded.
+                  </span>
+                </div>
+                <button className="button" disabled={!!busy} onClick={() => void download()}>
+                  {busy === 'export' ? (
+                    <Loader2 size={15} className="settings-spin" />
+                  ) : (
+                    <Download size={15} />
+                  )}
+                  Export data
+                </button>
+              </div>
+            </div>
+            {error && (
+              <p className="settings-error" role="alert">
+                {error}
+              </p>
+            )}
+          </section>
+        </>
       )}
     </>
   );
@@ -847,145 +852,153 @@ function AccountSettings({
     }
   }
   return (
-    <section className="settings-section">
-      <div className="settings-section-header">
+    <>
+      <header className="settings-page-header">
         <div>
-          <h2>Your account</h2>
+          <h1>Profile</h1>
           <p>
             {data.authMode !== 'local'
               ? 'Your name and email are managed by your organization’s sign-in provider.'
               : 'Your profile in this installation.'}
           </p>
         </div>
-        <div className="settings-inline-actions">
-          {!editing && data.authMode === 'local' && (
-            <button className="button" onClick={beginEdit}>
-              Edit account
-            </button>
-          )}
-          <button className="button ghost" disabled={signingOut || busy} onClick={onSignOut}>
-            <LogOut size={14} />
-            Sign out
-          </button>
-        </div>
-      </div>
-      <div className="settings-profile">
-        <Avatar user={data.user} size={34} />
-        <div>
-          <strong>{data.user.name}</strong>
-          <span>{data.user.email}</span>
-        </div>
-      </div>
-      {editing && (
-        <form className="settings-form" onSubmit={save}>
-          <div className="settings-form-grid">
-            <label className="field">
-              Full name
-              <input
-                className="input"
-                autoFocus
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                name="name"
-                autoComplete="name"
-                required
-                maxLength={200}
-              />
-            </label>
-            <label className="field">
-              Email address
-              <input
-                className="input"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                name="email"
-                type="email"
-                autoComplete="email"
-                maxLength={254}
-                required
-              />
-            </label>
+      </header>
+      <section className="settings-section">
+        <div className="settings-rows">
+          <div className="settings-row settings-profile">
+            <Avatar user={data.user} size={36} />
+            <div className="settings-row-label">
+              <strong>{data.user.name}</strong>
+              <span>{data.user.email}</span>
+            </div>
+            {!editing && data.authMode === 'local' && (
+              <button className="button" onClick={beginEdit}>
+                Edit account
+              </button>
+            )}
           </div>
-          <label className="settings-checkbox">
-            <input
-              type="checkbox"
-              checked={changePassword}
-              onChange={(event) => setChangePassword(event.target.checked)}
-            />
-            Change password
-          </label>
-          {needsPassword && (
-            <label className="field">
-              Current password
-              <input
-                className="input"
-                type="password"
-                name="currentPassword"
-                autoComplete="current-password"
-                maxLength={200}
-                required
-              />
-              <span className="settings-helper">
-                Required when changing your email address or password.
-              </span>
-            </label>
-          )}
-          {changePassword && (
-            <>
+          {editing && (
+            <form className="settings-form" onSubmit={save}>
               <div className="settings-form-grid">
                 <label className="field">
-                  New password
+                  Full name
                   <input
                     className="input"
-                    type="password"
-                    name="password"
-                    autoComplete="new-password"
-                    minLength={10}
-                    maxLength={200}
+                    autoFocus
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    name="name"
+                    autoComplete="name"
                     required
-                    placeholder="At least 10 characters"
+                    maxLength={200}
                   />
                 </label>
                 <label className="field">
-                  Confirm new password
+                  Email address
                   <input
                     className="input"
-                    type="password"
-                    name="confirmPassword"
-                    autoComplete="new-password"
-                    minLength={10}
-                    maxLength={200}
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    maxLength={254}
                     required
                   />
                 </label>
               </div>
-              <p className="settings-helper">
-                Changing your password signs out other browser sessions. Your API tokens remain
-                active until you revoke them.
-              </p>
-            </>
+              <label className="check-field">
+                <input
+                  type="checkbox"
+                  checked={changePassword}
+                  onChange={(event) => setChangePassword(event.target.checked)}
+                />
+                Change password
+              </label>
+              {needsPassword && (
+                <label className="field">
+                  Current password
+                  <input
+                    className="input"
+                    type="password"
+                    name="currentPassword"
+                    autoComplete="current-password"
+                    maxLength={200}
+                    required
+                  />
+                  <span className="settings-helper">
+                    Required when changing your email address or password.
+                  </span>
+                </label>
+              )}
+              {changePassword && (
+                <>
+                  <div className="settings-form-grid">
+                    <label className="field">
+                      New password
+                      <input
+                        className="input"
+                        type="password"
+                        name="password"
+                        autoComplete="new-password"
+                        minLength={10}
+                        maxLength={200}
+                        required
+                        placeholder="At least 10 characters"
+                      />
+                    </label>
+                    <label className="field">
+                      Confirm new password
+                      <input
+                        className="input"
+                        type="password"
+                        name="confirmPassword"
+                        autoComplete="new-password"
+                        minLength={10}
+                        maxLength={200}
+                        required
+                      />
+                    </label>
+                  </div>
+                  <p className="settings-helper">
+                    Changing your password signs out other browser sessions. Your API tokens remain
+                    active until you revoke them.
+                  </p>
+                </>
+              )}
+              {error && (
+                <div className="settings-error" role="alert">
+                  {error}
+                </div>
+              )}
+              <div className="settings-form-actions">
+                <button
+                  className="button"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setEditing(false)}
+                >
+                  Cancel
+                </button>
+                <button className="button primary" type="submit" disabled={busy}>
+                  {busy && <Loader2 size={14} className="settings-spin" />}Save changes
+                </button>
+              </div>
+            </form>
           )}
-          {error && (
-            <div className="settings-error" role="alert">
-              {error}
+          <div className="settings-row">
+            <div className="settings-row-label">
+              <strong>Sign out</strong>
+              <span>End your session in this browser.</span>
             </div>
-          )}
-          <div className="settings-form-actions">
-            <button
-              className="button"
-              type="button"
-              disabled={busy}
-              onClick={() => setEditing(false)}
-            >
-              Cancel
-            </button>
-            <button className="button primary" type="submit" disabled={busy}>
-              {busy && <Loader2 size={14} className="settings-spin" />}Save changes
+            <button className="button" disabled={signingOut || busy} onClick={onSignOut}>
+              <LogOut size={14} />
+              Sign out
             </button>
           </div>
-        </form>
-      )}
-    </section>
+        </div>
+      </section>
+    </>
   );
 }
 
@@ -1062,167 +1075,164 @@ function DocumentationSettings() {
     }
   }
   return (
-    <>
-      <section className="settings-section">
-        <div className="settings-section-header">
-          <div>
-            <h2>Confluence</h2>
-            <p>Connect once and find documentation from any project.</p>
-          </div>
-          {!loading && !editing && (
-            <button className="button primary" onClick={beginEdit}>
-              <Link2 size={15} />
-              {connection ? 'Update connection' : 'Connect Confluence'}
+    <section className="settings-section">
+      <div className="settings-section-header">
+        <div>
+          <h2>Confluence</h2>
+          <p title="Connect once and find documentation from any project. Search uses your Confluence account and its permissions. Your credentials are private to you. Link search results from any project’s Resources.">
+            Search documentation from any project with your own account.
+          </p>
+        </div>
+        {!loading && !editing && (
+          <button className="button" onClick={beginEdit}>
+            <Link2 size={15} />
+            {connection ? 'Update connection' : 'Connect Confluence'}
+          </button>
+        )}
+      </div>
+      {error && (
+        <div className="settings-error" role="alert">
+          {error}
+          {!editing && (
+            <button className="button sm ghost" onClick={() => void load()} disabled={loading}>
+              Retry
             </button>
           )}
         </div>
-        <div className="settings-tip">
-          <Link2 size={18} />
-          <div>
-            <strong>A personal connection to your documentation</strong>
-            <p>
-              Search uses your Confluence account and its permissions. Your credentials are private
-              to you. Link search results from any project’s Resources.
-            </p>
-          </div>
+      )}
+      {loading && (
+        <div className="settings-loading">
+          <Loader2 className="settings-spin" size={14} />
+          Loading your connection…
         </div>
-        {error && (
-          <div className="settings-error" role="alert">
-            {error}
-            {!editing && (
-              <button className="button ghost" onClick={() => void load()} disabled={loading}>
-                Retry
-              </button>
-            )}
-          </div>
-        )}
-        {loading && (
-          <div className="settings-loading">
-            <Loader2 className="settings-spin" size={16} />
-            Loading your connection…
-          </div>
-        )}
-        {editing && (
-          <form className="settings-form" onSubmit={save}>
+      )}
+      {editing && (
+        <form className="settings-form" onSubmit={save}>
+          <label className="field">
+            Confluence deployment
+            <Select
+              className="select"
+              value={deployment}
+              onChange={(event) => setDeployment(event.target.value as 'cloud' | 'datacenter')}
+            >
+              <option value="cloud">Confluence Cloud</option>
+              <option value="datacenter">Confluence Data Center</option>
+            </Select>
+          </label>
+          <label className="field">
+            Confluence base URL
+            <input
+              className="input"
+              type="url"
+              name="baseUrl"
+              defaultValue={connection?.baseUrl || ''}
+              placeholder={
+                deployment === 'cloud'
+                  ? 'https://your-team.atlassian.net/wiki'
+                  : 'https://confluence.company.com'
+              }
+              required
+              maxLength={2000}
+            />
+          </label>
+          {deployment === 'cloud' && (
             <label className="field">
-              Confluence deployment
-              <Select
-                className="select"
-                value={deployment}
-                onChange={(event) => setDeployment(event.target.value as 'cloud' | 'datacenter')}
-              >
-                <option value="cloud">Confluence Cloud</option>
-                <option value="datacenter">Confluence Data Center</option>
-              </Select>
-            </label>
-            <label className="field">
-              Confluence base URL
+              Atlassian account email
               <input
                 className="input"
-                type="url"
-                name="baseUrl"
-                defaultValue={connection?.baseUrl || ''}
-                placeholder={
-                  deployment === 'cloud'
-                    ? 'https://your-team.atlassian.net/wiki'
-                    : 'https://confluence.company.com'
-                }
+                type="email"
+                name="username"
+                autoComplete="email"
+                defaultValue={connection?.username || ''}
                 required
-                maxLength={2000}
+                maxLength={254}
               />
             </label>
-            {deployment === 'cloud' && (
-              <label className="field">
-                Atlassian account email
-                <input
-                  className="input"
-                  type="email"
-                  name="username"
-                  autoComplete="email"
-                  defaultValue={connection?.username || ''}
-                  required
-                  maxLength={254}
-                />
-              </label>
-            )}
-            <label className="field">
-              {deployment === 'cloud' ? 'Atlassian API token' : 'Personal access token'}
-              <input
-                className="input"
-                name="token"
-                type="password"
-                autoComplete="off"
-                required
-                maxLength={4096}
-                placeholder={
-                  connection
-                    ? 'Enter a token to replace your saved credentials'
-                    : 'Your personal token'
-                }
-              />
-            </label>
-            <p className="settings-helper">
-              The server must have APP_SECRET set to at least 32 characters and your Confluence
-              origin listed in CONFLUENCE_ALLOWED_ORIGINS. Credentials are encrypted on the server.
-            </p>
-            <div className="settings-form-actions">
-              <button
-                className="button"
-                type="button"
-                disabled={busy}
-                onClick={() => setEditing(false)}
-              >
-                Cancel
-              </button>
-              <button className="button primary" type="submit" disabled={busy}>
-                {busy && <Loader2 size={14} className="settings-spin" />}Save connection
-              </button>
-            </div>
-          </form>
-        )}
-        {!loading && !error && !connection && !editing && (
-          <div className="settings-empty">
-            <Link2 size={25} strokeWidth={1.3} />
-            <strong>Your knowledge, within reach</strong>
-            <p>
-              Connect your own Confluence account to search pages. You can always paste a
-              documentation link directly into Resources.
-            </p>
+          )}
+          <label className="field">
+            {deployment === 'cloud' ? 'Atlassian API token' : 'Personal access token'}
+            <input
+              className="input"
+              name="token"
+              type="password"
+              autoComplete="off"
+              required
+              maxLength={4096}
+              placeholder={
+                connection
+                  ? 'Enter a token to replace your saved credentials'
+                  : 'Your personal token'
+              }
+            />
+          </label>
+          <p className="settings-helper">
+            The server must have APP_SECRET set to at least 32 characters and your Confluence origin
+            listed in CONFLUENCE_ALLOWED_ORIGINS. Credentials are encrypted on the server.
+          </p>
+          <div className="settings-form-actions">
+            <button
+              className="button"
+              type="button"
+              disabled={busy}
+              onClick={() => setEditing(false)}
+            >
+              Cancel
+            </button>
+            <button className="button primary" type="submit" disabled={busy}>
+              {busy && <Loader2 size={14} className="settings-spin" />}Save connection
+            </button>
           </div>
-        )}
-        {!loading && connection && !editing && (
-          <div className="settings-connection">
-            <div className="settings-connection-heading">
-              <span className="settings-provider-icon">
-                <Link2 size={18} />
+        </form>
+      )}
+      {!loading && !error && !connection && !editing && (
+        <div className="settings-empty">
+          <p title="Connect your own Confluence account to search pages. You can always paste a documentation link directly into Resources.">
+            Not connected.
+          </p>
+        </div>
+      )}
+      {!loading && connection && !editing && (
+        <div className="settings-list">
+          <div className="settings-list-entry">
+            <div className="settings-list-row">
+              <span className="settings-list-icon" aria-hidden="true">
+                <Link2 size={16} />
               </span>
-              <div>
+              <div className="settings-list-main">
                 <strong>
                   {connection.deployment === 'cloud'
                     ? 'Confluence Cloud'
                     : 'Confluence Data Center'}
                 </strong>
-                <span>{connection.baseUrl}</span>
-                {connection.username && <span>{connection.username}</span>}
+                <span>
+                  {connection.baseUrl}
+                  {connection.username && ` · ${connection.username}`}
+                </span>
               </div>
-              <span className="settings-badge">Credentials saved</span>
-              <button
-                className="button ghost"
-                title="Disconnect Confluence"
-                aria-label="Disconnect your Confluence account"
-                onClick={() => setConfirmDelete(true)}
-              >
-                <Trash2 size={15} />
-              </button>
+              <span className="settings-list-meta">Credentials saved</span>
+              <div className="settings-list-actions">
+                <button
+                  className="icon-button sm settings-quiet-action"
+                  title="Disconnect Confluence"
+                  aria-label="Disconnect your Confluence account"
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
             </div>
             {confirmDelete && (
-              <div className="settings-confirm">
+              <div className="settings-confirm" role="group" aria-label="Confirm disconnect">
                 <span>Remove your saved connection? Existing documentation links are kept.</span>
-                <button className="button" disabled={busy} onClick={() => setConfirmDelete(false)}>
+                <button
+                  className="button sm"
+                  disabled={busy}
+                  onClick={() => setConfirmDelete(false)}
+                >
                   Cancel
                 </button>
                 <button
-                  className="button settings-danger"
+                  className="button sm danger solid"
                   disabled={busy}
                   onClick={() => void disconnect()}
                 >
@@ -1231,20 +1241,17 @@ function DocumentationSettings() {
               </div>
             )}
           </div>
-        )}
-      </section>
-      <section className="settings-section">
-        <h2>Keep documentation in Confluence</h2>
+        </div>
+      )}
+      <details className="settings-learn-more">
+        <summary>Learn more</summary>
         <p>
           Pages stay in Confluence as the source of truth. Search results show pages your account
           can access. Sharing a page link in a workspace project makes its title and URL visible to
-          people who can access that project.
+          people who can access that project. Opening a linked page uses your browser's Confluence
+          session. It never shares your saved API token.
         </p>
-        <p className="settings-helper">
-          Opening a linked page uses your browser's Confluence session. It never shares your saved
-          API token.
-        </p>
-      </section>
-    </>
+      </details>
+    </section>
   );
 }

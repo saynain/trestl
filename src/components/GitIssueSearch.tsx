@@ -204,7 +204,7 @@ export default function GitIssueSearch({
                   </a>
                 </div>
                 <p className="muted">
-                  {issue.repository} #{issue.number} · {issue.closed ? 'Closed' : 'Open'}
+                  {issue.repository} #{issue.number}, {issue.closed ? 'closed' : 'open'}
                 </p>
                 <p className="confluence-result-excerpt">
                   {issue.description || 'No description.'}

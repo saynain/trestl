@@ -1,19 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  FolderOpen,
-  LockKeyhole,
-  Plus,
-  Search,
-} from 'lucide-react';
+import { Check, ChevronDown, FolderOpen, LockKeyhole, Plus, Search } from 'lucide-react';
 import type { Project } from '../../shared/types';
 import { useApp } from '../lib/context';
-import { openProject, projectPickerSections, readProjectHistory } from '../lib/project-picker';
+import { projectPickerSections, readProjectHistory } from '../lib/project-picker';
+import { setOrigin, useExitRef } from './motion';
 import { ProjectIcon } from './ui';
 import './select.css';
+import './navigation.css';
 
 export function ProjectSwitcher({ project }: { project: Project }) {
   const { projectPickerAnchor, openProjectPicker } = useApp();
@@ -29,8 +23,9 @@ export function ProjectSwitcher({ project }: { project: Project }) {
       aria-controls={open ? 'project-picker' : undefined}
       onClick={() => openProjectPicker(trigger.current)}
     >
+      <ProjectIcon project={project} size={16} />
       <span>{project.name}</span>
-      <ChevronDown size={18} />
+      <ChevronDown className="project-switcher-chevron" size={12} aria-hidden="true" />
     </button>
   );
 }
@@ -54,6 +49,8 @@ export function ProjectPicker({
   const { data, uiPreferences } = useApp();
   const uid = useId();
   const panel = useRef<HTMLDivElement>(null);
+  const placements = useRef(0);
+  const panelRef = useExitRef(panel, 'picker');
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -76,7 +73,7 @@ export function ProjectPicker({
       const height = viewport?.height ?? window.innerHeight;
       const offsetTop = viewport?.offsetTop ?? 0;
       const offsetLeft = viewport?.offsetLeft ?? 0;
-      const popupWidth = Math.min(400, width - 16);
+      const popupWidth = Math.min(344, width - 16);
       const rect = anchor?.isConnected ? anchor.getBoundingClientRect() : null;
       // Without a visible trigger, open near the top like the command menu.
       const top = rect ? rect.bottom + 6 : offsetTop + Math.min(96, height * 0.12);
@@ -85,9 +82,11 @@ export function ProjectPicker({
       popup.style.top = `${top}px`;
       popup.style.left = `${Math.max(offsetLeft + 8, Math.min(left, offsetLeft + width - popupWidth - 8))}px`;
       popup.style.maxHeight = `${Math.max(180, offsetTop + height - top - 12)}px`;
+      setOrigin(popup, rect);
     };
     // The top layer keeps the picker above item panels and the mobile drawer.
-    popup.showPopover();
+    const run = ++placements.current;
+    if (!popup.matches(':popover-open')) popup.showPopover();
     position();
     input.current?.focus({ preventScroll: true });
     const outside = (event: PointerEvent) => {
@@ -106,7 +105,11 @@ export function ProjectPicker({
       window.removeEventListener('resize', position);
       window.removeEventListener('scroll', scroll, true);
       window.visualViewport?.removeEventListener('resize', position);
-      if (popup.isConnected) popup.hidePopover();
+      // After the exit copy has been taken (motion.ts); only matters when the anchor changes.
+      queueMicrotask(() => {
+        if (placements.current === run && popup.isConnected && popup.matches(':popover-open'))
+          popup.hidePopover();
+      });
     };
   }, [anchor]);
 
@@ -147,7 +150,7 @@ export function ProjectPicker({
 
   return createPortal(
     <div
-      ref={panel}
+      ref={panelRef}
       id="project-picker"
       popover="manual"
       className="picker-panel project-picker"
@@ -241,25 +244,5 @@ export function ProjectPicker({
       </div>
     </div>,
     document.body,
-  );
-}
-
-export function SubprojectNavigation({ project }: { project: Project }) {
-  const { data } = useApp();
-  const children = data.projects.filter(
-    (candidate) => candidate.parentId === project.id && candidate.status !== 'archived',
-  );
-  if (!children.length) return null;
-  return (
-    <nav className="subproject-navigation" aria-label={`Subprojects of ${project.name}`}>
-      <span>Subprojects</span>
-      {children.map((child) => (
-        <button key={child.id} onClick={() => openProject(data, child.id)}>
-          <ProjectIcon project={child} size={14} />
-          <span>{child.name}</span>
-          <ChevronRight size={12} />
-        </button>
-      ))}
-    </nav>
   );
 }

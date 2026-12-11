@@ -1,29 +1,84 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
-  Home,
+  Activity,
   Bell,
-  Keyboard,
-  Search,
-  Inbox,
-  CircleCheck,
-  FolderOpen,
-  Plus,
-  Settings,
-  PanelLeftClose,
   Bookmark,
   ChevronsUpDown,
+  CircleCheck,
+  FolderOpen,
+  Home,
+  Inbox,
+  Keyboard,
+  LayoutDashboard,
+  Link2,
+  ListChecks,
+  LockKeyhole,
   LogOut,
+  Map as MapIcon,
+  PanelLeftClose,
+  Plus,
+  Search,
+  Settings,
+  Shapes,
+  SquarePen,
   UserRound,
   Users,
-  Activity,
 } from 'lucide-react';
+import type { Project } from '../../shared/types';
 import { useApp } from '../lib/context';
 import { navigate, type Route, isDone } from '../lib/model';
 import { favoriteEntries } from '../lib/navigation';
-import { openProject } from '../lib/project-picker';
+import { openProject, readProjectHistory } from '../lib/project-picker';
+import { projectSection, workTab, type ProjectSection } from '../lib/project-sections';
+import { formatShortcut, shortcuts } from '../lib/shortcuts';
 import { FavoritesDialog } from './Favorites';
-import { Avatar, Brand, ProjectIcon } from './ui';
+import { Avatar, Logo, ProjectIcon } from './ui';
 import { post } from '../lib/api';
+import {
+  SIDEBAR_WIDTH,
+  clampSidebarWidth,
+  readSidebarWidth,
+  saveSidebarWidth,
+} from '../lib/preferences';
+
+const projectSections: {
+  id: ProjectSection;
+  label: string;
+  icon: typeof LayoutDashboard;
+  tab: string;
+}[] = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard, tab: 'overview' },
+  { id: 'work', label: 'Work', icon: ListChecks, tab: 'list' },
+  { id: 'roadmap', label: 'Roadmap', icon: MapIcon, tab: 'roadmap' },
+  { id: 'canvases', label: 'Canvases', icon: Shapes, tab: 'canvases' },
+  { id: 'resources', label: 'Resources', icon: Link2, tab: 'resources' },
+];
+
+type AppData = ReturnType<typeof useApp>['data'];
+
+/** The project the sidebar shows: the one on screen, else the most recently opened. */
+export function sidebarProject(data: AppData, route: Route): Project | undefined {
+  const accessible = (id?: string | null) =>
+    id ? data.projects.find((p) => p.id === id && p.status !== 'archived') : undefined;
+  if (route.page === 'project') {
+    const onScreen = data.projects.find((p) => p.id === route.id);
+    if (onScreen) return onScreen;
+  }
+  if (route.page === 'view') {
+    const view = data.views.find((v) => v.id === route.id);
+    const project = accessible(view?.filters.projectId);
+    if (project) return project;
+  }
+  for (const id of readProjectHistory(data.user.id).recent) {
+    const project = accessible(id);
+    if (project) return project;
+  }
+  return undefined;
+}
+
+const shortcutHint = (label: string, keys?: string) =>
+  keys ? `${label} (${formatShortcut(keys)})` : label;
+
 export default function Sidebar({
   route,
   command,
@@ -35,7 +90,8 @@ export default function Sidebar({
   onDismiss: () => void;
   onShortcuts: () => void;
 }) {
-  const { data, uiPreferences, toast } = useApp();
+  const { data, uiPreferences, toast, createItem, projectPickerAnchor, openProjectPicker } =
+    useApp();
   const [managingFavorites, setManagingFavorites] = useState(false);
   const favoritesTrigger = useRef<HTMLButtonElement>(null);
   const favorites = favoriteEntries(data, uiPreferences.favorites);
@@ -44,6 +100,16 @@ export default function Sidebar({
   const accountRoot = useRef<HTMLDivElement>(null);
   const accountTrigger = useRef<HTMLButtonElement>(null);
   const accountSettings = useRef<HTMLButtonElement>(null);
+  const pickerTrigger = useRef<HTMLButtonElement>(null);
+  const project = sidebarProject(data, route);
+  const aside = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(() => readSidebarWidth(data.user));
+  const [resizing, setResizing] = useState(false);
+  function commitWidth(next: number) {
+    setWidth(next);
+    saveSidebarWidth(data.user, next);
+  }
+  const pickerOpen = !!pickerTrigger.current && projectPickerAnchor === pickerTrigger.current;
   useEffect(() => {
     if (!accountMenu) return;
     accountSettings.current?.focus();
@@ -82,181 +148,242 @@ export default function Sidebar({
     navigate(page, id, tab);
     onDismiss();
   };
+  const inboxCount = data.items.filter(
+    (i) => !i.projectId && i.creatorId === data.user.id && !isDone(i),
+  ).length;
+  const unread = (data.notifications ?? []).filter((n) => !n.readAt).length;
+  const here = !!project && route.page === 'project' && route.id === project.id;
+  const currentSection = here ? projectSection(route.tab) : undefined;
+  const subprojects = project
+    ? data.projects.filter((p) => p.parentId === project.id && p.status !== 'archived')
+    : [];
+  const projectViews = project
+    ? data.views.filter((view) => view.filters.projectId === project.id)
+    : [];
+  const navItem = (
+    page: string,
+    label: string,
+    Icon: typeof Home,
+    options: { count?: number; unread?: boolean; title?: string; tab?: string } = {},
+  ) => {
+    const active = route.page === page;
+    return (
+      <button
+        className={`nav-item ${active ? 'active' : ''}`}
+        aria-current={active ? 'page' : undefined}
+        onClick={() => go(page, undefined, options.tab)}
+        title={options.title}
+        data-nav={page}
+      >
+        <Icon size={16} />
+        <span>{label}</span>
+        {!!options.count && (
+          <span className={`nav-count ${options.unread ? 'unread' : ''}`}>{options.count}</span>
+        )}
+      </button>
+    );
+  };
   return (
     <>
-      <aside className="sidebar">
+      <aside
+        ref={aside}
+        className="sidebar"
+        style={{ '--sidebar-width': `${width}px` } as CSSProperties}
+      >
         {import.meta.env.VITE_TRESTL_DESKTOP === 'true' && (
           <div className="desktop-sidebar-drag-area" data-tauri-drag-region aria-hidden="true" />
         )}
-        <div className="workspace-brand">
-          <a href="#/home" aria-label="Trestl home" onClick={onDismiss}>
-            <Brand />
+        <div className="sidebar-header">
+          <a
+            className="sidebar-home"
+            href="#/home"
+            aria-label={`${data.workspace?.name ?? 'Trestl'} home`}
+            onClick={onDismiss}
+          >
+            <Logo small />
+            <span className="sidebar-installation">{data.workspace?.name ?? 'Trestl'}</span>
           </a>
           <button
-            className="icon-button mobile-only"
+            className="icon-button sm"
+            aria-label="Search"
+            title={shortcutHint('Search', shortcuts.command.keys[0])}
+            onClick={command}
+          >
+            <Search size={15} />
+          </button>
+          <button
+            className="icon-button bordered sidebar-compose"
+            aria-label="New item"
+            title={shortcutHint('New item', shortcuts.create.keys[0])}
+            onClick={() => {
+              createItem(route.page === 'project' ? route.id : undefined);
+              onDismiss();
+            }}
+          >
+            <SquarePen size={14} />
+          </button>
+          <button
+            className="icon-button sm mobile-only"
             aria-label="Close navigation"
             onClick={onDismiss}
           >
-            <PanelLeftClose size={17} />
+            <PanelLeftClose size={16} />
           </button>
         </div>
-        <div className="workspace-trigger">
-          <span className="workspace-trigger-text">{data.workspace?.name}</span>
-        </div>
-        <button className="sidebar-search" onClick={command}>
-          <Search size={15} />
-          <span>Search anything</span>
-          <kbd>⌘ K</kbd>
-        </button>
         <nav className="main-nav" aria-label="Workspace navigation">
-          <button
-            className={`nav-item ${route.page === 'home' ? 'active' : ''}`}
-            aria-current={route.page === 'home' ? 'page' : undefined}
-            onClick={() => go('home')}
-          >
-            <Home size={18} />
-            <span>Home</span>
-          </button>
-          <button
-            className={`nav-item ${route.page === 'inbox' ? 'active' : ''}`}
-            aria-current={route.page === 'inbox' ? 'page' : undefined}
-            onClick={() => go('inbox')}
-            title="Inbox (G then I)"
-          >
-            <Inbox size={18} />
-            <span>Inbox</span>
-            {data.items.filter((i) => !i.projectId && i.creatorId === data.user.id && !isDone(i))
-              .length > 0 && (
-              <span className="nav-count">
-                {
-                  data.items.filter(
-                    (i) => !i.projectId && i.creatorId === data.user.id && !isDone(i),
-                  ).length
-                }
-              </span>
-            )}
-          </button>
-          <button
-            className={`nav-item ${route.page === 'notifications' ? 'active' : ''}`}
-            aria-current={route.page === 'notifications' ? 'page' : undefined}
-            onClick={() => go('notifications')}
-          >
-            <Bell size={18} />
-            <span>Notifications</span>
-            {!!data.notifications?.some((n) => !n.readAt) && (
-              <span className="nav-count">
-                {data.notifications.filter((n) => !n.readAt).length}
-              </span>
-            )}
-          </button>
-          <button
-            className={`nav-item ${route.page === 'my-work' ? 'active' : ''}`}
-            aria-current={route.page === 'my-work' ? 'page' : undefined}
-            onClick={() => go('my-work')}
-            title="My work (G then M)"
-          >
-            <CircleCheck size={18} />
-            <span>My work</span>
-          </button>
-          <button
-            className={`nav-item ${route.page === 'projects' || (route.page === 'project' && !favorites.some((favorite) => favorite.kind === 'project' && favorite.id === route.id)) ? 'active' : ''}`}
-            aria-current={
-              route.page === 'projects' ||
-              (route.page === 'project' &&
-                !favorites.some(
-                  (favorite) => favorite.kind === 'project' && favorite.id === route.id,
-                ))
-                ? 'page'
-                : undefined
-            }
-            onClick={() => go('projects')}
-            data-nav="projects"
-            title="All projects (G then P)"
-          >
-            <FolderOpen size={18} />
-            <span>Projects</span>
-          </button>
-          <button
-            className={`nav-item ${route.page === 'people' ? 'active' : ''}`}
-            aria-current={route.page === 'people' ? 'page' : undefined}
-            onClick={() => go('people')}
-          >
-            <Users size={18} />
-            <span>People</span>
-          </button>
+          {navItem('home', 'Home', Home, { title: shortcutHint('Home', shortcuts.home.keys[0]) })}
+          {navItem('inbox', 'Inbox', Inbox, {
+            count: inboxCount,
+            title: shortcutHint('Inbox', shortcuts.inbox.keys[0]),
+          })}
+          {navItem('my-work', 'My work', CircleCheck, {
+            title: shortcutHint('My work', shortcuts.myWork.keys[0]),
+          })}
+          {navItem('notifications', 'Notifications', Bell, { count: unread, unread: true })}
+          {navItem('projects', 'Projects', FolderOpen, {
+            title: shortcutHint('All projects', shortcuts.projects.keys[0]),
+          })}
+          {navItem('people', 'People', Users)}
         </nav>
         <div className="sidebar-scroll">
-          <div className="nav-section-title">
-            <span>Favorites</span>
+          <section className="sidebar-section sidebar-project" aria-label="Project">
+            <div className="nav-section-title">
+              <span>Project</span>
+            </div>
             <button
-              ref={favoritesTrigger}
-              className="icon-button"
-              onClick={() => setManagingFavorites(true)}
-              aria-label="Manage favorites"
-              title="Manage favorites"
+              ref={pickerTrigger}
+              className="sidebar-project-picker"
+              aria-haspopup="dialog"
+              aria-expanded={pickerOpen}
+              aria-controls={pickerOpen ? 'project-picker' : undefined}
+              aria-label={project ? `Project: ${project.name}. Switch project` : 'Choose a project'}
+              title={shortcutHint('Switch project', shortcuts.findProject.keys[0])}
+              onClick={() => openProjectPicker(pickerTrigger.current)}
             >
-              <Plus size={14} />
-            </button>
-          </div>
-          <nav aria-label="Favorites">
-            {favorites.map((favorite) => (
-              <button
-                key={`${favorite.kind}:${favorite.id}`}
-                className={`nav-item ${route.page === favorite.kind && route.id === favorite.id ? 'active' : ''}`}
-                title={favorite.name}
-                aria-current={
-                  route.page === favorite.kind && route.id === favorite.id ? 'page' : undefined
-                }
-                onClick={() => {
-                  if (favorite.view) go('view', favorite.id, favorite.view.layout);
-                  else {
-                    openProject(data, favorite.id);
-                    onDismiss();
-                  }
-                }}
+              <span
+                className="sidebar-project-icon"
+                style={project ? { background: `${project.color}24` } : undefined}
               >
-                {favorite.project ? (
-                  <ProjectIcon project={favorite.project} size={17} />
-                ) : (
-                  <Bookmark size={17} />
+                {project ? <ProjectIcon project={project} size={13} /> : <FolderOpen size={13} />}
+              </span>
+              <span className="sidebar-project-name">{project?.name ?? 'Choose a project'}</span>
+              {project?.visibility === 'private' && (
+                <LockKeyhole className="sidebar-project-lock" size={12} aria-hidden="true" />
+              )}
+              <ChevronsUpDown className="sidebar-project-chevron" size={14} aria-hidden="true" />
+            </button>
+            {project && (
+              <>
+                <nav className="project-sections" aria-label={`${project.name} sections`}>
+                  {projectSections.map((section) => {
+                    const active = currentSection === section.id;
+                    return (
+                      <button
+                        key={section.id}
+                        className={`nav-item ${active ? 'active' : ''}`}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() =>
+                          go(
+                            'project',
+                            project.id,
+                            section.id === 'work' ? workTab(data.user.id, project.id) : section.tab,
+                          )
+                        }
+                      >
+                        <section.icon size={16} />
+                        <span>{section.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+                {subprojects.length > 0 && (
+                  <nav className="project-sections" aria-label={`Subprojects of ${project.name}`}>
+                    {subprojects.map((child) => (
+                      <button
+                        key={child.id}
+                        className="nav-item"
+                        title={child.name}
+                        onClick={() => {
+                          openProject(data, child.id);
+                          onDismiss();
+                        }}
+                      >
+                        <ProjectIcon project={child} size={15} />
+                        <span>{child.name}</span>
+                      </button>
+                    ))}
+                  </nav>
                 )}
-                <span>{favorite.name}</span>
-              </button>
-            ))}
-          </nav>
-          {!favorites.length && (
-            <div className="sidebar-favorites-empty">
-              <p>A little space for the work you return to.</p>
-              <button className="text-button" onClick={() => setManagingFavorites(true)}>
+                {projectViews.length > 0 && (
+                  <nav className="project-sections" aria-label={`${project.name} saved views`}>
+                    {projectViews.map((view) => {
+                      const active = route.page === 'view' && route.id === view.id;
+                      return (
+                        <button
+                          key={view.id}
+                          className={`nav-item ${active ? 'active' : ''}`}
+                          aria-current={active ? 'page' : undefined}
+                          title={view.name}
+                          onClick={() => go('view', view.id, view.layout)}
+                        >
+                          <Bookmark size={15} />
+                          <span>{view.name}</span>
+                        </button>
+                      );
+                    })}
+                  </nav>
+                )}
+              </>
+            )}
+          </section>
+          <section
+            className={`sidebar-section sidebar-favorites ${favorites.length ? '' : 'is-empty'}`}
+            aria-label="Favorites"
+          >
+            <div className="nav-section-title">
+              <span>Favorites</span>
+              <button
+                ref={favoritesTrigger}
+                className="icon-button sm"
+                onClick={() => setManagingFavorites(true)}
+                aria-label="Manage favorites"
+                title="Manage favorites"
+              >
                 <Plus size={14} />
-                Choose favorites
               </button>
             </div>
-          )}
-          {!!favorites.length && (
-            <button className="sidebar-manage-favorites" onClick={() => setManagingFavorites(true)}>
-              Edit favorites
-            </button>
-          )}
+            {favorites.length > 0 && (
+              <nav aria-label="Favorites">
+                {favorites.map((favorite) => {
+                  const active = route.page === favorite.kind && route.id === favorite.id;
+                  return (
+                    <button
+                      key={`${favorite.kind}:${favorite.id}`}
+                      className={`nav-item ${active ? 'active' : ''}`}
+                      title={favorite.name}
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => {
+                        if (favorite.view) go('view', favorite.id, favorite.view.layout);
+                        else {
+                          openProject(data, favorite.id);
+                          onDismiss();
+                        }
+                      }}
+                    >
+                      {favorite.project ? (
+                        <ProjectIcon project={favorite.project} size={15} />
+                      ) : (
+                        <Bookmark size={15} />
+                      )}
+                      <span>{favorite.name}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
+          </section>
         </div>
-        <div className="sidebar-bottom">
-          <button
-            className="nav-item sidebar-shortcuts"
-            onClick={onShortcuts}
-            title="Keyboard shortcuts (?)"
-          >
-            <Keyboard size={17} />
-            <span>Keyboard shortcuts</span>
-            <kbd>?</kbd>
-          </button>
-          <button
-            className={`nav-item ${route.page === 'settings' ? 'active' : ''}`}
-            aria-current={route.page === 'settings' ? 'page' : undefined}
-            onClick={() => go('settings', undefined, 'general')}
-          >
-            <Settings size={18} />
-            <span>Administration</span>
-          </button>
+        <div className="sidebar-footer">
           <div
             className="sidebar-account"
             ref={accountRoot}
@@ -275,27 +402,40 @@ export default function Sidebar({
                 </div>
                 <button
                   ref={accountSettings}
-                  className="nav-item"
+                  className="menu-item"
                   onClick={() => {
                     setAccountMenu(false);
                     go('account-settings', undefined, 'profile');
                   }}
                 >
-                  <UserRound size={16} />
+                  <UserRound size={15} />
                   Account settings
                 </button>
                 <button
-                  className="nav-item"
+                  className="menu-item"
                   onClick={() => {
                     setAccountMenu(false);
                     go('people', data.user.id);
                   }}
                 >
-                  <Activity size={16} />
+                  <Activity size={15} />
                   My activity
                 </button>
-                <button className="nav-item" disabled={signingOut} onClick={() => void signOut()}>
-                  <LogOut size={16} />
+                <button
+                  className="menu-item"
+                  onClick={() => {
+                    setAccountMenu(false);
+                    onDismiss();
+                    onShortcuts();
+                  }}
+                >
+                  <Keyboard size={15} />
+                  Keyboard shortcuts
+                  <kbd>?</kbd>
+                </button>
+                <div className="menu-separator" role="separator" />
+                <button className="menu-item" disabled={signingOut} onClick={() => void signOut()}>
+                  <LogOut size={15} />
                   {signingOut ? 'Signing out…' : 'Sign out'}
                 </button>
               </div>
@@ -310,15 +450,56 @@ export default function Sidebar({
                 setAccountMenu((open) => !open);
               }}
             >
-              <Avatar user={data.user} size={30} />
-              <div>
-                <strong>{data.user.name}</strong>
-                <small>{data.user.email}</small>
-              </div>
-              <ChevronsUpDown size={14} />
+              <Avatar user={data.user} size={22} />
+              <span className="sidebar-user-name">{data.user.name}</span>
             </button>
           </div>
+          <button
+            className={`icon-button sidebar-admin ${route.page === 'settings' ? 'active' : ''}`}
+            aria-label="Administration"
+            aria-current={route.page === 'settings' ? 'page' : undefined}
+            title={shortcutHint('Administration', shortcuts.settings.keys[0])}
+            onClick={() => go('settings', undefined, 'general')}
+          >
+            <Settings size={16} />
+          </button>
         </div>
+        <div
+          className={`sidebar-resize-handle ${resizing ? 'is-resizing' : ''}`}
+          aria-hidden="true"
+          title="Drag to resize. Double-click to reset."
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            const handle = event.currentTarget;
+            handle.setPointerCapture(event.pointerId);
+            const startX = event.clientX;
+            const startWidth = width;
+            let next = width;
+            setResizing(true);
+            document.body.classList.add('sidebar-resizing');
+            const move = (e: PointerEvent) => {
+              next = clampSidebarWidth(startWidth + e.clientX - startX);
+              // Write straight to the element: no React render per pointer move.
+              aside.current?.style.setProperty('--sidebar-width', `${next}px`);
+            };
+            const end = () => {
+              handle.removeEventListener('pointermove', move);
+              handle.removeEventListener('pointerup', end);
+              handle.removeEventListener('pointercancel', end);
+              document.body.classList.remove('sidebar-resizing');
+              setResizing(false);
+              commitWidth(next);
+            };
+            handle.addEventListener('pointermove', move);
+            handle.addEventListener('pointerup', end);
+            handle.addEventListener('pointercancel', end);
+          }}
+          onDoubleClick={() => {
+            aside.current?.style.setProperty('--sidebar-width', `${SIDEBAR_WIDTH.default}px`);
+            commitWidth(SIDEBAR_WIDTH.default);
+          }}
+        />
       </aside>
       {managingFavorites && (
         <FavoritesDialog

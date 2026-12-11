@@ -55,11 +55,11 @@ export function ExportProject({ project, onClose }: { project: Project; onClose:
           Accounts, memberships, and integration credentials are excluded. The file contains project
           content, so share it only with people who should have access.
         </p>
-        <div className="transfer-actions">
-          <button className="button" disabled={busy} onClick={() => onClose()}>
+        <div className="modal-footer transfer-actions">
+          <button className="button ghost lg" disabled={busy} onClick={() => onClose()}>
             Cancel
           </button>
-          <button className="button primary" disabled={busy} onClick={() => void download()}>
+          <button className="button primary lg" disabled={busy} onClick={() => void download()}>
             {busy ? 'Preparing…' : 'Download project'}
           </button>
         </div>
@@ -160,6 +160,7 @@ export function ImportProject() {
       <button
         className="button new-item-button import-project-button"
         aria-label="Import project"
+        title="Import project"
         onClick={() => {
           if (!open && !submitted) reset();
           setOpen(true);
@@ -198,7 +199,7 @@ export function ImportProject() {
                     }}
                   />
                 </label>
-                <small className="muted">
+                <small className="transfer-hint">
                   Choose a .trestl-project.json export, up to 32 MB. Installation exports and
                   database backups use different formats.
                 </small>
@@ -206,7 +207,7 @@ export function ImportProject() {
             )}
             {preview && options && (
               <>
-                <p className="muted">{fileName}</p>
+                <p className="transfer-file">{fileName}</p>
                 <div className="transfer-summary" aria-label="Import contents">
                   {Object.entries(preview.counts)
                     .filter(([key, count]) => count > 0 || key === 'projects' || key === 'items')
@@ -358,24 +359,31 @@ export function ImportProject() {
               </p>
             )}
             {busy && (
-              <p role="status">{preview ? 'Importing project…' : 'Reading project file…'}</p>
+              <p className="transfer-hint" role="status">
+                {preview ? 'Importing project…' : 'Reading project file…'}
+              </p>
             )}
-            <div className="transfer-actions">
+            <div className="modal-footer transfer-actions">
+              {preview && !submitted && (
+                <button
+                  type="button"
+                  className="button ghost lg transfer-restart"
+                  disabled={busy}
+                  onClick={reset}
+                >
+                  Choose another file
+                </button>
+              )}
               <button
                 type="button"
-                className="button"
+                className="button ghost lg"
                 disabled={busy}
                 onClick={() => setOpen(false)}
               >
                 Close
               </button>
-              {preview && !submitted && (
-                <button type="button" className="button" disabled={busy} onClick={reset}>
-                  Choose another file
-                </button>
-              )}
               {preview && (
-                <button className="button primary" type="submit" disabled={!confirmed || busy}>
+                <button className="button primary lg" type="submit" disabled={!confirmed || busy}>
                   {result
                     ? 'Open imported project'
                     : submitted

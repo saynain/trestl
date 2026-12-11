@@ -1,6 +1,6 @@
 import { compareProjectUpdates } from '../../shared/project-updates';
 import { useState, type FormEvent } from 'react';
-import { Plus, Activity, UserRound } from 'lucide-react';
+import { Plus, Search, UserRound } from 'lucide-react';
 import type { Project, ProjectHealth, ProjectUpdate } from '../../shared/types';
 import { useApp } from '../lib/context';
 import { post } from '../lib/api';
@@ -19,12 +19,14 @@ import {
 import { Avatar, EmptyState, Modal, ProjectIcon } from './ui';
 import { Select } from './Select';
 import { MarkdownBody } from './MarkdownBody';
+import { toggleDetails } from '../lib/motion';
+import './projects.css';
 import './project-updates.css';
 
 export function HealthBadge({ health }: { health?: ProjectHealth }) {
   return (
     <span className={`project-health ${health || 'unknown'}`}>
-      <Activity size={14} />
+      <span className="project-health-dot" aria-hidden="true" />
       {health ? projectHealth[health] : 'No update'}
     </span>
   );
@@ -36,8 +38,10 @@ function UpdateBody({ update, latest = true }: { update: ProjectUpdate; latest?:
     <>
       <div className="project-update-meta">
         <HealthBadge health={update.health} />
-        {update.importedFrom ? <UserRound size={16} /> : <Avatar user={author} size={22} />}
-        <span>{update.importedFrom?.authorName || author?.name || 'Former member'}</span>
+        <span className="project-update-author">
+          {update.importedFrom ? <UserRound size={14} /> : <Avatar user={author} size={20} />}
+          {update.importedFrom?.authorName || author?.name || 'Former member'}
+        </span>
         {update.importedFrom && (
           <span title="Original author name from the imported project file">Imported</span>
         )}
@@ -45,7 +49,9 @@ function UpdateBody({ update, latest = true }: { update: ProjectUpdate; latest?:
           {shortDate(update.createdAt.slice(0, 10))}
         </time>
         {latest && updateIsStale(update) && (
-          <span className="update-stale">Needs update · 7+ days</span>
+          <span className="update-stale" title="The latest update is more than 7 days old">
+            Needs update
+          </span>
         )}
       </div>
       <MarkdownBody>{update.body}</MarkdownBody>
@@ -100,6 +106,7 @@ export function UpdateComposer({
         <label className="field">
           Project health
           <Select
+            className="select"
             value={health}
             disabled={busy}
             onChange={(e) => setHealth(e.target.value as ProjectHealth)}
@@ -124,25 +131,25 @@ export function UpdateComposer({
             placeholder="What changed? Any blockers or decisions needed? What’s next?"
           />
         </label>
-        <small className="muted">
-          Markdown supported. Visible to everyone with access to this project.
-        </small>
         {initialBody && (
-          <small className="muted">
-            Draft includes work shared with everyone who can access this project. Add context and
+          <p className="project-update-note">
+            The draft lists work shared with everyone who can access this project. Add context and
             choose the health before posting.
-          </small>
+          </p>
         )}
         {error && (
-          <p role="alert" className="overdue">
+          <p role="alert" className="form-error">
             {error}
           </p>
         )}
-        <div className="form-actions">
-          <button type="button" className="button" disabled={busy} onClick={onClose}>
+        <div className="form-actions project-update-actions">
+          <span className="project-update-hint">
+            Markdown supported. Visible to everyone with access to this project.
+          </span>
+          <button type="button" className="button ghost lg" disabled={busy} onClick={onClose}>
             Cancel
           </button>
-          <button className="button primary" disabled={busy || !body.trim()}>
+          <button className="button primary lg" disabled={busy || !body.trim()}>
             {busy ? 'Posting…' : 'Post update'}
           </button>
         </div>
@@ -160,26 +167,40 @@ export function ProjectUpdates({ project }: { project: Project }) {
     <section className="overview-section project-updates-section">
       <div className="section-heading">
         <h2>Latest update</h2>
-        <button className="text-button" onClick={() => setCompose(true)}>
-          <Plus size={14} />
-          Write update
-        </button>
+        {updates[0] && (
+          <button className="button ghost sm" onClick={() => setCompose(true)}>
+            <Plus size={14} />
+            Write update
+          </button>
+        )}
       </div>
       {updates[0] ? (
         <UpdateBody update={updates[0]} />
       ) : (
-        <p className="muted">
-          How is this project going? Share progress, blockers, and next steps with a health update.
-        </p>
+        <div className="overview-empty">
+          <p>No updates yet.</p>
+          <button
+            className="button ghost sm"
+            title="Share progress, blockers and next steps with a health status"
+            onClick={() => setCompose(true)}
+          >
+            <Plus size={14} />
+            Write update
+          </button>
+        </div>
       )}
       {updates.length > 1 && (
         <details className="update-history">
-          <summary>Previous updates ({updates.length - 1})</summary>
-          {updates.slice(1).map((u) => (
-            <article key={u.id}>
-              <UpdateBody update={u} latest={false} />
-            </article>
-          ))}
+          <summary onClick={toggleDetails}>
+            Previous updates <span className="count-badge">{updates.length - 1}</span>
+          </summary>
+          <div className="details-body">
+            {updates.slice(1).map((u) => (
+              <article key={u.id}>
+                <UpdateBody update={u} latest={false} />
+              </article>
+            ))}
+          </div>
         </details>
       )}
       {compose && <UpdateComposer project={project} onClose={() => setCompose(false)} />}
@@ -206,23 +227,16 @@ export function WeeklyReview() {
   });
   return (
     <div className="weekly-review">
-      <div className="section-heading">
-        <div>
-          <h2>Weekly project review</h2>
-          <p className="muted">
-            {projects.length} active projects · {projects.filter(needsUpdate).length} need an
-            update. Risks appear first.
-          </p>
-        </div>
-      </div>
-      <div className="review-filters">
-        <input
-          className="input"
-          aria-label="Search active projects"
-          placeholder="Search projects…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+      <div className="review-toolbar">
+        <label className="review-search">
+          <Search size={15} aria-hidden="true" />
+          <input
+            aria-label="Search active projects"
+            placeholder="Search projects…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
         <Select
           aria-label="Filter project health"
           value={filter}
@@ -236,12 +250,18 @@ export function WeeklyReview() {
           ))}
           <option value="needs_update">Needs update</option>
         </Select>
+        <span className="review-summary" title="Risks appear first.">
+          {projects.length} active, {projects.filter(needsUpdate).length} need an update
+        </span>
       </div>
       <div className="review-projects">
         {shown.map((project) => {
           const update = updates.get(project.id);
           const owner = data.users.find((u) => u.id === project.ownerId);
           const evidence = projectReviewEvidence(data, project.id);
+          const parent = project.parentId
+            ? data.projects.find((p) => p.id === project.parentId)
+            : undefined;
           return (
             <article className="review-project" key={project.id}>
               <div className="review-project-heading">
@@ -249,50 +269,55 @@ export function WeeklyReview() {
                   className="review-project-name"
                   onClick={() => navigate('project', project.id, 'overview')}
                 >
-                  <ProjectIcon project={project} size={23} />
-                  <span>
-                    <strong>{project.name}</strong>
-                    <small>
-                      {project.key}
-                      {project.parentId
-                        ? ` · ${data.projects.find((p) => p.id === project.parentId)?.name || ''}`
-                        : ''}
-                    </small>
+                  <span
+                    className="project-tile"
+                    style={{ background: `color-mix(in srgb, ${project.color} 14%, transparent)` }}
+                  >
+                    <ProjectIcon project={project} size={14} />
                   </span>
+                  <strong>{project.name}</strong>
+                  <code>{project.key}</code>
+                  {parent && <small>{parent.name}</small>}
                 </button>
-                <button className="button" onClick={() => setCompose({ project, body: '' })}>
+                <span className="review-project-facts">
+                  <span title="Owner">
+                    <Avatar user={owner} size={20} />
+                    {owner?.name || 'Unassigned'}
+                  </span>
+                  <span title="Target date">
+                    {shortDate(project.dueDate) ||
+                      (project.lifecycle === 'ongoing' ? 'Ongoing' : 'No target')}
+                  </span>
+                </span>
+                <button
+                  className="button sm"
+                  aria-label={`Write an update for ${project.name}`}
+                  onClick={() => setCompose({ project, body: '' })}
+                >
                   <Plus size={14} />
                   Update
                 </button>
               </div>
-              <ReviewEvidence
-                project={project}
-                evidence={evidence}
-                omittedRestricted={
-                  projectDraftEvidence(evidence, data, project.id).omittedRestricted
-                }
-                onDraft={() =>
-                  setCompose({ project, body: projectEvidenceDraft(evidence, data, project.id) })
-                }
-              />
-              <div className="review-project-facts">
-                <span>Owner: {owner?.name || 'Unassigned'}</span>
-                <span>
-                  Target:{' '}
-                  {shortDate(project.dueDate) ||
-                    (project.lifecycle === 'ongoing' ? 'Ongoing' : 'Not set')}
-                </span>
+              <div className="review-project-body">
+                {update ? (
+                  <UpdateBody update={update} />
+                ) : (
+                  <div className="review-no-update">
+                    <HealthBadge />
+                    <span>No update yet. Add progress and next steps before the meeting.</span>
+                  </div>
+                )}
+                <ReviewEvidence
+                  project={project}
+                  evidence={evidence}
+                  omittedRestricted={
+                    projectDraftEvidence(evidence, data, project.id).omittedRestricted
+                  }
+                  onDraft={() =>
+                    setCompose({ project, body: projectEvidenceDraft(evidence, data, project.id) })
+                  }
+                />
               </div>
-              {update ? (
-                <UpdateBody update={update} />
-              ) : (
-                <div className="review-no-update">
-                  <HealthBadge />
-                  <p className="muted">
-                    No update yet. Add progress and next steps before the meeting.
-                  </p>
-                </div>
-              )}
             </article>
           );
         })}
@@ -303,7 +328,7 @@ export function WeeklyReview() {
           description={
             projects.length
               ? 'Try another search or health filter.'
-              : 'Projects with an Active status will appear here.'
+              : 'Projects with an Active status appear here.'
           }
         />
       )}
@@ -337,113 +362,119 @@ function ReviewEvidence({
     date: 'dueDate' | 'completedAt',
   ) => (
     <details className="review-evidence-group">
-      <summary>
+      <summary onClick={toggleDetails}>
         {label}
         <strong>{items.length}</strong>
       </summary>
-      {items.length ? (
-        <ul>
-          {items.slice(0, 10).map((item) => (
-            <li key={item.id}>
-              <button className="review-evidence-link" onClick={() => openItem(item.id)}>
-                <span>
-                  <small>{item.identifier}</small> {item.title}
-                </span>
-                <time dateTime={item[date] || undefined}>{shortDate(item[date])}</time>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="muted">None recorded.</p>
-      )}
-      {items.length > 10 && (
-        <button className="text-button" onClick={() => navigate('project', project.id)}>
-          View project work · {items.length - 10} more
-        </button>
-      )}
+      <div className="details-body">
+        {items.length ? (
+          <ul>
+            {items.slice(0, 10).map((item) => (
+              <li key={item.id}>
+                <button className="review-evidence-link" onClick={() => openItem(item.id)}>
+                  <code>{item.identifier}</code>
+                  <span>{item.title}</span>
+                  <time dateTime={item[date] || undefined}>{shortDate(item[date])}</time>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="review-evidence-empty">None recorded.</p>
+        )}
+        {items.length > 10 && (
+          <button className="text-button" onClick={() => navigate('project', project.id)}>
+            View project work, {items.length - 10} more
+          </button>
+        )}
+      </div>
     </details>
   );
   return (
     <section className="review-evidence" aria-label={`Delivery evidence for ${project.name}`}>
-      <div className="review-evidence-heading">
-        <small className="muted">
-          Work since {shortDate(evidence.since)}
-          {evidence.includesSubprojects ? ' · includes subprojects' : ''}
-        </small>
-        <button className="text-button" onClick={onDraft}>
-          Draft from evidence
-        </button>
-      </div>
       <div className="review-evidence-grid">
+        <span
+          className="review-evidence-since"
+          title={evidence.includesSubprojects ? 'Includes subprojects' : undefined}
+        >
+          Since {shortDate(evidence.since)}
+        </span>
         {itemGroup('Completed', evidence.completed, 'completedAt')}
         {itemGroup('Overdue', evidence.overdue, 'dueDate')}
         {itemGroup('Next 7 days', evidence.upcoming, 'dueDate')}
         <details className="review-evidence-group">
-          <summary>
+          <summary onClick={toggleDetails}>
             Dependencies<strong>{evidence.blockers.length}</strong>
           </summary>
-          {evidence.blockers.length ? (
-            <ul>
-              {evidence.blockers.slice(0, 10).map(({ relation, blocker, dependent, state }) => (
-                <li key={relation.id}>
-                  <button className="review-evidence-link" onClick={() => openItem(dependent.id)}>
-                    {dependent.identifier}: {dependent.title}
-                  </button>
-                  <small className="muted">
-                    Waits on{' '}
-                    <button className="text-button" onClick={() => openItem(blocker.id)}>
-                      {blocker.identifier}
+          <div className="details-body">
+            {evidence.blockers.length ? (
+              <ul>
+                {evidence.blockers.slice(0, 10).map(({ relation, blocker, dependent, state }) => (
+                  <li key={relation.id}>
+                    <button className="review-evidence-link" onClick={() => openItem(dependent.id)}>
+                      <code>{dependent.identifier}</code>
+                      <span>{dependent.title}</span>
                     </button>
-                    {state === 'conflict' ? ' · schedule conflict' : ''}
-                  </small>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">No unresolved dependencies.</p>
-          )}
-          {evidence.blockers.length > 10 && (
-            <button
-              className="text-button"
-              onClick={() => navigate('project', project.id, 'gantt')}
-            >
-              View timeline · {evidence.blockers.length - 10} more
-            </button>
-          )}
+                    <small className="review-evidence-waits">
+                      Waits on{' '}
+                      <button className="text-button" onClick={() => openItem(blocker.id)}>
+                        {blocker.identifier}
+                      </button>
+                      {state === 'conflict' ? ', schedule conflict' : ''}
+                    </small>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="review-evidence-empty">No unresolved dependencies.</p>
+            )}
+            {evidence.blockers.length > 10 && (
+              <button
+                className="text-button"
+                onClick={() => navigate('project', project.id, 'gantt')}
+              >
+                View timeline, {evidence.blockers.length - 10} more
+              </button>
+            )}
+          </div>
         </details>
         <details className="review-evidence-group">
-          <summary>
+          <summary onClick={toggleDetails}>
             Milestone slips<strong>{evidence.slippedMilestones.length}</strong>
           </summary>
-          {evidence.slippedMilestones.length ? (
-            <ul>
-              {evidence.slippedMilestones.slice(0, 10).map((milestone) => (
-                <li key={milestone.id}>
-                  <button
-                    className="review-evidence-link"
-                    onClick={() => navigate('project', milestone.projectId, 'overview')}
-                  >
-                    <span>{milestone.title}</span>
-                    <time dateTime={milestone.dueDate || undefined}>
-                      {shortDate(milestone.dueDate)}
-                    </time>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">No past-due milestones.</p>
-          )}
-          {evidence.slippedMilestones.length > 10 && (
-            <button
-              className="text-button"
-              onClick={() => navigate('project', project.id, 'overview')}
-            >
-              View milestones · {evidence.slippedMilestones.length - 10} more
-            </button>
-          )}
+          <div className="details-body">
+            {evidence.slippedMilestones.length ? (
+              <ul>
+                {evidence.slippedMilestones.slice(0, 10).map((milestone) => (
+                  <li key={milestone.id}>
+                    <button
+                      className="review-evidence-link"
+                      onClick={() => navigate('project', milestone.projectId, 'overview')}
+                    >
+                      <span>{milestone.title}</span>
+                      <time dateTime={milestone.dueDate || undefined}>
+                        {shortDate(milestone.dueDate)}
+                      </time>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="review-evidence-empty">No past-due milestones.</p>
+            )}
+            {evidence.slippedMilestones.length > 10 && (
+              <button
+                className="text-button"
+                onClick={() => navigate('project', project.id, 'overview')}
+              >
+                View milestones, {evidence.slippedMilestones.length - 10} more
+              </button>
+            )}
+          </div>
         </details>
+        <button className="button ghost sm review-draft" onClick={onDraft}>
+          Draft from evidence
+        </button>
       </div>
       {omittedRestricted && (
         <p className="muted review-evidence-privacy">

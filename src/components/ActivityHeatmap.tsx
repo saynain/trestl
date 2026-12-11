@@ -8,7 +8,11 @@ import {
   activityYears,
   type HeatmapDay,
 } from '../lib/activity-heatmap';
+import { Select } from './Select';
 import './activity-heatmap.css';
+
+const NOTE =
+  'Dates in UTC. Visible activity only: creations, comments, work item changes and project updates. Use arrow keys to move between days.';
 
 type Resource =
   | { key: string; status: 'loading' }
@@ -74,27 +78,33 @@ export default function ActivityHeatmap({
   return (
     <section className="activity-heatmap" aria-labelledby={headingId}>
       <header className="activity-heatmap-header">
-        <div>
-          <h2 id={headingId}>Activity</h2>
-          {result?.status === 'ready' && (
-            <p>
-              <strong>{result.data.total.toLocaleString()}</strong>{' '}
-              {result.data.total === 1 ? 'activity' : 'activities'} in {year}
-            </p>
-          )}
-        </div>
-        <label className="activity-heatmap-year">
-          <span>Year</span>
-          <select value={year} onChange={(event) => setYear(Number(event.target.value))}>
+        <h2 id={headingId}>Activity</h2>
+        {result?.status === 'ready' && (
+          <p>
+            <strong>{result.data.total.toLocaleString()}</strong>{' '}
+            {result.data.total === 1 ? 'activity' : 'activities'} in {year}
+          </p>
+        )}
+        <span className="activity-heatmap-year">
+          <Select
+            className="end"
+            aria-label="Year"
+            value={String(year)}
+            onChange={(event) => setYear(Number(event.target.value))}
+          >
             {years.map((value) => (
               <option value={value} key={value}>
                 {value}
               </option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </span>
       </header>
-      {(!result || result.status === 'loading') && <p role="status">Loading activity…</p>}
+      {(!result || result.status === 'loading') && (
+        <p className="activity-heatmap-loading" role="status">
+          Loading activity…
+        </p>
+      )}
       {result?.status === 'error' && (
         <div className="activity-heatmap-error" role="alert">
           <span>{result.message}</span>
@@ -109,6 +119,7 @@ export default function ActivityHeatmap({
             className="activity-heatmap-scroll"
             tabIndex={0}
             role="region"
+            title={NOTE}
             aria-label={`Activity calendar for ${year}; scroll horizontally to see the full year`}
             aria-describedby={noteId}
           >
@@ -199,6 +210,7 @@ export default function ActivityHeatmap({
             <div
               className="activity-heatmap-legend"
               aria-label="Activity intensity from less to more"
+              title={NOTE}
             >
               <span>Less</span>
               {[0, 1, 2, 3, 4].map((level) => (
@@ -213,9 +225,8 @@ export default function ActivityHeatmap({
           </div>
         </>
       )}
-      <p className="activity-heatmap-note" id={noteId}>
-        Dates in UTC · Visible activity only. Includes creations, comments, work item changes and
-        project updates. Use arrow keys to move between days.
+      <p className="sr-only" id={noteId}>
+        {NOTE}
       </p>
     </section>
   );

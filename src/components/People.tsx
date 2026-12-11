@@ -1,5 +1,6 @@
 import ActivityHeatmap from './ActivityHeatmap';
 import { Avatar, EmptyState } from './ui';
+import { Select } from './Select';
 import { useApp } from '../lib/context';
 import { navigate } from '../lib/model';
 import './people.css';
@@ -21,15 +22,20 @@ export default function People({ userId }: { userId?: string }) {
     );
   return (
     <div className="people-content">
-      <div className="people-heading">
+      <header
+        className="people-profile"
+        title="Activity across the work you can see in this workspace."
+      >
+        <Avatar user={person} size={40} />
         <div>
-          <h1>People</h1>
-          <p>Activity across the work you can see in this workspace.</p>
+          <h1>{person.name}</h1>
+          <p>{person.id === data.user.id ? 'Your activity' : 'Workspace activity'}</p>
         </div>
-        <label className="field people-picker">
-          Person
-          <select
-            className="input"
+        <span className="people-picker">
+          <Select
+            className="end"
+            aria-label="Person"
+            searchable
             value={person.id}
             onChange={(event) => navigate('people', event.target.value)}
           >
@@ -41,16 +47,9 @@ export default function People({ userId }: { userId?: string }) {
                   {user.id === data.user.id ? ' (you)' : ''}
                 </option>
               ))}
-          </select>
-        </label>
-      </div>
-      <div className="people-profile">
-        <Avatar user={person} size={46} />
-        <div>
-          <h2>{person.name}</h2>
-          <p>{person.id === data.user.id ? 'Your activity' : 'Workspace activity'}</p>
-        </div>
-      </div>
+          </Select>
+        </span>
+      </header>
       <ActivityHeatmap key={`${data.user.workspaceId}:${person.id}`} userId={person.id} />
     </div>
   );

@@ -1,57 +1,50 @@
-/* Original T3 Code colors mapped onto Trestl's semantic interface tokens. */
+/* Theme library palettes mapped onto Trestl's semantic interface tokens (src/styles/tokens.css). */
 :root[data-palette]:not([data-palette='trestl']) {
+  --frame: var(--theme-sidebar);
   --bg: var(--theme-canvas);
   --surface: var(--theme-surface);
   --surface-hover: var(--theme-secondary);
+  /* Selected rows stay calm: half the palette's secondary, half the canvas, a touch of ink. */
+  --surface-active: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--theme-secondary) 50%, var(--theme-canvas)) 92%,
+    var(--theme-text)
+  );
   --surface-alt: var(--theme-surfaceRaised);
   --text: var(--theme-text);
+  --text-2: color-mix(in srgb, var(--theme-text) 78%, var(--theme-canvas));
   --muted: var(--theme-textMuted);
+  --faint: color-mix(in srgb, var(--theme-textMuted) 62%, var(--theme-canvas));
   --border: var(--theme-border);
+  --border-strong: color-mix(in srgb, var(--theme-border) 80%, var(--theme-text));
   --accent: var(--theme-accent);
+  --accent-text: var(--theme-accent);
   --accent-foreground: var(--theme-accentForeground);
   --accent-hover: color-mix(in srgb, var(--theme-accent) 88%, var(--theme-text));
   --accent-soft: var(--theme-accentSurface);
+  --primary-bg: var(--theme-accent);
+  --primary-fg: var(--theme-accentForeground);
+  --primary-hover: color-mix(in srgb, var(--theme-accent) 88%, var(--theme-canvas));
+  --primary-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.16);
   --danger: var(--theme-errorForeground);
+  --danger-fg: var(--theme-canvas);
+  --danger-soft: var(--theme-errorSurface);
   color: var(--text);
-  background: var(--bg);
+  background: var(--frame);
 }
-:root {
-  color: var(--text);
-  background: var(--bg);
-  color-scheme: light;
-}
-:root[data-theme='dark'] {
-  color-scheme: dark;
-}
-:root[data-palette]:not([data-palette='trestl']) .settings-page {
-  --text: var(--theme-text);
-  --muted: var(--theme-textMuted);
-  --border: var(--theme-border);
-  --surface: var(--theme-surface);
-  --surface-alt: var(--theme-surfaceRaised);
-  --accent: var(--theme-accent);
-}
+/* The sidebar sits on the frame and takes the palette's sidebar roles. */
 :root[data-palette]:not([data-palette='trestl']) .sidebar {
-  --bg: var(--theme-sidebar);
-  --surface: var(--theme-sidebar);
   --surface-hover: var(--theme-sidebarRowHover);
+  --surface-active: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--theme-sidebarRowActive) 40%, var(--theme-sidebar)) 92%,
+    var(--theme-sidebarForeground)
+  );
   --text: var(--theme-sidebarForeground);
   --muted: var(--theme-sidebarMutedForeground);
+  --faint: color-mix(in srgb, var(--theme-sidebarMutedForeground) 70%, var(--theme-sidebar));
   --border: var(--theme-sidebarBorder);
-  --accent-soft: var(--theme-sidebarRowActive);
   color: var(--text);
-}
-:root[data-palette]:not([data-palette='trestl']) .nav-item {
-  color: var(--muted);
-}
-:root[data-palette]:not([data-palette='trestl']) .nav-item:hover {
-  color: var(--text);
-}
-:root[data-palette]:not([data-palette='trestl']) .nav-item.active {
-  color: var(--text);
-}
-:root[data-palette]:not([data-palette='trestl']) .button.primary {
-  color: var(--accent-foreground);
 }
 :root[data-palette]:not([data-palette='trestl']) ::selection {
   color: var(--theme-accentForeground);

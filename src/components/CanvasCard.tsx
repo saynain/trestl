@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowUpRight,
@@ -13,7 +13,9 @@ import {
 import type { CanvasCollection, CanvasSummary, ProjectCanvas } from '../../shared/types';
 import { api, ApiError, patch, post } from '../lib/api';
 import { downloadCanvasImage, queueCanvasPreview, renderCanvasImage } from '../lib/canvas-images';
+import { Menu } from './Menu';
 import { Modal } from './ui';
+import { Select } from './Select';
 
 export default function CanvasCard({
   item,
@@ -29,7 +31,6 @@ export default function CanvasCard({
   const [preview, setPreview] = useState('');
   const [previewState, setPreviewState] = useState('Loading preview…');
   const [previewRetry, setPreviewRetry] = useState(0);
-  const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState<'rename' | 'delete' | 'move'>();
   const [collectionId, setCollectionId] = useState(item.collectionId || '');
   const [title, setTitle] = useState(item.title);
@@ -38,9 +39,6 @@ export default function CanvasCard({
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const card = useRef<HTMLElement>(null);
-  const menuRoot = useRef<HTMLDivElement>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
-  const actionId = useId();
   const base = `/projects/${item.projectId}/canvases`;
   const path = `${base}/${item.id}`;
 
@@ -84,30 +82,8 @@ export default function CanvasCard({
     };
   }, [path, item.revision, previewRetry]);
 
-  useEffect(() => {
-    if (!menu) return;
-    const outside = (event: PointerEvent) => {
-      if (!menuRoot.current?.contains(event.target as Node)) setMenu(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        setMenu(false);
-        menuButton.current?.focus();
-      }
-    };
-    document.addEventListener('pointerdown', outside);
-    menuRoot.current?.addEventListener('keydown', escape);
-    const root = menuRoot.current;
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      root?.removeEventListener('keydown', escape);
-    };
-  }, [menu]);
-
   async function run(action: () => Promise<void>) {
     if (busy) return;
-    setMenu(false);
     setBusy(true);
     setError('');
     setMessage('');
@@ -187,10 +163,13 @@ export default function CanvasCard({
           </span>
           <span>
             Edited{' '}
-            {new Date(item.updatedAt).toLocaleDateString(undefined, {
-              month: 'short',
+            {new Date(item.updatedAt).toLocaleDateString('en-GB', {
               day: 'numeric',
-              year: 'numeric',
+              month: 'short',
+              year:
+                new Date(item.updatedAt).getFullYear() === new Date().getFullYear()
+                  ? undefined
+                  : 'numeric',
             })}
           </span>
         </div>
@@ -204,45 +183,24 @@ export default function CanvasCard({
           <Copy size={14} />
           Copy PNG
         </button>
-        <div
-          className="canvas-card-menu"
-          ref={menuRoot}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false);
-          }}
-        >
-          <button
-            ref={menuButton}
-            className="icon-button"
-            aria-label={`Actions for ${item.title}`}
-            aria-expanded={menu}
-            aria-controls={actionId}
-            disabled={busy}
-            onClick={() => setMenu(!menu)}
-          >
-            <MoreHorizontal size={18} />
-          </button>
-          {menu && (
-            <div
-              id={actionId}
-              className="canvas-card-actions"
-              role="group"
-              aria-label="Canvas actions"
-            >
-              <button
-                onClick={() => {
-                  setMenu(false);
+        <div className="canvas-card-menu">
+          <Menu
+            label="Canvas actions"
+            items={[
+              {
+                label: 'Rename',
+                icon: <Pencil size={15} />,
+                onSelect: () => {
                   setError('');
                   setConflict(false);
                   setTitle(item.title);
                   setDialog('rename');
-                }}
-              >
-                <Pencil size={15} />
-                Rename
-              </button>
-              <button
-                onClick={() =>
+                },
+              },
+              {
+                label: 'Duplicate',
+                icon: <Copy size={15} />,
+                onSelect: () =>
                   void run(async () => {
                     const original = await api<ProjectCanvas>(path);
                     await post<ProjectCanvas>(base, {
@@ -251,56 +209,63 @@ export default function CanvasCard({
                       collectionId: original.collectionId ?? null,
                     });
                     onChange();
-                  })
-                }
-              >
-                <Copy size={15} />
-                Duplicate
-              </button>
-              <button
-                onClick={() => {
-                  setMenu(false);
+                  }),
+              },
+              {
+                label: 'Move to collection',
+                icon: <Folder size={15} />,
+                onSelect: () => {
                   setError('');
                   setConflict(false);
                   setCollectionId(item.collectionId || '');
                   setDialog('move');
-                }}
-              >
-                <Folder size={15} />
-                Move to collection
-              </button>
-              <hr />
-              <button onClick={() => exportImage('png', true)}>
-                <Copy size={15} />
-                Copy PNG
-              </button>
-              <button onClick={() => exportImage('svg', true)}>
-                <Copy size={15} />
-                Copy SVG source
-              </button>
-              <button onClick={() => exportImage('png', false)}>
-                <Download size={15} />
-                Download PNG
-              </button>
-              <button onClick={() => exportImage('svg', false)}>
-                <Download size={15} />
-                Download SVG
-              </button>
-              <hr />
-              <button
-                className="canvas-action-danger"
-                onClick={() => {
-                  setMenu(false);
+                },
+              },
+              { kind: 'separator' },
+              {
+                label: 'Copy PNG',
+                icon: <Copy size={15} />,
+                onSelect: () => exportImage('png', true),
+              },
+              {
+                label: 'Copy SVG source',
+                icon: <Copy size={15} />,
+                onSelect: () => exportImage('svg', true),
+              },
+              {
+                label: 'Download PNG',
+                icon: <Download size={15} />,
+                onSelect: () => exportImage('png', false),
+              },
+              {
+                label: 'Download SVG',
+                icon: <Download size={15} />,
+                onSelect: () => exportImage('svg', false),
+              },
+              { kind: 'separator' },
+              {
+                label: 'Delete',
+                icon: <Trash2 size={15} />,
+                danger: true,
+                onSelect: () => {
                   setError('');
                   setConflict(false);
                   setDialog('delete');
-                }}
+                },
+              },
+            ]}
+            trigger={(props) => (
+              <button
+                {...props}
+                className="icon-button"
+                aria-label={`Actions for ${item.title}`}
+                title="Canvas actions"
+                disabled={busy}
               >
-                <Trash2 size={15} />
-                Delete
+                <MoreHorizontal size={18} />
               </button>
-            </div>
-          )}
+            )}
+          />
         </div>
       </div>
       {previewState === 'Preview unavailable' && (
@@ -357,7 +322,7 @@ export default function CanvasCard({
               {dialog === 'move' ? (
                 <label className="field">
                   Collection
-                  <select
+                  <Select
                     autoFocus
                     className="input"
                     aria-label="Collection"
@@ -370,7 +335,7 @@ export default function CanvasCard({
                         {group.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
               ) : dialog === 'rename' ? (
                 <label className="field">
@@ -406,7 +371,7 @@ export default function CanvasCard({
                   </button>
                 ) : (
                   <button
-                    className={`button ${dialog === 'delete' ? 'danger' : 'primary'}`}
+                    className={`button ${dialog === 'delete' ? 'danger solid' : 'primary'}`}
                     disabled={busy || (dialog === 'rename' && !title.trim())}
                   >
                     {busy

@@ -1,11 +1,13 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { MoreHorizontal } from 'lucide-react';
+import { useState } from 'react';
+import { ListTree, MoreHorizontal, Unlink, UserRound } from 'lucide-react';
 import type { WorkItem } from '../../shared/types';
+import { assigneeOptions } from '../lib/assignees';
 import { parentCandidates } from '../lib/hierarchy';
 import { useApp } from '../lib/context';
+import { priorities, statuses } from '../lib/model';
+import { Menu, type MenuEntry } from './Menu';
 import { Select } from './Select';
-import { Modal } from './ui';
+import { Avatar, Modal, PriorityIcon, StatusIcon } from './ui';
 import './hierarchy.css';
 
 export function ParentSelect({
@@ -30,7 +32,7 @@ export function ParentSelect({
       disabled={disabled}
       onChange={(event) => onChange(event.target.value || null)}
     >
-      <option value="">No parent · Top level</option>
+      <option value="">No parent</option>
       {value && !candidates.some((item) => item.id === value) && (
         <option value={value} disabled>
           Current parent (unavailable)
@@ -38,7 +40,7 @@ export function ParentSelect({
       )}
       {candidates.map((item) => (
         <option key={item.id} value={item.id}>
-          {item.identifier} · {item.title}
+          {item.identifier} {item.title}
         </option>
       ))}
     </Select>
@@ -81,7 +83,7 @@ export function ParentPicker({
       >
         <p className="muted">
           {items.length === 1
-            ? `${items[0].identifier} · ${items[0].title}`
+            ? `${items[0].identifier} ${items[0].title}`
             : `${items.length} selected work items`}
         </p>
         <label className="field">
@@ -111,118 +113,123 @@ export function ParentPicker({
   );
 }
 
+/**
+ * The work item actions menu (list rows and the item header). With `onUpdate`, it also offers
+ * Status, Priority and Assignee submenus with the options the item sheet offers.
+ */
 export function HierarchyMenu({
   item,
   onParent,
   onClear,
+  onUpdate,
   disabled = false,
 }: {
   item: WorkItem;
   onParent: () => void;
   onClear: () => void;
+  onUpdate?: (fields: Partial<WorkItem>) => void | Promise<unknown>;
   disabled?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
+  const { data } = useApp();
+  // A change can move the row to another group, which remounts the trigger: keep keyboard focus
+  // on the item instead of letting it fall to the page.
+  const change = (fields: Partial<WorkItem>) =>
+    void Promise.resolve(onUpdate?.(fields)).then(() =>
+      // After the list has re-rendered (a frame later in WebKit).
+      window.setTimeout(() => {
+        const active = document.activeElement;
+        if (active && active !== document.body && active.isConnected) return;
+        document
+          .querySelector<HTMLElement>(`[data-item-id="${CSS.escape(item.id)}"]`)
+          ?.focus({ preventScroll: true });
+      }, 60),
+    );
+  const items = (): MenuEntry[] => {
+    const hierarchy: MenuEntry[] = [
+      { label: 'Convert to subtask of…', icon: <ListTree size={15} />, onSelect: onParent },
+      ...(item.parentId
+        ? [{ label: 'Remove parent', icon: <Unlink size={15} />, onSelect: onClear }]
+        : []),
+    ];
+    if (!onUpdate) return hierarchy;
+    const users = assigneeOptions(data.users, item.assigneeId);
+    return [
+      {
+        kind: 'submenu',
+        label: 'Status',
+        icon: <StatusIcon status={item.status} />,
+        items: statuses.map((status) => ({
+          kind: 'radio',
+          label: status.name,
+          icon: <StatusIcon status={status.id} />,
+          checked: item.status === status.id,
+          onSelect: () => {
+            if (item.status !== status.id) change({ status: status.id });
+          },
+        })),
+      },
+      {
+        kind: 'submenu',
+        label: 'Priority',
+        icon: <PriorityIcon priority={item.priority} />,
+        items: priorities.map((priority) => ({
+          kind: 'radio',
+          label: priority.name,
+          icon: <PriorityIcon priority={priority.id} />,
+          checked: item.priority === priority.id,
+          onSelect: () => {
+            if (item.priority !== priority.id) change({ priority: priority.id });
+          },
+        })),
+      },
+      {
+        kind: 'submenu',
+        label: 'Assignee',
+        icon: <UserRound size={15} />,
+        items: [
+          {
+            kind: 'radio',
+            label: 'Unassigned',
+            icon: <Avatar user={null} size={16} />,
+            checked: !item.assigneeId,
+            onSelect: () => {
+              if (item.assigneeId) change({ assigneeId: null });
+            },
+          },
+          ...users.map((user): MenuEntry => ({
+            kind: 'radio',
+            label: user.label,
+            icon: <Avatar user={data.users.find((entry) => entry.id === user.id)} size={16} />,
+            checked: item.assigneeId === user.id,
+            disabled: user.disabled,
+            onSelect: () => {
+              if (item.assigneeId !== user.id) change({ assigneeId: user.id });
+            },
+          })),
+        ],
+      },
+      { kind: 'separator' },
+      ...hierarchy,
+    ];
   };
-  useLayoutEffect(() => {
-    const popup = panel.current;
-    if (!open || !popup || !trigger.current) return;
-    popup.showPopover();
-    const rect = trigger.current.getBoundingClientRect();
-    popup.style.left = `${Math.max(8, Math.min(rect.right - 260, window.innerWidth - 268))}px`;
-    popup.style.top = `${rect.bottom + popup.offsetHeight + 8 < window.innerHeight ? rect.bottom + 4 : Math.max(8, rect.top - popup.offsetHeight - 4)}px`;
-    popup.querySelector<HTMLButtonElement>('button')?.focus();
-    const outside = (event: PointerEvent) => {
-      if (!popup.contains(event.target as Node) && !trigger.current?.contains(event.target as Node))
-        setOpen(false);
-    };
-    const dismiss = () => setOpen(false);
-    document.addEventListener('pointerdown', outside, true);
-    window.addEventListener('resize', dismiss);
-    return () => {
-      document.removeEventListener('pointerdown', outside, true);
-      window.removeEventListener('resize', dismiss);
-      if (popup.isConnected) popup.hidePopover();
-    };
-  }, [open]);
   return (
     <span className="hierarchy-menu" onClick={(event) => event.stopPropagation()}>
-      <button
-        ref={trigger}
-        className="icon-button"
-        aria-label={`Actions for ${item.identifier}`}
-        title="Item actions"
-        aria-expanded={open}
-        aria-haspopup="menu"
-        disabled={disabled}
-        onClick={() => setOpen(!open)}
-      >
-        <MoreHorizontal size={15} />
-      </button>
-      {open &&
-        createPortal(
-          <div
-            ref={panel}
-            popover="manual"
-            className="hierarchy-actions"
-            role="menu"
+      <Menu
+        label={`Actions for ${item.identifier}`}
+        className="hierarchy-actions"
+        items={items}
+        trigger={(props) => (
+          <button
+            {...props}
+            className="icon-button"
             aria-label={`Actions for ${item.identifier}`}
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                close();
-              }
-              if (event.key === 'Tab') {
-                close();
-              }
-              if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
-                event.preventDefault();
-                event.stopPropagation();
-                const buttons = Array.from(
-                  event.currentTarget.querySelectorAll<HTMLButtonElement>('button'),
-                );
-                const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-                const next =
-                  event.key === 'Home'
-                    ? 0
-                    : event.key === 'End'
-                      ? buttons.length - 1
-                      : (index + (event.key === 'ArrowUp' ? -1 : 1) + buttons.length) %
-                        buttons.length;
-                buttons[next]?.focus();
-              }
-            }}
+            title="Item actions"
+            disabled={disabled}
           >
-            <button
-              role="menuitem"
-              onClick={() => {
-                close();
-                onParent();
-              }}
-            >
-              Convert to subtask of…
-            </button>
-            {item.parentId && (
-              <button
-                role="menuitem"
-                onClick={() => {
-                  close();
-                  onClear();
-                }}
-              >
-                Remove parent · Move to top level
-              </button>
-            )}
-          </div>,
-          trigger.current?.closest('[role="dialog"]') || document.body,
+            <MoreHorizontal size={15} />
+          </button>
         )}
+      />
     </span>
   );
 }

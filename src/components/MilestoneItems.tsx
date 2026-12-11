@@ -12,9 +12,11 @@ export function MilestoneProgress({ milestone }: { milestone: Milestone }) {
   const done = items.filter((item) => item.status === 'done').length;
   return (
     <span className="milestone-progress" aria-label={`${done} of ${items.length} work items done`}>
-      <progress max={items.length || 1} value={done} />
+      <span className="progress-track" aria-hidden="true">
+        <span style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} />
+      </span>
       <span>
-        {done}/{items.length} done
+        {done}/{items.length}
       </span>
     </span>
   );
@@ -34,14 +36,14 @@ export function MilestoneItems({ milestone }: { milestone: Milestone }) {
             <li key={item.id}>
               <button type="button" onClick={() => openItem(item.id)}>
                 <StatusIcon status={item.status} />
-                <span className="muted">{item.identifier}</span>
+                <code>{item.identifier}</code>
                 <span>{item.title}</span>
               </button>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="muted">
+        <p className="milestone-items-empty">
           No linked work items. Choose this milestone in a work item’s properties.
         </p>
       )}
@@ -63,7 +65,7 @@ export function MilestoneList({
           <summary>
             <strong>{milestone.title}</strong>
             <MilestoneProgress milestone={milestone} />
-            <span className="muted">{shortDate(milestone.dueDate) || 'No date'}</span>
+            <span className="milestone-date">{shortDate(milestone.dueDate) || 'No date'}</span>
           </summary>
           <MilestoneItems milestone={milestone} />
           {onEdit && (

@@ -65,35 +65,27 @@ export default function Notifications({ tab }: { tab: string }) {
     }
   }
   return (
-    <section className="notifications-page" aria-labelledby="notifications-heading">
-      <header className="notifications-heading">
-        <div>
-          <h1 id="notifications-heading">Notifications</h1>
-          <p>Mentions and conversations to come back to.</p>
+    <section className="notifications-page" aria-label="Notifications">
+      <div className="notifications-toolbar">
+        <div className="segmented" role="group" aria-label="Notification filters">
+          <button type="button" aria-pressed={!all} onClick={() => navigate('notifications')}>
+            Unread <span className="count-badge">{unread.length}</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={all}
+            onClick={() => navigate('notifications', undefined, 'all')}
+          >
+            All
+          </button>
         </div>
         <button
-          className="button"
+          className="button ghost"
           disabled={busy || !unread.length}
           onClick={() => void markAllRead()}
         >
-          <CheckCheck size={16} />
+          <CheckCheck size={15} />
           Mark all as read
-        </button>
-      </header>
-      <div className="notifications-filters" aria-label="Notification filters">
-        <button
-          className="button ghost"
-          aria-pressed={!all}
-          onClick={() => navigate('notifications')}
-        >
-          Unread <span className="count-badge">{unread.length}</span>
-        </button>
-        <button
-          className="button ghost"
-          aria-pressed={all}
-          onClick={() => navigate('notifications', undefined, 'all')}
-        >
-          All
         </button>
       </div>
       {visible.length ? (
@@ -106,6 +98,7 @@ export default function Notifications({ tab }: { tab: string }) {
             if (!item) return null;
             const actor = data.users.find((u) => u.id === notification.actorId);
             const actorName = actor?.name ?? 'A former member';
+            const created = new Date(notification.createdAt);
             return (
               <li
                 className={`notification-row ${notification.readAt ? '' : 'unread'}`}
@@ -116,46 +109,47 @@ export default function Notifications({ tab }: { tab: string }) {
                   disabled={busy}
                   onClick={() => void change(notification, true, true)}
                 >
-                  <Avatar user={actor} size={32} />
+                  <span className="notification-dot" aria-hidden="true" />
+                  {!notification.readAt && <span className="sr-only">Unread: </span>}
+                  <Avatar user={actor} size={20} />
                   <span className="notification-content">
-                    <span>
+                    <span className="notification-action">
                       <strong>{actorName}</strong> mentioned you in{' '}
                       {notification.activityId ? 'a comment' : 'a description'}
                     </span>
-                    <span className="notification-item">
-                      <span>{item.identifier}</span> {item.title}
-                    </span>
-                    <time dateTime={notification.createdAt}>
-                      {new Date(notification.createdAt).toLocaleString(undefined, {
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                      })}
-                    </time>
+                    <code>{item.identifier}</code>
+                    <span className="notification-item">{item.title}</span>
                   </span>
+                  <time
+                    dateTime={notification.createdAt}
+                    title={created.toLocaleString(undefined, {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}
+                  >
+                    {compactTime(created)}
+                  </time>
                 </button>
                 <button
-                  className="icon-button notification-read"
+                  className="icon-button sm notification-read"
                   disabled={busy}
                   aria-label={`${notification.readAt ? 'Mark unread' : 'Mark as read'}: ${item.identifier}`}
                   title={notification.readAt ? 'Mark unread' : 'Mark as read'}
                   onClick={() => void change(notification, !notification.readAt)}
                 >
-                  {notification.readAt ? <Circle size={17} /> : <Check size={17} />}
+                  {notification.readAt ? <Circle size={14} /> : <Check size={14} />}
                 </button>
               </li>
             );
           })}
         </ul>
       ) : (
-        <div className="notifications-empty" role="status">
-          {all ? <Bell size={30} /> : <CheckCheck size={30} />}
+        <div className="empty-state notifications-empty" role="status">
           <h2>{all ? 'No notifications yet' : 'You’re all caught up'}</h2>
-          <p>
-            When someone mentions you in a work item description or comment, you’ll see it here.
-          </p>
+          <p>Mentions in work item descriptions and comments appear here.</p>
           {!all && notifications.length > 0 && (
             <button
-              className="text-button"
+              className="button ghost"
               onClick={() => navigate('notifications', undefined, 'all')}
             >
               View read notifications
@@ -165,4 +159,16 @@ export default function Notifications({ tab }: { tab: string }) {
       )}
     </section>
   );
+}
+
+/** "14:30" today, "9 Dec" this year, "9 Dec 2025" otherwise. */
+function compactTime(date: Date) {
+  const now = new Date();
+  if (date.toDateString() === now.toDateString())
+    return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  });
 }

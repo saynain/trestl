@@ -1,150 +1,219 @@
-.gantt-view {
-  --gantt-label: 330px;
-  padding: 28px 32px 18px;
-}
-.gantt-intro {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 0 0 26px;
-}
-.gantt-eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--accent);
-  font-size: var(--text-sm);
-  font-weight: 650;
-  letter-spacing: 1.6px;
-  margin-bottom: 10px;
-}
-.gantt-intro h2 {
-  font-size: 21px;
-  font-weight: 500;
-  letter-spacing: -0.6px;
-}
-.gantt-intro p {
-  margin-top: 9px;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-.gantt-intro p > span {
-  padding: 0 7px;
-  opacity: 0.55;
-}
-.gantt-progress {
-  min-width: 142px;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-.gantt-progress strong {
-  color: var(--text);
-  font-weight: 500;
-  font-size: 20px;
-  margin-right: 4px;
-  font-variant-numeric: tabular-nums;
-}
-.gantt-progress > div {
-  height: 4px;
-  border-radius: 5px;
-  margin: 9px 0 7px;
-  background: var(--border);
-  overflow: hidden;
-}
-.gantt-progress i {
-  display: block;
-  background: #398665;
+/*
+ * Gantt: one 40px toolbar, then a full-bleed scrolling timeline with a sticky header and a
+ * sticky left pane. Row geometry (--gantt-row, --gantt-group, milestone lanes) is mirrored in
+ * GanttView.tsx and GanttMilestones.tsx for the dependency lines.
+ */
+
+/* The view fills the panel below the header; only the timeline scrolls. */
+.page-body:has(> .gantt-view) {
   height: 100%;
-  border-radius: inherit;
 }
-.gantt-progress small {
-  font-size: var(--text-sm);
+.gantt-view {
+  --gantt-label: 360px;
+  --gantt-row: 32px;
+  --gantt-group: 32px;
+  --gantt-bar-mix: 16%;
+  --gantt-bar-hover-mix: 24%;
+  --gantt-weekend: var(--surface);
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 360px;
 }
+:root[data-theme='dark'] .gantt-view {
+  --gantt-bar-mix: 24%;
+  --gantt-bar-hover-mix: 32%;
+  --gantt-weekend: color-mix(in srgb, var(--surface) 70%, var(--bg));
+}
+
+/* Toolbar */
 .gantt-toolbar {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
   align-items: center;
-  margin-bottom: 15px;
-  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 8px;
+  height: var(--toolbar-height);
+  padding: 0 12px 0 var(--row-pad);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-.gantt-navigation,
-.gantt-tools {
+.gantt-toolbar::-webkit-scrollbar {
+  display: none;
+}
+.gantt-step {
   display: flex;
   align-items: center;
-  gap: 5px;
 }
-.gantt-navigation > strong {
+.gantt-range {
+  flex-shrink: 0;
+  margin-left: 2px;
+  color: var(--text);
   font-size: var(--text-ui);
   font-weight: 500;
-  margin-left: 5px;
-}
-.gantt-tools {
-  gap: 12px;
-}
-.gantt-toolbar .button {
-  min-height: 29px;
-  font-size: var(--text-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .gantt-search {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 6px;
+  height: var(--control);
+  margin-left: 8px;
+  padding: 0 4px 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--faint);
+  transition:
+    border-color var(--duration-hover),
+    box-shadow var(--duration-hover);
+}
+.gantt-search:hover {
+  background: var(--surface-hover);
+}
+.gantt-search:focus-within {
+  border-color: var(--accent);
+  background: var(--bg);
+  box-shadow: 0 0 0 3px var(--focus-ring);
   color: var(--muted);
 }
 .gantt-search input {
-  width: 102px;
+  width: 128px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--text);
   font-size: var(--text-ui);
-  padding: 6px 0;
+  outline: none;
 }
-.gantt-search button {
-  padding: 2px;
-  display: flex;
+.gantt-search input:focus {
+  border: 0;
+  box-shadow: none;
 }
-.gantt-completed {
+.gantt-tools {
   display: flex;
   align-items: center;
-  gap: 4px;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  white-space: nowrap;
+  flex-shrink: 0;
+  gap: 2px;
+  margin-left: auto;
 }
-.gantt-completed input {
+.gantt-toggle {
+  gap: 6px;
+  padding: 0 8px;
+}
+.gantt-toggle svg {
+  color: var(--muted);
+}
+.gantt-toggle[aria-pressed='true'] svg,
+.gantt-toggle:hover svg {
+  color: var(--text);
+}
+.gantt-toggle-alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--danger);
+  font-size: var(--text-xs);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+.gantt-toggle .gantt-toggle-alert svg {
   width: 12px;
   height: 12px;
+  color: var(--danger);
 }
 .gantt-zoom {
-  display: flex;
-  padding: 3px;
-  gap: 2px;
-  border-radius: 6px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  margin-left: 6px;
 }
-.gantt-zoom button {
-  font-size: var(--text-ui);
-  padding: 4px 9px;
-  border-radius: 3px;
+.gantt-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 12px;
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+  height: 20px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gantt-progress .progress-track {
+  width: 64px;
+}
+
+/* Critical path status strip */
+.gantt-critical-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  flex-shrink: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.gantt-critical-summary > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.gantt-critical-summary > div > svg {
+  color: var(--accent);
+}
+.gantt-critical-summary strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.gantt-critical-summary > div > span {
   color: var(--muted);
 }
-.gantt-zoom button[aria-pressed='true'] {
+.gantt-critical-summary > div > .gantt-critical-partial {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
   background: var(--bg);
-  color: var(--text);
-  box-shadow: 0 1px 3px #0000000d;
+  color: var(--text-2);
 }
+.gantt-critical-summary details {
+  margin-left: auto;
+  color: var(--muted);
+}
+.gantt-critical-summary details[open] {
+  flex-basis: 100%;
+  margin-left: 0;
+}
+.gantt-critical-summary summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.gantt-critical-summary summary:hover {
+  color: var(--text);
+}
+.gantt-critical-summary p {
+  max-width: 760px;
+  margin-top: 6px;
+  line-height: 1.6;
+}
+
+/* Timeline viewport */
 .gantt-scroll {
   position: relative;
   isolation: isolate;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
-  max-height: calc(100dvh - 425px);
-  min-height: 270px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
   background: var(--bg);
+  outline-offset: -2px;
 }
 .gantt-grid {
   min-width: calc(var(--gantt-label) + var(--gantt-width));
@@ -156,281 +225,528 @@
 .gantt-label {
   position: sticky;
   left: 0;
-  z-index: 3;
-  background: var(--bg);
-  border-right: 1px solid var(--border);
+  z-index: 4;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 0 15px;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 12px 0 var(--row-pad);
+  border-right: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--text-ui);
+  text-align: left;
+}
+.gantt-track {
+  position: relative;
   min-width: 0;
 }
+
+/* Sticky calendar header */
 .gantt-header {
   position: sticky;
   top: 0;
-  z-index: 6;
-  height: 68px;
-  background: var(--bg);
+  z-index: 8;
+  height: 52px;
   border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.gantt-header > .gantt-label {
+  z-index: 9;
 }
 .gantt-column-title {
+  padding-left: var(--row-text);
+  align-items: flex-end;
   justify-content: space-between;
+  padding-bottom: 7px;
   color: var(--muted);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: var(--leading-xs);
 }
 .gantt-column-title small {
-  margin-left: 5px;
-  color: var(--muted);
+  margin-left: 4px;
+  color: var(--faint);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 .gantt-calendar {
-  overflow: hidden;
+  position: relative;
+  overflow: clip;
 }
 .gantt-months {
-  height: 28px;
   position: relative;
-  border-bottom: 1px solid var(--border);
+  height: 24px;
 }
 .gantt-months span {
   position: absolute;
-  padding: 8px 10px 0;
-  font-size: var(--text-sm);
-  font-weight: 550;
-  white-space: nowrap;
-  overflow: hidden;
-  border-right: 1px solid var(--border);
+  top: 0;
   height: 100%;
+  overflow: clip;
+  padding-top: 6px;
+  border-left: 1px solid var(--border);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: var(--leading-sm);
+  white-space: nowrap;
+}
+/* The month name stays visible while its month is scrolled under the left pane. */
+.gantt-months b {
+  position: sticky;
+  left: var(--gantt-label);
+  padding: 0 8px;
+  font-weight: inherit;
+}
+.gantt-months span:first-child {
+  border-left: 0;
 }
 .gantt-days {
-  height: 39px;
   position: relative;
+  height: 28px;
 }
 .gantt-days > span {
   position: absolute;
-  height: 100%;
+  top: 0;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
+  height: 100%;
   color: var(--muted);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .gantt-days small {
-  font-size: var(--text-sm);
-  opacity: 0.7;
+  color: var(--faint);
+  font-size: var(--text-xs);
+  font-weight: 400;
 }
-.gantt-days .is-today {
-  color: var(--accent);
-  background: var(--accent-soft);
-  font-weight: 700;
+.gantt-days .is-weekend {
+  color: var(--faint);
 }
+.is-compact .gantt-days > span {
+  justify-content: flex-start;
+  padding-left: 3px;
+}
+.gantt-days .is-today,
+.gantt-days .is-today small {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.gantt-days .is-today::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 50%;
+  width: 1px;
+  height: 6px;
+  background: var(--accent);
+}
+
+/* Grid: day rules, stronger Monday rules, weekend tint, today line */
 .gantt-body {
   position: relative;
-  min-height: 200px;
 }
 .gantt-grid-background {
   position: absolute;
   top: 0;
   bottom: 0;
   left: var(--gantt-label);
+  z-index: -1;
   width: var(--gantt-width);
-  background-image: linear-gradient(
-    to right,
-    color-mix(in srgb, var(--border) 45%, transparent) 1px,
-    transparent 1px
-  );
-  background-size: var(--gantt-day) 100%;
+  background-image:
+    linear-gradient(to right, var(--border) 1px, transparent 1px),
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--border) 55%, transparent) 1px,
+      transparent 1px
+    );
+  background-position:
+    var(--gantt-week-offset) 0,
+    0 0;
+  background-size:
+    calc(var(--gantt-day) * 7) 100%,
+    var(--gantt-day) 100%;
   pointer-events: none;
+}
+.is-compact .gantt-grid-background {
+  background-image: linear-gradient(to right, var(--border) 1px, transparent 1px);
+  background-position: var(--gantt-week-offset) 0;
+  background-size: calc(var(--gantt-day) * 7) 100%;
 }
 .gantt-grid-background > i {
   position: absolute;
   top: 0;
   bottom: 0;
-  background: color-mix(in srgb, var(--surface) 65%, transparent);
+  background: var(--gantt-weekend);
 }
 .gantt-today-line {
   position: absolute;
   top: 0;
   bottom: 0;
+  z-index: 2;
   width: 1px;
   background: var(--accent);
-  z-index: 2;
-  opacity: 0.65;
+  pointer-events: none;
 }
-.gantt-today-line span {
-  position: absolute;
-  top: 3px;
-  left: 4px;
-  color: var(--accent);
-  font-size: var(--text-sm);
-}
-.gantt-track {
-  position: relative;
-  min-width: 0;
-}
-.gantt-milestones {
-  min-height: 53px;
+
+/* Milestone lane */
+/* Row hairlines sit on the cells, so the sticky left pane covers its own hairline and
+   nothing in the timeline (today line, dependency lines) shows through underneath it. */
+.gantt-milestones > *,
+.gantt-group-heading > *,
+.gantt-item-row > * {
   border-bottom: 1px solid var(--border);
 }
-.gantt-milestones .gantt-label {
-  color: var(--accent);
-  font-size: var(--text-ui);
+.gantt-milestones-manage {
+  /* A group-level row without a disclosure: its icon sits on --row-glyph. */
+  padding-left: var(--row-glyph);
+  cursor: pointer;
+}
+.gantt-milestones-manage:hover {
+  background: var(--surface-hover);
+}
+.gantt-milestones-manage strong,
+.gantt-group-heading strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gantt-milestones small,
 .gantt-group-heading small {
   color: var(--muted);
   font-size: var(--text-sm);
-  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
-.gantt-milestone {
-  position: absolute;
-  top: 20px;
-  display: flex;
-  gap: 8px;
-  align-items: center;
+.gantt-group-icon {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.gantt-milestones-manage .gantt-group-icon {
   color: var(--accent);
-  transform: translateX(-6px);
-  max-width: 155px;
+}
+button.gantt-milestone {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 196px;
+  height: 24px;
+  padding: 0 6px 0 0;
+  border-radius: var(--radius-xs);
+  color: var(--text-2);
   font-size: var(--text-sm);
   white-space: nowrap;
+  transform: translateX(-5px);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
-.gantt-milestone > span {
+.gantt-milestone-diamond {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  margin-left: 0;
+  border-radius: 1.5px;
+  background: var(--accent);
+  transform: rotate(45deg) scale(0.85);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.gantt-milestone-label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  padding: 0 2px;
+  border-radius: var(--radius-xs);
   background: var(--bg);
+  font-weight: 500;
+  text-overflow: ellipsis;
 }
-.gantt-milestone.is-complete {
-  color: #398665;
+.gantt-milestone-label small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
-.gantt-group-heading {
-  height: 37px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-  background: color-mix(in srgb, var(--surface) 65%, transparent);
+button.gantt-milestone:hover {
+  color: var(--text);
 }
-.gantt-group-heading .gantt-label {
-  background: var(--surface);
-  font-size: var(--text-ui);
-  gap: 7px;
-  text-align: left;
-}
-.gantt-group-heading strong {
-  font-weight: 550;
-}
-.gantt-group-heading button:hover {
+button.gantt-milestone:hover .gantt-milestone-label {
   background: var(--surface-hover);
 }
+button.gantt-milestone.is-complete .gantt-milestone-diamond {
+  background: var(--success);
+}
+button.gantt-milestone.is-complete {
+  color: var(--muted);
+}
+button.gantt-milestone.is-dragging {
+  z-index: 6;
+  cursor: grabbing;
+}
+button.gantt-milestone.is-dragging .gantt-milestone-label {
+  background: var(--bg);
+  box-shadow: var(--shadow-pop);
+}
+
+/* Group headings */
+.gantt-group-heading {
+  height: var(--gantt-group);
+}
+.gantt-group-heading > .gantt-track {
+  background: var(--surface);
+}
+.gantt-group-heading .gantt-label {
+  gap: 8px;
+  padding-left: var(--row-pad);
+  background: var(--surface);
+}
+.gantt-group-heading .gantt-label:hover {
+  background: var(--surface-hover);
+}
+/* The chevron fills the 16px disclosure slot, flush against the glyph. */
+.gantt-disclosure {
+  flex-shrink: 0;
+  width: var(--row-slot);
+  margin-right: -8px;
+  color: var(--faint);
+}
+.gantt-group-heading .gantt-label:hover .gantt-disclosure {
+  color: var(--text-2);
+}
+
+/* Item rows (row grammar at 32px) */
 .gantt-item-row {
-  height: 49px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  height: var(--gantt-row);
 }
 .gantt-item-row:hover > .gantt-label,
 .gantt-item-row.is-dragging > .gantt-label {
   background: var(--surface);
 }
-.gantt-item-row:hover > .gantt-track {
-  background: color-mix(in srgb, var(--surface) 35%, transparent);
+.gantt-item-row:hover > .gantt-track,
+.gantt-item-row.is-dragging > .gantt-track {
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+}
+.gantt-item-row.is-selected > .gantt-label {
+  background: var(--surface-hover);
+  box-shadow: inset 2px 0 var(--accent);
+}
+.gantt-item-row:focus-within > .gantt-label {
+  background: var(--surface-hover);
 }
 .gantt-item-name {
   display: flex;
   align-items: center;
-  min-width: 0;
   flex: 1;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  color: var(--text);
   text-align: left;
-  padding: 8px 0;
 }
-.gantt-item-name > span {
-  font-size: var(--text-sm);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+/* Item rows have no disclosure: the empty slot puts the glyph on --row-glyph. */
+.gantt-item-row > .gantt-label {
+  padding-left: var(--row-glyph);
+}
+.gantt-item-name {
+  padding: 0;
+}
+.gantt-key {
   flex-shrink: 0;
-  max-width: 62px;
+  width: 56px;
   overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gantt-item-name strong {
+  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--text-ui);
   font-weight: 450;
-}
-.gantt-item-name:hover strong {
-  color: var(--accent);
-}
-.gantt-date-button {
-  font-size: var(--text-sm);
-  color: var(--muted);
-  width: 45px;
-  flex-shrink: 0;
-  text-align: right;
-  padding: 6px 0;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.gantt-date-button:hover {
+.gantt-item-name:focus-visible {
+  outline-offset: -2px;
+}
+.gantt-critical-icon {
+  flex-shrink: 0;
   color: var(--accent);
 }
+.gantt-label .avatar {
+  font-size: 9px;
+}
+.gantt-date-button {
+  flex-shrink: 0;
+  width: 44px;
+  height: 24px;
+  margin-right: -4px;
+  padding: 0 4px;
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.gantt-date-button.is-empty {
+  width: auto;
+  color: var(--faint);
+}
+.gantt-date-button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.gantt-dependency-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 3px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.gantt-dependency-badge.waiting {
+  color: var(--warning);
+}
+.gantt-dependency-badge.conflict {
+  color: var(--danger);
+}
+.gantt-dependency-badge:hover {
+  background: var(--surface-hover);
+}
+
+/* Bars */
 .gantt-bar {
+  --bar-color: var(--status-todo);
   position: absolute;
-  top: 11px;
-  height: 27px;
+  top: 5px;
+  z-index: 3;
   display: flex;
   align-items: center;
-  gap: 5px;
-  border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--bar-color) 38%, var(--bg));
-  border-left: 3px solid var(--bar-color);
-  background: color-mix(in srgb, var(--bar-color) 15%, var(--bg));
-  color: color-mix(in srgb, var(--bar-color) 65%, var(--text));
-  padding: 0 8px;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px 0 7px;
+  overflow: visible;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--bar-color) var(--gantt-bar-mix), var(--bg));
+  box-shadow: inset 2px 0 var(--bar-color);
+  color: var(--text);
+  text-align: left;
   cursor: grab;
   touch-action: none;
   user-select: none;
-  z-index: 2;
-  text-align: left;
+  transition:
+    background-color var(--duration-hover),
+    box-shadow var(--duration-hover);
 }
-.gantt-bar:hover,
-.is-dragging .gantt-bar {
-  border-color: var(--bar-color);
-  background: color-mix(in srgb, var(--bar-color) 23%, var(--bg));
-  box-shadow: 0 2px 5px #00000009;
+.gantt-bar[data-status='backlog'] {
+  --bar-color: var(--status-backlog);
 }
-.is-dragging .gantt-bar {
-  cursor: grabbing;
+.gantt-bar[data-status='in_progress'] {
+  --bar-color: var(--status-progress);
+}
+.gantt-bar[data-status='in_review'] {
+  --bar-color: var(--status-review);
+}
+.gantt-bar[data-status='done'] {
+  --bar-color: var(--status-done);
+}
+.gantt-bar[data-status='canceled'] {
+  --bar-color: var(--status-cancelled);
+}
+.gantt-bar:hover {
+  background: color-mix(in srgb, var(--bar-color) var(--gantt-bar-hover-mix), var(--bg));
+}
+.gantt-bar:focus-visible {
+  outline-offset: 1px;
+}
+.gantt-bar > svg {
+  flex-shrink: 0;
+  color: var(--bar-color);
 }
 .gantt-bar-title {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: var(--leading-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gantt-bar > small {
-  font-size: var(--text-sm);
-  opacity: 0.8;
+  flex-shrink: 0;
   margin-left: auto;
+  padding-left: 4px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.gantt-bar.is-narrow .gantt-bar-title {
+  text-overflow: clip;
 }
 .gantt-bar.is-complete {
-  opacity: 0.65;
+  background: color-mix(in srgb, var(--bar-color) 8%, var(--bg));
+  box-shadow: inset 2px 0 color-mix(in srgb, var(--bar-color) 55%, var(--bg));
+  color: var(--muted);
 }
-.gantt-bar.is-point {
-  border: 0;
-  background: transparent;
-  padding: 0;
-  justify-content: center;
-  min-width: 12px;
-  color: var(--bar-color);
-  box-shadow: none;
+.gantt-bar.is-complete .gantt-bar-title {
+  font-weight: 450;
 }
+.gantt-bar.has-conflict {
+  box-shadow:
+    inset 2px 0 var(--bar-color),
+    inset 0 0 0 1px color-mix(in srgb, var(--danger) 70%, transparent);
+}
+.gantt-item-row.is-selected .gantt-bar,
+.gantt-bar:focus-visible {
+  box-shadow:
+    inset 2px 0 var(--bar-color),
+    0 0 0 1px var(--bg),
+    0 0 0 2px var(--text-2);
+  outline: none;
+}
+.gantt-item-row.is-dragging .gantt-bar {
+  z-index: 6;
+  background: color-mix(in srgb, var(--bar-color) var(--gantt-bar-hover-mix), var(--bg));
+  box-shadow:
+    inset 2px 0 var(--bar-color),
+    var(--shadow-pop);
+  transition: none;
+}
+.gantt-item-row.is-moving .gantt-bar {
+  cursor: grabbing;
+}
+.gantt-item-row.is-resizing .gantt-bar {
+  cursor: ew-resize;
+}
+
+/* Resize handles: a short grip at each end, shown on hover. */
 .gantt-handle {
   position: absolute;
-  width: 7px;
   top: 0;
   bottom: 0;
+  z-index: 1;
+  width: 8px;
   cursor: ew-resize;
   opacity: 0;
+  transition: opacity var(--duration-hover);
 }
 .gantt-handle.start {
   left: -2px;
@@ -441,533 +757,435 @@
 .gantt-handle::after {
   content: '';
   position: absolute;
+  top: 6px;
+  left: 3px;
   width: 2px;
   height: 10px;
-  left: 3px;
-  top: 7px;
   border-radius: 1px;
-  background: currentColor;
-  opacity: 0.5;
+  background: var(--bar-color);
 }
-.gantt-bar:hover .gantt-handle {
+.gantt-bar:hover .gantt-handle,
+.is-resizing .gantt-handle {
   opacity: 1;
 }
+.gantt-drag-readout {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-xs);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Single-date items: a diamond on the day with the title beside it. */
+.gantt-bar.is-point {
+  gap: 6px;
+  max-width: 220px;
+  padding: 0 4px 0 0;
+  background: transparent;
+  box-shadow: none;
+  transform: translateX(-6px);
+}
+.gantt-point {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--bar-color);
+  box-shadow: 0 0 0 2px var(--bg);
+  transform: rotate(45deg) scale(0.8);
+}
+.gantt-point-label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gantt-bar.is-point:hover {
+  background: transparent;
+}
+.gantt-bar.is-point:hover .gantt-point-label {
+  color: var(--text);
+}
+.gantt-bar.is-point .gantt-handle {
+  display: none;
+}
+.gantt-item-row.is-dragging .gantt-bar.is-point,
+.gantt-item-row.is-selected .gantt-bar.is-point {
+  box-shadow: none;
+}
+
+/* Items outside the visible range */
 .gantt-offscreen {
   position: absolute;
-  top: 16px;
+  top: 5px;
+  z-index: 3;
+  background: var(--bg);
   display: flex;
-  gap: 3px;
-  font-size: var(--text-sm);
   align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--radius);
   color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.gantt-offscreen:hover {
+  background: var(--surface-hover);
+  color: var(--text);
 }
 .gantt-offscreen.before {
-  left: 8px;
+  left: 4px;
 }
 .gantt-offscreen.after {
-  right: 8px;
+  right: 4px;
 }
-.gantt-unscheduled-hint {
-  display: flex;
-  align-items: center;
-  padding-left: 20px;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
+
+/* Unscheduled rows and inline add row */
 .gantt-schedule-button {
+  position: absolute;
+  top: 5px;
+  left: 8px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px dashed var(--border);
+  height: 22px;
+  padding: 0 8px;
+  z-index: 3;
+  border: 1px dashed var(--border-strong);
+  border-radius: 5px;
+  background: var(--bg);
   color: var(--muted);
   font-size: var(--text-sm);
-  border-radius: 4px;
-  padding: 5px 10px;
-  margin: 11px 18px;
-  background: var(--bg);
 }
 .gantt-schedule-button:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-soft);
+  border-style: solid;
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.gantt-milestones .gantt-schedule-button {
+  top: 6px;
+  height: 24px;
 }
 .gantt-add-row {
-  height: 45px;
+  height: var(--gantt-row);
+}
+.gantt-add-row .gantt-label {
+  padding-left: var(--row-glyph);
 }
 .gantt-add-row button {
+  padding: 0;
   display: flex;
   align-items: center;
-  gap: 7px;
-  color: var(--muted);
+  gap: 8px;
+  height: 100%;
+  color: var(--faint);
   font-size: var(--text-ui);
 }
 .gantt-add-row button:hover {
-  color: var(--accent);
+  color: var(--text-2);
 }
 .gantt-empty {
-  position: relative;
-  width: min(650px, calc(100vw - 80px));
-}
-.gantt-footer {
-  display: flex;
-  justify-content: space-between;
-  gap: 15px;
-  margin-top: 13px;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-.gantt-footer > span {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.gantt-footer svg {
-  margin-left: 8px;
-}
-.gantt-legend-bar {
-  width: 17px;
-  height: 7px;
-  border-radius: 2px;
-  background: var(--border);
-  border-left: 2px solid var(--muted);
-}
-.gantt-schedule-form {
-  padding: 20px;
-}
-.gantt-schedule-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 22px;
-}
-.gantt-schedule-item span {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.gantt-schedule-item small {
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
-.gantt-schedule-item strong {
-  font-size: var(--text-md);
-  font-weight: 500;
-}
-.gantt-date-fields {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-}
-.gantt-date-fields label {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: var(--text-sm);
-}
-.gantt-date-fields input {
-  width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--bg);
-  color: var(--text);
-  padding: 10px;
-}
-.gantt-schedule-form p {
-  font-size: var(--text-sm);
-  color: var(--muted);
-  margin-top: 14px;
-  line-height: 1.6;
-}
-.gantt-schedule-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 25px;
-}
-.gantt-schedule-actions .text-button {
-  margin-right: auto;
-}
-@media (max-width: 1100px) {
-  .gantt-tools {
-    gap: 8px;
-  }
-  .gantt-toolbar {
-    align-items: flex-start;
-  }
-}
-@media (max-width: 760px) {
-  .gantt-view {
-    --gantt-label: 220px;
-    padding: 22px 14px;
-  }
-  .gantt-intro {
-    gap: 12px;
-  }
-  .gantt-intro h2 {
-    font-size: 18px;
-    max-width: 240px;
-  }
-  .gantt-progress {
-    min-width: 80px;
-  }
-  .gantt-progress small {
-    font-size: var(--text-sm);
-  }
-  .gantt-tools {
-    width: 100%;
-    justify-content: space-between;
-    flex-wrap: wrap;
-  }
-  .gantt-scroll {
-    max-height: 65vh;
-  }
-  .gantt-label {
-    padding: 0 10px;
-    gap: 5px;
-  }
-  .gantt-item-name {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 3px;
-  }
-  .gantt-item-name strong {
-    max-width: 100%;
-  }
-  .gantt-item-row .avatar {
-    display: none;
-  }
-  .gantt-footer {
-    flex-direction: column;
-    gap: 8px;
-  }
-  .gantt-completed {
-    font-size: var(--text-sm);
-  }
+  position: sticky;
+  left: 0;
+  width: min(560px, 100%);
 }
 
-.gantt-dependency-toggle.active {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
-}
-.gantt-dependency-summary {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding: 0 2px 12px;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-.gantt-dependency-summary > span {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.gantt-dependency-summary > small {
-  margin-left: auto;
-  font-size: var(--text-sm);
-}
-.gantt-view .conflict {
-  color: var(--danger);
-}
+/* Dependency lines */
 .gantt-dependency-lines {
   position: absolute;
-  left: var(--gantt-label);
   top: 0;
-  z-index: 1;
+  left: var(--gantt-label);
+  z-index: 2;
   overflow: hidden;
   pointer-events: none;
 }
 .gantt-dependency-lines > path {
   fill: none;
-  stroke: var(--muted);
-  stroke-width: 1.3;
+  stroke: var(--faint);
+  stroke-width: 1;
   stroke-linejoin: round;
-  opacity: 0.65;
   pointer-events: stroke;
   cursor: pointer;
+  transition: stroke var(--duration-hover);
+}
+.gantt-dependency-lines > path.resolved {
+  stroke: color-mix(in srgb, var(--faint) 55%, transparent);
 }
 .gantt-dependency-lines > path.conflict {
   stroke: var(--danger);
-  stroke-dasharray: 4 3;
-  opacity: 0.9;
-}
-.gantt-dependency-lines > path.resolved {
-  opacity: 0.3;
+  stroke-dasharray: 3 3;
 }
 .gantt-dependency-lines > path:hover,
 .gantt-dependency-lines > path:focus-visible {
-  opacity: 1;
-  stroke-width: 2.5;
-}
-.gantt-dependency-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex-shrink: 0;
-  font-size: var(--text-sm);
-  padding: 4px 3px;
-  border-radius: 3px;
-  color: var(--muted);
-}
-.gantt-dependency-badge.waiting {
-  color: #aa7b32;
-}
-.gantt-dependency-badge:hover {
-  background: var(--surface-hover);
-}
-.gantt-bar.has-conflict {
-  border-color: var(--danger);
-  border-bottom-style: dashed;
-}
-.gantt-schedule-warning {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  padding: 12px;
-  margin-top: 15px;
-  border-radius: 5px;
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 8%, var(--bg));
-  font-size: var(--text-sm);
-  line-height: 1.5;
-}
-.gantt-schedule-warning > span > span {
-  display: block;
-  margin-top: 5px;
-}
-.gantt-dependency-details {
-  border-top: 1px solid var(--border);
-  margin-top: 20px;
-  padding-top: 15px;
-}
-.gantt-dependency-details > div:first-child {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 15px;
-}
-.gantt-dependency-details > div > strong {
-  font-size: var(--text-sm);
-  font-weight: 550;
-}
-.gantt-dependency-details .text-button {
-  font-size: var(--text-sm);
-}
-.gantt-dependency-detail {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border);
-}
-.gantt-dependency-detail > span:nth-child(2) {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-  gap: 3px;
-}
-.gantt-dependency-detail strong {
-  font-size: var(--text-sm);
-  font-weight: 450;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.gantt-dependency-detail small {
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-.gantt-dependency-detail:hover strong {
-  color: var(--accent);
-}
-.gantt-dependency-state {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  text-align: right;
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
-.gantt-dependency-state.resolved {
-  color: #398665;
-}
-.gantt-view:has(.gantt-dependency-summary) .gantt-scroll {
-  max-height: calc(100dvh - 470px);
-}
-@media (max-width: 760px) {
-  .gantt-dependency-summary {
-    gap: 8px 12px;
-  }
-  .gantt-dependency-summary > small {
-    width: 100%;
-    margin-left: 0;
-  }
-  .gantt-view:has(.gantt-dependency-summary) .gantt-scroll {
-    max-height: 65vh;
-  }
-  .gantt-dependency-badge span {
-    display: none;
-  }
+  stroke: var(--text-2);
+  stroke-width: 1.5;
+  outline: none;
 }
 
-.gantt-milestones-manage {
-  text-align: left;
-}
-.gantt-milestones-manage:hover {
-  background: var(--surface);
-}
-button.gantt-milestone {
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-  padding: 3px 0;
-  max-width: 170px;
-  border-radius: 4px;
-}
-button.gantt-milestone:hover {
-  filter: brightness(0.9);
-}
-button.gantt-milestone.is-dragging {
-  cursor: grabbing;
-  z-index: 5;
-}
-button.gantt-milestone > span {
-  padding: 1px 4px;
-  border-radius: 3px;
-}
-button.gantt-milestone small {
-  display: inline-block;
-  margin-left: 7px;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-.gantt-milestone-list {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 8px 20px 20px;
-}
-.gantt-milestone-list button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 4px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-}
-.gantt-milestone-list strong {
-  flex: 1;
-  font-weight: 500;
-}
-.gantt-milestone-list button > span {
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-.gantt-milestone-list button:hover {
-  color: var(--accent);
-}
-.gantt-milestone-name {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: var(--text-sm);
-  margin-bottom: 18px;
-}
-.gantt-milestone-name input {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
-  padding: 10px;
-  border-radius: 5px;
-  width: 100%;
-}
-.gantt-date-fields .gantt-milestone-completed {
-  flex-direction: row;
-  align-items: center;
-  padding-top: 20px;
-}
-.gantt-milestone-completed input {
-  width: 14px;
-}
-.gantt-critical-toggle.active {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
-}
-.gantt-critical-summary {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: 5px;
-  padding: 10px 13px;
-  margin-bottom: 12px;
-  font-size: var(--text-sm);
-}
-.gantt-critical-summary > div {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 7px 12px;
-}
-.gantt-critical-summary strong {
-  font-weight: 550;
-}
-.gantt-critical-summary svg {
-  color: var(--accent);
-}
-.gantt-critical-summary > div > span {
-  font-size: var(--text-sm);
+/* Critical path: everything else steps back, the chain reads in accent. */
+.show-critical .gantt-item-row:not(.is-critical) .gantt-bar:not(:hover) {
+  background: color-mix(in srgb, var(--bar-color) 7%, var(--bg));
+  box-shadow: inset 2px 0 color-mix(in srgb, var(--bar-color) 40%, var(--bg));
   color: var(--muted);
 }
-.gantt-critical-partial {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  padding: 3px 6px;
-}
-.gantt-critical-summary details {
-  font-size: var(--text-sm);
-  color: var(--muted);
-  margin-top: 7px;
-}
-.gantt-critical-summary summary {
-  cursor: pointer;
-  width: fit-content;
-}
-.gantt-critical-summary p {
-  margin-top: 8px;
-  max-width: 850px;
-  line-height: 1.6;
-}
-.gantt-critical-icon {
-  color: var(--accent);
-}
-.show-critical .gantt-item-row:not(.is-critical) .gantt-bar {
-  opacity: 0.6;
+.show-critical .gantt-item-row:not(.is-critical) .gantt-bar:not(:hover) .gantt-point {
+  background: color-mix(in srgb, var(--bar-color) 40%, var(--bg));
 }
 .show-critical .gantt-item-row.is-critical .gantt-bar {
-  box-shadow: 0 0 0 1px var(--accent);
+  box-shadow:
+    inset 2px 0 var(--accent),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 .show-critical .gantt-item-row.is-critical .gantt-label {
   box-shadow: inset 2px 0 var(--accent);
 }
 .gantt-dependency-lines > path.is-critical {
   stroke: var(--accent);
-  stroke-width: 2.2;
-  opacity: 1;
+  stroke-width: 1.5;
 }
 .gantt-dependency-lines > path.is-critical.conflict {
   stroke: var(--danger);
 }
-.gantt-view:has(.gantt-critical-summary) .gantt-scroll {
-  max-height: calc(100dvh - 550px);
+
+/* Schedule and milestone dialogs */
+.gantt-form-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
 }
-@media (max-width: 760px) {
-  .gantt-view:has(.gantt-critical-summary) .gantt-scroll {
-    max-height: 65vh;
+.gantt-schedule-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.gantt-schedule-item strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-ui);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gantt-date-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.gantt-date-fields .field {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.gantt-milestone-completed {
+  align-self: end;
+  height: var(--control-lg);
+}
+.gantt-form-hint {
+  margin-top: -8px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.gantt-schedule-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
+  border-radius: var(--radius);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.gantt-schedule-warning > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.gantt-schedule-warning > span > span {
+  display: block;
+  margin-top: 4px;
+}
+.gantt-dependency-details {
+  display: flex;
+  flex-direction: column;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.gantt-dependency-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+.gantt-dependency-heading strong {
+  font-size: var(--text-ui);
+  font-weight: 500;
+}
+.gantt-dependency-heading .button {
+  margin-right: -8px;
+}
+.gantt-dependency-details > .gantt-form-hint {
+  margin-top: 0;
+}
+.gantt-dependency-detail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% + 16px);
+  min-height: 44px;
+  margin: 0 -8px;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  text-align: left;
+}
+.gantt-dependency-detail:hover {
+  background: var(--surface-hover);
+}
+.gantt-dependency-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.gantt-dependency-title strong {
+  overflow: hidden;
+  font-size: var(--text-ui);
+  font-weight: 450;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gantt-dependency-title small,
+.gantt-dependency-state small {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.gantt-dependency-state {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: right;
+}
+.gantt-dependency-state.conflict {
+  color: var(--danger);
+}
+.gantt-dependency-state.resolved {
+  color: var(--success);
+}
+/* "Clear dates" is a ghost action at the footer's left; its label aligns with the body text. */
+.gantt-schedule-actions > .button:first-child {
+  margin-right: auto;
+  margin-left: -12px;
+}
+
+/* Milestone list dialog (MilestoneList markup, scoped to the Gantt's dialog) */
+.gantt-milestones-dialog .milestone-linked-list {
+  padding: 8px 20px 20px;
+}
+
+/* Narrower panels: toggles collapse to icons, then the progress bar goes. */
+@container (max-width: 1260px) {
+  .gantt-toggle > span {
+    display: none;
   }
+  .gantt-toggle {
+    width: var(--control);
+    padding: 0;
+  }
+  .gantt-toggle:has(.gantt-toggle-alert) {
+    width: auto;
+    padding: 0 6px;
+  }
+  .gantt-search input {
+    width: 104px;
+  }
+}
+@container (max-width: 960px) {
+  .gantt-progress .progress-track {
+    display: none;
+  }
+}
+@container (max-width: 860px) {
+  .gantt-progress {
+    display: none;
+  }
+  .gantt-scroll {
+    --gantt-label: 280px;
+  }
+  .gantt-key,
+  .gantt-item-row .avatar {
+    display: none;
+  }
+}
+
+/* Phones: keep one scrollable toolbar row; the left pane shows glyph and title only. */
+@media (max-width: 760px) {
+  .gantt-view,
+  .gantt-scroll {
+    --gantt-label: 148px;
+    --row-pad: 8px;
+    /* Derived row tokens resolve where declared, so restate them with the phone padding. */
+    --row-glyph: calc(var(--row-pad) + var(--row-slot));
+    --row-text: calc(var(--row-glyph) + 16px + var(--row-glyph-gap));
+  }
+  .gantt-toolbar {
+    padding: 0 8px;
+  }
+  /* The toolbar scrolls sideways; its controls keep their size. */
+  .gantt-toolbar > * {
+    flex-shrink: 0;
+  }
+  .gantt-search {
+    margin-left: 0;
+  }
+  .gantt-search input {
+    width: 88px;
+  }
+  .gantt-progress {
+    display: none;
+  }
+  .gantt-label {
+    padding-right: 6px;
+  }
+  .gantt-column-schedule,
+  .gantt-date-button,
+  .gantt-dependency-badge,
+  .gantt-key,
+  .gantt-item-row .avatar {
+    display: none;
+  }
+  .gantt-date-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* DateField in the schedule and milestone dialogs: full width. */
+.gantt-form-body .date-field {
+  width: 100%;
+}
+
+/* Dragging: whole days come from the preview dates; --drag-dx (set while dragging) carries
+   the remainder so the bar follows the pointer 1:1, then settles onto the snapped day. */
+.gantt-item-row.is-moving .gantt-bar {
+  transform: translateX(var(--drag-dx, 0px));
+}
+.gantt-item-row.is-dragging .gantt-bar.is-point {
+  transform: translateX(calc(var(--drag-dx, 0px) - 6px));
 }

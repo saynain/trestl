@@ -82,7 +82,7 @@ export default function CanvasCollectionDialog({
             Cancel
           </button>
           <button
-            className={`button ${deleting ? 'danger' : 'primary'}`}
+            className={`button ${deleting ? 'danger solid' : 'primary'}`}
             disabled={busy || (!deleting && !name.trim())}
           >
             {busy

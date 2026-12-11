@@ -33,12 +33,8 @@ export function BoardSettings({
         }}
       >
         <div className="board-settings-body">
-          <p className="muted">
-            Choose your columns and their order. Changes are remembered for this board in this
-            browser.
-          </p>
+          <p className="board-settings-note">Saved for this board in this browser.</p>
           <h3>Columns</h3>
-          <p className="muted">Rename column headings without changing item statuses.</p>
           <div className="board-settings-columns">
             {draft.columns.map((column, index) => {
               const status = statuses.find((entry) => entry.id === column.id)!;
@@ -62,27 +58,27 @@ export function BoardSettings({
                     }
                   />
                   <StatusIcon status={column.id} />
-                  <label>
-                    <span>{status.name}</span>
-                    <input
-                      className="input"
-                      aria-label={`${status.name} column name`}
-                      maxLength={60}
-                      value={column.name}
-                      onChange={(event) =>
-                        setDraft({
-                          ...draft,
-                          columns: draft.columns.map((entry) =>
-                            entry.id === column.id ? { ...entry, name: event.target.value } : entry,
-                          ),
-                        })
-                      }
-                    />
-                  </label>
+                  <input
+                    className="input"
+                    aria-label={`${status.name} column name`}
+                    title={`Column for ${status.name} items. Renaming does not change item statuses.`}
+                    placeholder={status.name}
+                    maxLength={60}
+                    value={column.name}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        columns: draft.columns.map((entry) =>
+                          entry.id === column.id ? { ...entry, name: event.target.value } : entry,
+                        ),
+                      })
+                    }
+                  />
                   <button
                     type="button"
-                    className="icon-button"
+                    className="icon-button sm"
                     aria-label={`Move ${status.name} column left`}
+                    title="Move earlier"
                     disabled={index === 0}
                     onClick={() =>
                       setDraft({
@@ -95,8 +91,9 @@ export function BoardSettings({
                   </button>
                   <button
                     type="button"
-                    className="icon-button"
+                    className="icon-button sm"
                     aria-label={`Move ${status.name} column right`}
+                    title="Move later"
                     disabled={index === draft.columns.length - 1}
                     onClick={() =>
                       setDraft({
@@ -112,7 +109,9 @@ export function BoardSettings({
             })}
           </div>
           {!visibleCount && (
-            <p role="alert">Keep at least one visible column, or show completed items.</p>
+            <p role="alert" className="board-settings-alert">
+              Keep at least one visible column, or show completed items.
+            </p>
           )}
           <h3>Cards</h3>
           <label className="check-field">
@@ -121,11 +120,11 @@ export function BoardSettings({
               checked={draft.collapseSubtasks}
               onChange={(event) => setDraft({ ...draft, collapseSubtasks: event.target.checked })}
             />
-            Show subtasks as counts on parent cards
+            <span>
+              Show subtasks as counts on parent cards
+              <small>Children stay visible when filters exclude their parent.</small>
+            </span>
           </label>
-          <p className="muted">
-            Children remain visible when their parent is excluded by the current filters.
-          </p>
           <label className="check-field">
             <input
               type="checkbox"
@@ -151,17 +150,17 @@ export function BoardSettings({
             Show completed items and columns
           </label>
         </div>
-        <div className="modal-footer">
+        <div className="board-settings-footer">
           <button
             type="button"
-            className="button"
+            className="button ghost"
             onClick={() => setDraft(defaultBoardPreferences())}
           >
             <RotateCcw size={14} />
             Reset defaults
           </button>
           <div className="toolbar-spacer" />
-          <button type="button" className="button" onClick={onClose}>
+          <button type="button" className="button ghost" onClick={onClose}>
             Cancel
           </button>
           <button type="submit" className="button primary" disabled={!visibleCount}>

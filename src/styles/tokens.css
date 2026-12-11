@@ -1,0 +1,180 @@
+/*
+ * Design tokens. Components never hard-code colours: use these custom properties.
+ * Non-default palettes from the theme library remap them in src/lib/themes/themes.css.
+ */
+:root {
+  /* Colour */
+  --frame: #f1f2f4;
+  --bg: #ffffff;
+  --surface: #f6f7f8;
+  --surface-hover: #eeeff2;
+  --surface-active: #e5e7eb;
+  --border: #e6e8eb;
+  --border-strong: #d5d8dd;
+  --text: #16181d;
+  --text-2: #454a54;
+  --muted: #6a707c;
+  --faint: #9aa0aa;
+  --accent: #c2502c;
+  --accent-hover: #a94322;
+  --accent-text: #ad4320;
+  --accent-soft: #fbeee8;
+  --primary-bg: var(--text);
+  --primary-fg: #ffffff;
+  --primary-hover: color-mix(in srgb, var(--primary-bg) 86%, var(--bg));
+  /* A faint top highlight and drop shadow so the primary button reads as a made control. */
+  --primary-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1px 2px rgb(16 18 23 / 0.16);
+  --danger: #cc3b35;
+  --danger-fg: #ffffff;
+  --danger-soft: #fdecea;
+  --success: #2e8b57;
+  --warning: #b9771b;
+  --info: #3d6fd1;
+  --status-backlog: #a3a8b1;
+  --status-todo: #7a808b;
+  --status-progress: #d68a1c;
+  --status-review: #7a5bd3;
+  --status-done: #2e8b57;
+  --status-cancelled: #a3a8b1;
+  --scrim: rgb(16 18 23 / 0.28);
+  --focus-ring: color-mix(in srgb, var(--accent) 22%, transparent);
+  /* Tag dots: eight hues at equal perceived lightness, away from the rust accent and danger red.
+     Assigned by a hash of the tag name (tagColor in src/lib/model.ts). */
+  --tag-1: oklch(0.66 0.14 85);
+  --tag-2: oklch(0.63 0.15 125);
+  --tag-3: oklch(0.61 0.13 160);
+  --tag-4: oklch(0.61 0.11 200);
+  --tag-5: oklch(0.6 0.13 235);
+  --tag-6: oklch(0.57 0.16 268);
+  --tag-7: oklch(0.57 0.17 300);
+  --tag-8: oklch(0.6 0.18 335);
+  --tag-border: color-mix(in srgb, var(--text) 14%, transparent);
+
+  /* Legacy names kept for existing component sheets and the theme library. */
+  --surface-alt: var(--surface);
+  --hover: var(--surface-hover);
+  --accent-foreground: #ffffff;
+  --brand: #c45532;
+
+  /* Elevation */
+  --shadow-xs: 0 1px 2px rgb(16 18 23 / 0.05);
+  --shadow-pop:
+    0 0 0 1px rgb(16 18 23 / 0.06), 0 4px 12px rgb(16 18 23 / 0.08),
+    0 16px 32px -8px rgb(16 18 23 / 0.12);
+  --shadow-dialog: 0 0 0 1px rgb(16 18 23 / 0.08), 0 24px 64px -12px rgb(16 18 23 / 0.28);
+  --shadow: var(--shadow-pop);
+
+  /* Radius */
+  --radius-xs: 4px;
+  --radius: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  /* Type */
+  --font-sans: 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-ui: 13px;
+  --text-md: 14px;
+  --text-lg: 15px;
+  --text-xl: 18px;
+  --text-2xl: 22px;
+  --text-body: 14px;
+  --leading-xs: 16px;
+  --leading-sm: 16px;
+  --leading-ui: 20px;
+  --leading-md: 22px;
+  --leading-lg: 22px;
+  --leading-xl: 26px;
+  --leading-2xl: 30px;
+
+  /* Sizes */
+  --control-sm: 24px;
+  --control: 28px;
+  --control-lg: 32px;
+  --row: 36px;
+  --row-nav: 30px;
+  --row-menu: 30px;
+  --header-height: 44px;
+  --toolbar-height: 40px;
+  --sidebar-width: 244px;
+  --panel-gap: 8px;
+  /* Left edge inside the panel: content pages (Home, Overview, Settings) and full-bleed rows. */
+  --page-pad: 32px;
+  /* Every full-bleed list and 40px toolbar starts at --row-pad. Lists reserve a 16px disclosure
+     slot (empty when there is no disclosure) so leading glyphs line up at --row-glyph on every
+     screen; the key or title column starts --row-glyph-gap after a 16px glyph. */
+  --row-pad: 16px;
+  --row-slot: 16px;
+  --row-glyph: calc(var(--row-pad) + var(--row-slot));
+  --row-glyph-gap: 8px;
+  --row-text: calc(var(--row-glyph) + 16px + var(--row-glyph-gap));
+
+  /* Motion. Enter and respond with --ease-out; move across the screen with --ease-in-out.
+     Exits are faster than enters and use the same curve. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-1: 100ms; /* press, tooltips, exits */
+  --dur-2: 150ms; /* menus, popovers, segmented thumb */
+  --dur-3: 200ms; /* dialogs, command palette */
+  --dur-4: 260ms; /* sheets, sidebar */
+  /* Legacy names, aliased to the scale above. */
+  --ease: var(--ease-out);
+  --duration-hover: var(--dur-1);
+  --duration-pop: var(--dur-2);
+  --duration-sheet: var(--dur-4);
+}
+
+:root[data-theme='dark'] {
+  --frame: #0e0f11;
+  --bg: #15161a;
+  --surface: #1a1c20;
+  --surface-hover: #212329;
+  --surface-active: #292c33;
+  --border: #23262b;
+  --border-strong: #31353c;
+  --text: #e8eaed;
+  --text-2: #b3b8c1;
+  --muted: #878d98;
+  --faint: #5a606b;
+  --accent: #e8805a;
+  --accent-hover: #f09a79;
+  --accent-text: #f0926e;
+  --accent-soft: #33201a;
+  /* Dimmed off-white: still the strongest control on a dark surface, not a white block. */
+  --primary-bg: #c9cdd4;
+  --primary-fg: #15161a;
+  --primary-hover: #dadde2;
+  --primary-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.55), inset 0 0 0 1px rgb(255 255 255 / 0.1),
+    0 1px 2px rgb(0 0 0 / 0.4);
+  --accent-foreground: #15161a;
+  --danger: #f0746c;
+  --danger-fg: #15161a;
+  --danger-soft: #3a1d1b;
+  --success: #4cc38a;
+  --warning: #e0a44a;
+  --info: #7aa2f7;
+  --status-backlog: #5a606b;
+  --status-todo: #878d98;
+  --status-progress: #e5a23d;
+  --status-review: #9d86e9;
+  --status-done: #4cc38a;
+  --status-cancelled: #5a606b;
+  --scrim: rgb(0 0 0 / 0.5);
+  --tag-1: oklch(0.8 0.13 85);
+  --tag-2: oklch(0.78 0.14 125);
+  --tag-3: oklch(0.77 0.12 160);
+  --tag-4: oklch(0.77 0.1 200);
+  --tag-5: oklch(0.75 0.11 235);
+  --tag-6: oklch(0.72 0.13 268);
+  --tag-7: oklch(0.73 0.14 300);
+  --tag-8: oklch(0.74 0.15 335);
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.1);
+  --shadow-pop:
+    0 0 0 1px rgb(255 255 255 / 0.08), 0 4px 12px rgb(0 0 0 / 0.16),
+    0 16px 32px -8px rgb(0 0 0 / 0.24);
+  --shadow-dialog: 0 0 0 1px rgb(255 255 255 / 0.08), 0 24px 64px -12px rgb(0 0 0 / 0.56);
+  color-scheme: dark;
+}

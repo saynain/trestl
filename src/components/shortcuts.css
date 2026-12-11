@@ -1,92 +1,92 @@
+/* Keyboard shortcuts dialog. */
 .modal-panel.shortcut-help-modal {
-  width: 720px;
-}
-.shortcut-help-intro {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 20px 24px 12px;
-  color: var(--muted);
-  font-size: var(--text-sm);
+  flex-direction: column;
+  width: 760px;
+  overflow: hidden;
 }
 .shortcut-help-search {
   display: flex;
   align-items: center;
-  gap: 9px;
-  margin: 0 24px 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
+  flex-shrink: 0;
+  gap: 8px;
+  height: 40px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
   color: var(--muted);
 }
 .shortcut-help-search input {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
   padding: 0;
-  background: transparent;
   border: 0;
+  background: transparent;
   color: var(--text);
+  font-size: var(--text-ui);
+  outline: none;
 }
 .shortcut-help-search input:focus {
   box-shadow: none;
 }
-.shortcut-help-search:focus-within {
-  border-color: var(--accent);
-}
 .shortcut-help-sections {
-  padding: 10px 24px 22px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 20px 16px;
+  overflow-y: auto;
   columns: 2;
   column-gap: 32px;
 }
 .shortcut-help-sections section {
   break-inside: avoid;
-  margin-bottom: 20px;
+  padding-bottom: 12px;
 }
 .shortcut-help-sections h3 {
+  padding: 12px 0 4px;
   color: var(--muted);
   font-size: var(--text-sm);
-  font-weight: 550;
-  margin: 8px 0 10px;
+  font-weight: 500;
+  line-height: var(--leading-sm);
 }
 .shortcut-help-row {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
   min-height: 30px;
-  font-size: var(--text-sm);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: var(--text-ui);
+}
+.shortcut-help-row:last-child {
+  border-bottom: 0;
 }
 .shortcut-keys,
-.shortcut-keys > span {
+.shortcut-keys > span,
+.shortcut-chord {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   white-space: nowrap;
 }
-.shortcut-keys kbd {
-  font-size: var(--text-sm);
-  min-width: 23px;
-  text-align: center;
-  padding: 3px 6px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--text);
-  font-family: inherit;
-}
 .shortcut-keys small {
-  color: var(--muted);
-  font-size: var(--text-sm);
+  padding: 0 2px;
+  color: var(--faint);
+  font-size: var(--text-xs);
 }
 .shortcut-help-note {
-  padding: 15px 24px;
+  flex-shrink: 0;
+  padding: 12px 20px;
   border-top: 1px solid var(--border);
+  background: var(--surface);
   color: var(--muted);
   font-size: var(--text-sm);
-  line-height: 1.6;
+  line-height: var(--leading-sm);
 }
 .shortcut-empty {
+  padding: 16px 0;
   color: var(--muted);
-  padding: 20px 0;
+  font-size: var(--text-ui);
 }
 .shortcut-sequence {
   position: fixed;
@@ -118,11 +118,8 @@
   font-size: var(--text-sm);
   font-family: inherit;
 }
-@media (max-width: 620px) {
+@media (max-width: 760px) {
   .shortcut-help-sections {
     columns: 1;
-  }
-  .shortcut-help-modal {
-    max-height: calc(100dvh - 24px);
   }
 }

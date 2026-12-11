@@ -1,29 +1,33 @@
 import { ParentSelect, ParentPicker, HierarchyMenu } from './ParentPicker';
 import { ImageMarkdownTextarea } from './ImageMarkdownTextarea';
+import { DateField } from './DateField';
 import { workItemOptions } from '../lib/work-item-options';
 import { assigneeOptions } from '../lib/assignees';
 import { useShortcuts, activateItemControl, isTyping } from '../lib/keyboard';
-import { itemActions, type ItemAction } from '../lib/shortcuts';
+import { formatShortcut, itemActions, type ItemAction } from '../lib/shortcuts';
 import { Select } from './Select';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
-  Download,
+  Bug,
+  CheckSquare,
+  ChevronRight,
   CircleAlert,
   CircleDot,
-  Tag,
+  Download,
+  Inbox,
+  Lightbulb,
+  Tag as TagIcon,
   UserRound,
   CalendarDays,
   ArrowRightLeft,
   GitFork,
-  ChevronRight,
   Link2,
   Lock,
-  MessageSquare,
   Pencil,
   Plus,
-  Send,
+  Repeat2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -33,6 +37,7 @@ import type {
   ItemDetail as Detail,
   ItemType,
   Priority,
+  Project,
   Status,
   Visibility,
   WorkItem,
@@ -50,8 +55,17 @@ import {
   retryIntent,
   saveDraft,
 } from '../lib/drafts';
-import { priorities, statuses, types, shortDate } from '../lib/model';
-import { Avatar, GitHubIcon, Modal, StatusIcon } from './ui';
+import {
+  navigate,
+  priorities,
+  statuses,
+  types,
+  shortDate,
+  shortDateTime,
+  fullDateTime,
+  today,
+} from '../lib/model';
+import { Avatar, GitHubIcon, Modal, ProjectIcon, StatusIcon, Tag, useAutoGrow } from './ui';
 import './item.css';
 interface EditDraft {
   title: string;
@@ -78,16 +92,106 @@ const isEditDraft = (value: unknown): value is EditDraft => {
 const isCommentDraft = (value: unknown): value is { body: string } =>
   !!value && typeof value === 'object' && typeof (value as { body?: unknown }).body === 'string';
 
+const typeIcons = { task: CheckSquare, bug: Bug, idea: Lightbulb, followup: Repeat2 };
+
+/** A quiet label/value row in the properties rail. */
 function Property({ name, children }: { name: string; children: ReactNode }) {
   return (
     <label className="item-property" data-property={name}>
-      <span>{name}</span>
+      <span className="item-property-label">{name}</span>
       {children}
     </label>
   );
 }
+/** Grows a textarea with its content (the title editor wraps like the heading it replaces). */
+const autoGrow = (element: HTMLTextAreaElement | null) => {
+  if (!element) return;
+  element.style.height = 'auto';
+  element.style.height = `${element.scrollHeight}px`;
+};
 const message = (error: unknown) =>
   error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+const dueClass = (item: WorkItem) =>
+  !item.dueDate || item.status === 'done' || item.status === 'canceled'
+    ? ''
+    : item.dueDate < today()
+      ? 'overdue'
+      : item.dueDate === today()
+        ? 'due-today'
+        : '';
+
+/**
+ * The sheet or page header content: where the item lives, its key and type, then the item
+ * actions. The page wraps it in `.item-sheet-header`; the sheet passes it as the Modal header.
+ */
+function ItemHeader({
+  item,
+  project,
+  leading,
+  saving,
+  children,
+}: {
+  item?: WorkItem;
+  project?: Project;
+  leading?: ReactNode;
+  saving: boolean;
+  children?: ReactNode;
+}) {
+  const TypeIcon = item ? typeIcons[item.type] : null;
+  return (
+    <>
+      {leading}
+      {item ? (
+        <nav className="item-crumbs" aria-label="Work item location">
+          {project ? (
+            <a
+              className="item-crumb"
+              href={`#/project/${project.id}`}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                navigate('project', project.id);
+              }}
+            >
+              <ProjectIcon project={project} size={16} />
+              <span>{project.name}</span>
+            </a>
+          ) : (
+            <span className="item-crumb">
+              <Inbox size={15} aria-hidden="true" />
+              <span>Personal inbox</span>
+            </span>
+          )}
+          <ChevronRight className="item-crumb-separator" size={12} aria-hidden="true" />
+          <span className="item-key">{item.identifier}</span>
+          {TypeIcon && (
+            <span className="item-chip">
+              <TypeIcon size={13} aria-hidden="true" />
+              {types.find((t) => t.id === item.type)?.name}
+            </span>
+          )}
+          {item.visibility === 'private' && (
+            <span className="item-chip" title="Only you can see this work item">
+              <Lock size={12} aria-hidden="true" />
+              Private
+            </span>
+          )}
+        </nav>
+      ) : (
+        <span className="item-crumbs item-crumbs-empty">Work item</span>
+      )}
+      <div className="item-header-actions">
+        {saving && (
+          <span className="item-saving" role="status">
+            Saving…
+          </span>
+        )}
+        {children}
+      </div>
+    </>
+  );
+}
+
 /** A work item as its own page in the main area; Back or Escape returns to where it was opened. */
 function ItemPage({
   title,
@@ -107,7 +211,8 @@ function ItemPage({
     root.current?.focus({ preventScroll: true });
     const handler = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || isTyping(event.target)) return;
-      if (document.querySelector('[role="dialog"], .popover, .profile-popover')) return;
+      if (document.querySelector('[role="dialog"], .popover:not([data-exit]), .profile-popover'))
+        return;
       close.current();
     };
     document.addEventListener('keydown', handler);
@@ -115,51 +220,11 @@ function ItemPage({
   }, []);
   return (
     <section ref={root} tabIndex={-1} className={`item-page ${className}`} aria-label={title}>
-      <header className="item-page-header">
-        <button type="button" className="text-button item-page-back" onClick={onClose}>
-          <ArrowLeft size={15} />
-          Back
-        </button>
-        <h2>{title}</h2>
-      </header>
       {children}
     </section>
   );
 }
-function DatePropertyInput({
-  value,
-  onSave,
-  shortcut,
-}: {
-  value: string | null;
-  onSave: (value: string | null) => void;
-  shortcut?: string;
-}) {
-  const [draft, setDraft] = useState(value || '');
-  useEffect(() => {
-    setDraft(value || '');
-  }, [value]);
-  return (
-    <input
-      type="date"
-      data-shortcut={shortcut}
-      value={draft}
-      onChange={(event) => setDraft(event.currentTarget.value)}
-      onInput={(event) => setDraft(event.currentTarget.value)}
-      onBlur={(event) => {
-        const next = event.currentTarget.value;
-        setDraft(next);
-        if (next !== (value || '')) onSave(next || null);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          event.currentTarget.blur();
-        }
-      }}
-    />
-  );
-}
+
 function activityText(body: string, data: Bootstrap) {
   const fields: Record<string, string> = {
     status: 'status',
@@ -218,7 +283,7 @@ function activityText(body: string, data: Bootstrap) {
                             : value;
       return `changed ${field} to ${readable || value}`;
     })
-    .join(' · ');
+    .join(', ');
 }
 
 function ActivityIcon({ body }: { body: string }) {
@@ -229,13 +294,13 @@ function ActivityIcon({ body }: { body: string }) {
       : field === 'assigneeId'
         ? UserRound
         : field === 'labels'
-          ? Tag
+          ? TagIcon
           : ['startDate', 'dueDate', 'followUpDate'].includes(field)
             ? CalendarDays
             : ['projectId', 'parentId', 'position'].includes(field)
               ? ArrowRightLeft
               : Pencil;
-  return <Icon size={16} aria-hidden="true" />;
+  return <Icon size={14} aria-hidden="true" />;
 }
 
 export default function ItemDetail({
@@ -272,7 +337,14 @@ export default function ItemDetail({
       document.getElementById(`activity-${activityId}`)?.scrollIntoView({ block: 'center' });
   }, [detail?.item.id, id, activityId]);
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [saving, setSavingState] = useState(false);
+  // Blocks a second save before React re-renders with `saving` (the properties rail stays
+  // enabled while saving so the focused control keeps focus).
+  const savingNow = useRef(false);
+  const setSaving = (value: boolean) => {
+    savingNow.current = value;
+    setSavingState(value);
+  };
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -348,7 +420,7 @@ export default function ItemDetail({
     else clearDraft(commentKey);
   }, [commentKey, id, comment, detail?.item.id]);
   async function update(changes: Partial<WorkItem>, expectedRevision = detail?.item.revision ?? 0) {
-    if (saving) return false;
+    if (savingNow.current) return false;
     setSaving(true);
     setError('');
     try {
@@ -396,7 +468,7 @@ export default function ItemDetail({
     }
   }
   async function mutate(action: () => Promise<unknown>, after?: () => void) {
-    if (saving) return;
+    if (savingNow.current) return;
     setSaving(true);
     setError('');
     try {
@@ -598,6 +670,12 @@ export default function ItemDetail({
     },
     { root: actionRoot, enabled: !!item },
   );
+  // Comment and description editors grow with their text where `field-sizing` is unsupported.
+  useAutoGrow(
+    actionRoot,
+    'textarea.item-composer-input',
+    `${item?.id}\n${editing}\n${commentPreview}\n${comment}\n${description}`,
+  );
   useEffect(() => {
     if (editing)
       actionRoot.current
@@ -620,6 +698,67 @@ export default function ItemDetail({
     if (editing) persistEditDraft();
     onClose();
   };
+  const commentCount = detail?.activity.filter((a) => a.kind === 'comment').length ?? 0;
+  const doneSubtasks = subtasks.filter((i) => i.status === 'done').length;
+  const header = (
+    <ItemHeader
+      item={item}
+      project={project}
+      saving={saving}
+      leading={
+        presentation === 'page' ? (
+          <button
+            type="button"
+            className="icon-button item-back"
+            aria-label="Back"
+            title="Back (Esc)"
+            onClick={close}
+          >
+            <ArrowLeft size={16} />
+          </button>
+        ) : undefined
+      }
+    >
+      {item && (
+        <>
+          <HierarchyMenu
+            item={item}
+            disabled={saving}
+            onParent={() => setShowParent(true)}
+            onClear={() => void update({ parentId: null })}
+          />
+          <button
+            className="icon-button"
+            aria-label="Copy work item link"
+            title="Copy work item link"
+            onClick={() => {
+              const url = new URL(window.location.href);
+              url.hash = `/item/${id}`;
+              void navigator.clipboard
+                .writeText(url.href)
+                .then(() => toast('Link copied'))
+                .catch(() => toast('Could not copy link', 'error'));
+            }}
+          >
+            <Link2 size={16} />
+          </button>
+          {!source && (
+            <button
+              className="icon-button"
+              aria-label="Edit title and description"
+              title="Edit title and description (T / D)"
+              aria-pressed={editing}
+              onClick={() => {
+                beginEditing();
+              }}
+            >
+              <Pencil size={15} />
+            </button>
+          )}
+        </>
+      )}
+    </ItemHeader>
+  );
   const body = (
     <>
       {!item ? (
@@ -647,703 +786,676 @@ export default function ItemDetail({
       ) : (
         <div ref={actionRoot} className="item-detail">
           <main className="item-conversation">
-            {parent && (
-              <button className="item-parent" onClick={() => openItem(parent.id)}>
-                <span>{parent.identifier}</span>
-                {parent.title}
-                <ChevronRight size={13} />
-              </button>
-            )}
-            <div className="item-detail-actions">
-              <span className="badge">{types.find((t) => t.id === item.type)?.name}</span>
-              {item.visibility === 'private' && (
-                <span className="privacy-hint">
-                  <Lock size={12} /> Private
-                </span>
-              )}
-              <div className="item-action-spacer" />
-              <HierarchyMenu
-                item={item}
-                disabled={saving}
-                onParent={() => setShowParent(true)}
-                onClear={() => void update({ parentId: null })}
-              />
-              <button
-                className="icon-button"
-                aria-label="Copy work item link"
-                title="Copy work item link"
-                onClick={() => {
-                  const url = new URL(window.location.href);
-                  url.hash = `/item/${id}`;
-                  void navigator.clipboard
-                    .writeText(url.href)
-                    .then(() => toast('Link copied'))
-                    .catch(() => toast('Could not copy link', 'error'));
-                }}
-              >
-                <Link2 size={16} />
-              </button>
-              {!source && (
-                <button
-                  className="icon-button"
-                  aria-label="Edit title and description"
-                  title="Edit title and description (T / D)"
-                  onClick={() => {
-                    beginEditing();
-                  }}
-                >
-                  <Pencil size={15} />
+            <div className="item-main">
+              {parent && (
+                <button className="item-parent" onClick={() => openItem(parent.id)}>
+                  <StatusIcon status={parent.status} />
+                  <span className="item-key">{parent.identifier}</span>
+                  <span className="item-parent-title">{parent.title}</span>
                 </button>
               )}
-            </div>
-            {source && (
-              <section className="item-source-panel" aria-label="Linked issue source">
-                <div className="item-source-identity">
-                  <SourceIcon size={17} aria-hidden="true" />
-                  <div>
-                    <span className="item-source-caption">Linked to {providerName}</span>
-                    <a href={source.url} target="_blank" rel="noopener noreferrer">
-                      {source.repository} #{source.number}
-                    </a>
-                  </div>
-                  <a
-                    className="button small ghost"
-                    href={source.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Open in {providerName} <ArrowUpRight size={13} />
-                  </a>
-                </div>
-                <div className="item-source-sync">
-                  {!source.connected && (
-                    <span className="item-source-disconnected">Disconnected · </span>
-                  )}
-                  {source.lastSyncedAt ? (
-                    <>
-                      Last synced{' '}
-                      <time dateTime={source.lastSyncedAt}>
-                        {new Date(source.lastSyncedAt).toLocaleString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </time>
-                    </>
-                  ) : (
-                    'Not synced yet'
-                  )}
-                  {!source.connected && <span> · Showing the last imported content</span>}
-                </div>
-              </section>
-            )}
-            {editing && !source ? (
-              <form
-                className="item-inline-editor"
-                onKeyDown={(event) => {
-                  if (
-                    event.key === 'Enter' &&
-                    (event.metaKey || event.ctrlKey) &&
-                    !event.altKey &&
-                    !event.shiftKey &&
-                    !event.nativeEvent.isComposing
-                  ) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    if (!event.repeat && !saving && !descriptionUploading)
-                      event.currentTarget.requestSubmit();
-                  }
-                  if (event.key === 'Escape') {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    stopEditing(true);
-                    actionRoot.current
-                      ?.closest<HTMLElement>('[role="dialog"], .item-page')
-                      ?.focus();
-                  }
-                }}
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  await saveTextEdit();
-                }}
-              >
-                <fieldset
-                  disabled={saving}
-                  style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
-                >
-                  <input
-                    className="input item-edit-title"
-                    aria-label="Title"
-                    value={title}
-                    autoFocus
-                    required
-                    maxLength={240}
-                    onChange={(e) => setTitle(e.target.value)}
-                  />
-                  <ImageMarkdownTextarea
-                    excludeItemId={id}
-                    projectId={item.projectId}
-                    className="input"
-                    aria-label="Description"
-                    value={description}
-                    setValue={setDescription}
-                    onBusyChange={setDescriptionUploading}
-                    rows={8}
-                  />
-                  <div className="item-edit-buttons">
-                    <span className="muted">Markdown supported</span>
-                    <button
-                      type="button"
-                      className="button ghost"
-                      onClick={() => stopEditing(false)}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      className="button primary"
-                      type="submit"
-                      disabled={saving || descriptionUploading || !title.trim()}
-                      title="Save changes (Cmd+Enter / Ctrl+Enter)"
-                      aria-keyshortcuts="Meta+Enter Control+Enter"
-                    >
-                      Save changes
-                    </button>
-                  </div>
-                </fieldset>
-              </form>
-            ) : (
-              <>
-                <h1 className="item-detail-title">{item.title}</h1>
-                {item.description ? (
-                  <MarkdownBody
-                    onChange={source ? undefined : (description) => void update({ description })}
-                    saving={saving}
-                  >
-                    {item.description}
-                  </MarkdownBody>
-                ) : source ? (
-                  <p className="item-section-empty">No description in {providerName}.</p>
-                ) : (
-                  <button
-                    className="item-empty-description"
-                    onClick={() => {
-                      beginEditing('description');
-                    }}
-                  >
-                    Add a description…
-                  </button>
-                )}
-              </>
-            )}
-            {source && (
-              <div className="item-source-ownership">
-                <span>Title and description are managed in {providerName}.</span>
-                <a href={source.url} target="_blank" rel="noopener noreferrer">
-                  Edit in {providerName} <ArrowUpRight size={12} />
-                </a>
-              </div>
-            )}
-            {source?.state === 'closed' && item.status !== 'done' && item.status !== 'canceled' && (
-              <div className="item-source-notice" role="note">
-                <CircleAlert size={15} aria-hidden="true" />
-                <span>
-                  Closed in {providerName}. Review the remaining local work before completing this
-                  item.
-                </span>
-              </div>
-            )}
-            {error && (
-              <div className="form-error" role="alert">
-                {error}
-                {conflict && !editing && (
-                  <p>
-                    Pending changes:{' '}
-                    {Object.entries(conflict)
-                      .map(
-                        ([field, value]) =>
-                          `${field}: ${Array.isArray(value) ? value.join(', ') : (value ?? 'cleared')}`,
-                      )
-                      .join(' · ')}
-                  </p>
-                )}
-                {conflict && latestLoaded && (
-                  <section aria-label="Latest saved version">
-                    <strong>Latest saved version</strong>
-                    <p>{item.title}</p>
-                    <MarkdownBody>{item.description || 'No description'}</MarkdownBody>
-                  </section>
-                )}
-                {conflict && (
-                  <div className="item-edit-buttons">
-                    <button
-                      className="button small"
-                      disabled={saving}
-                      onClick={() => void loadLatest()}
-                    >
-                      Reload latest
-                    </button>
-                    <button
-                      className="button small"
-                      disabled={saving}
-                      onClick={() => void reapplyChanges()}
-                    >
-                      Reapply my changes
-                    </button>
-                    <button
-                      className="button small ghost"
-                      disabled={saving}
-                      onClick={async () => {
-                        try {
-                          const latest = await reload();
-                          applyItems([latest.item]);
-                          finishEditing();
-                          setConflict(null);
-                          setError('');
-                        } catch (err) {
-                          setError(message(err));
-                        }
-                      }}
-                    >
-                      Discard my changes
-                    </button>
-                  </div>
-                )}
-                <button
-                  className="icon-button"
-                  aria-label="Dismiss error"
-                  onClick={() => setError('')}
-                >
-                  <X size={13} />
-                </button>
-              </div>
-            )}
-            <section className="item-section">
-              <div className="item-section-heading">
-                <h3>
-                  Subtasks{' '}
-                  <span>
-                    {subtasks.length
-                      ? `${subtasks.filter((i) => i.status === 'done').length}/${subtasks.length}`
-                      : ''}
-                  </span>
-                </h3>
-                <button
-                  className="button ghost small"
-                  onClick={() => createItem(item.projectId, 'todo', id)}
-                >
-                  <Plus size={13} />
-                  Add subtask
-                </button>
-              </div>
-              {subtasks.length > 0 ? (
-                <div className="item-subtasks">
-                  {subtasks.map((child) => (
-                    <button
-                      key={child.id}
-                      className="item-subtask"
-                      onClick={() => openItem(child.id)}
-                    >
-                      <StatusIcon status={child.status} />
-                      <span className="muted">{child.identifier}</span>
-                      <span className={child.status === 'done' ? 'completed' : ''}>
-                        {child.title}
-                      </span>
-                      <ChevronRight size={13} />
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <p className="item-section-empty">
-                  Break this into smaller pieces when you need to.
-                </p>
-              )}
-            </section>
-            {(detail!.relations.length > 0 ||
-              !!detail!.projectRelations?.length ||
-              showRelation) && (
-              <section className="item-section">
-                <div className="item-section-heading">
-                  <h3>Relationships</h3>
-                </div>
-                {detail!.projectRelations?.map((relation) => {
-                  const project = data.projects.find((p) => p.id === relation.projectId);
-                  return (
-                    <div className="item-relation" key={relation.id}>
-                      <span className="muted">Related to project</span>
-                      <a href={`#/project/${relation.projectId}`}>
-                        {project?.name || 'Unavailable project'}
+              {source && (
+                <section className="item-source-panel" aria-label="Linked issue source">
+                  <div className="item-source-identity">
+                    <SourceIcon size={16} aria-hidden="true" />
+                    <div>
+                      <span className="item-source-caption">Linked to {providerName}</span>
+                      <a href={source.url} target="_blank" rel="noopener noreferrer">
+                        {source.repository} #{source.number}
                       </a>
-                      <button
-                        className="icon-button"
-                        aria-label="Remove project relationship"
-                        disabled={saving}
-                        onClick={() =>
-                          void mutate(() => remove(`/items/${id}/project-relations/${relation.id}`))
-                        }
-                      >
-                        <X size={13} />
-                      </button>
                     </div>
-                  );
-                })}
-                {detail!.relations.map((relation) => {
-                  const outward = relation.itemId === id;
-                  const target = data.items.find(
-                    (i) => i.id === (outward ? relation.targetId : relation.itemId),
-                  );
-                  return (
-                    <div className="item-relation" key={relation.id}>
-                      <span className="muted">
-                        {relation.kind === 'related'
-                          ? 'Related to'
-                          : outward
-                            ? 'Blocks'
-                            : 'Blocked by'}
-                      </span>
-                      {target ? (
-                        <button onClick={() => openItem(target.id)}>
-                          <StatusIcon status={target.status} />
-                          <span className="muted">{target.identifier}</span>
-                          {target.title}
-                        </button>
-                      ) : (
-                        <span>Unavailable item</span>
-                      )}
-                      <button
-                        className="icon-button"
-                        aria-label="Remove relationship"
-                        disabled={saving}
-                        onClick={() =>
-                          void mutate(() => remove(`/items/${id}/relations/${relation.id}`))
-                        }
-                      >
-                        <X size={13} />
-                      </button>
-                    </div>
-                  );
-                })}
-                {showRelation && (
-                  <form
-                    className="item-link-form"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (relationTarget)
-                        void mutate(
-                          () =>
-                            post(`/items/${id}/relations`, {
-                              targetId: relationTarget,
-                              kind: relationKind,
-                            }),
-                          () => {
-                            setShowRelation(false);
-                            setRelationTarget('');
-                          },
-                        );
-                    }}
-                  >
-                    <Select
-                      className="select"
-                      aria-label="Relationship type"
-                      value={relationKind}
-                      onChange={(e) => setRelationKind(e.target.value)}
-                    >
-                      <option value="blocks">Blocks</option>
-                      <option value="blocked_by">Blocked by</option>
-                      <option value="related">Related to</option>
-                    </Select>
-                    <Select
-                      className="select"
-                      aria-label="Related work item"
-                      value={relationTarget}
-                      required
-                      onChange={(e) => setRelationTarget(e.target.value)}
-                    >
-                      <option value="">Select a work item…</option>
-                      {workItemOptions(data.items, data.projects, {
-                        projectId: item.projectId,
-                        excludeItemId: id,
-                      }).map((option) => (
-                        <option key={option.id} value={option.id}>
-                          {option.label} · {option.detail}
-                        </option>
-                      ))}
-                    </Select>
-                    <div className="item-edit-buttons">
-                      <button
-                        type="button"
-                        className="button ghost small"
-                        onClick={() => setShowRelation(false)}
-                      >
-                        Cancel
-                      </button>
-                      <button className="button small" disabled={saving || !relationTarget}>
-                        Add relationship
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </section>
-            )}
-            {(detail!.links.length > 0 || showLink || (item.externalUrl && !source)) && (
-              <section className="item-section">
-                <div className="item-section-heading">
-                  <h3>Resources</h3>
-                </div>
-                {item.externalUrl && !source && (
-                  <a
-                    className="item-resource"
-                    href={item.externalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <ArrowUpRight size={15} />
-                    <span>Original issue</span>
-                  </a>
-                )}
-                {detail!.links.map((link) => (
-                  <div className="item-resource-row" key={link.id}>
                     <a
-                      className="item-resource"
-                      href={link.url}
+                      className="button small ghost"
+                      href={source.url}
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      <Link2 size={15} />
-                      <span>{link.title}</span>
-                      <span className="muted">
-                        {link.kind === 'confluence'
-                          ? 'Confluence'
-                          : link.kind === 'repository'
-                            ? 'Repository'
-                            : ''}
-                      </span>
-                      <ArrowUpRight size={13} />
+                      Open in {providerName} <ArrowUpRight size={13} />
                     </a>
-                    <button
-                      className="icon-button"
-                      aria-label={`Remove ${link.title} link`}
-                      disabled={saving}
-                      onClick={() => void mutate(() => remove(`/links/${link.id}`))}
-                    >
-                      <X size={13} />
-                    </button>
                   </div>
-                ))}
-                {showLink && (
-                  <form
-                    className="item-link-form"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (linkUrl.trim() && linkTitle.trim())
-                        void mutate(
-                          () =>
-                            post('/links', {
-                              projectId: null,
-                              itemId: id,
-                              title: linkTitle.trim(),
-                              url: linkUrl.trim(),
-                              kind: linkKind,
-                            }),
-                          () => {
-                            setShowLink(false);
-                            setLinkTitle('');
-                            setLinkUrl('');
-                          },
-                        );
-                    }}
-                  >
-                    <input
-                      className="input"
-                      aria-label="Resource title"
-                      placeholder="Resource title"
-                      required
-                      value={linkTitle}
-                      onChange={(e) => setLinkTitle(e.target.value)}
-                    />
-                    <input
-                      className="input"
-                      aria-label="Resource URL"
-                      type="url"
-                      placeholder="https://…"
-                      required
-                      value={linkUrl}
-                      onChange={(e) => setLinkUrl(e.target.value)}
-                    />
-                    <div className="item-edit-buttons">
-                      <Select
-                        className="select"
-                        aria-label="Resource type"
-                        value={linkKind}
-                        onChange={(e) => setLinkKind(e.target.value)}
-                      >
-                        <option value="link">Link</option>
-                        <option value="confluence">Confluence</option>
-                        <option value="repository">Repository</option>
-                      </Select>
-                      <button
-                        type="button"
-                        className="button ghost small"
-                        onClick={() => setShowLink(false)}
-                      >
-                        Cancel
-                      </button>
-                      <button className="button small" disabled={saving}>
-                        Add resource
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </section>
-            )}
-            <section className="item-activity">
-              <div className="item-section-heading">
-                <h3>Activity</h3>
-                <span className="muted">
-                  <MessageSquare size={16} aria-hidden="true" />
-                  {detail!.activity.filter((a) => a.kind === 'comment').length}{' '}
-                  {detail!.activity.filter((a) => a.kind === 'comment').length === 1
-                    ? 'comment'
-                    : 'comments'}
-                </span>
-              </div>
-              <ol className="item-timeline" aria-label="Activity timeline">
-                <li className="item-event">
-                  <span className="item-event-icon">
-                    <CircleDot size={16} aria-hidden="true" />
-                  </span>
-                  <span>
-                    <strong>{item.importedFrom?.authorName || creator?.name || 'A member'}</strong>{' '}
-                    created this work item{item.importedFrom && ' (imported)'}
-                  </span>
-                  <time title={new Date(item.createdAt).toLocaleString()} dateTime={item.createdAt}>
-                    {shortDate(item.createdAt)}
-                  </time>
-                </li>
-                {detail!.activity.map((entry) => {
-                  const user = data.users.find((u) => u.id === entry.userId);
-                  const commentProvider = entry.source?.provider === 'github' ? 'GitHub' : 'Gitea';
-                  const CommentSourceIcon =
-                    entry.source?.provider === 'github' ? GitHubIcon : GitFork;
-                  return entry.kind === 'event' ? (
-                    <li key={entry.id} className="item-event">
-                      <span className="item-event-icon">
-                        <ActivityIcon body={entry.body} />
-                      </span>
-                      <span>
-                        <strong>
-                          {entry.importedFrom?.authorName || user?.name || 'A member'}
-                        </strong>{' '}
-                        {activityText(entry.body, data)}
-                        {entry.importedFrom && ' (imported)'}
-                      </span>
-                      <time
-                        title={new Date(entry.createdAt).toLocaleString()}
-                        dateTime={entry.createdAt}
-                      >
-                        {shortDate(entry.createdAt)}
-                      </time>
-                    </li>
-                  ) : (
-                    <li
-                      key={entry.id}
-                      id={`activity-${entry.id}`}
-                      className={`item-comment ${entry.id === activityId ? 'notification-target' : ''}`}
-                    >
-                      {entry.importedFrom ? (
-                        <span className="item-source-avatar">
-                          <Download size={15} aria-hidden="true" />
-                        </span>
-                      ) : entry.source ? (
-                        <span className="item-source-avatar">
-                          <CommentSourceIcon size={15} aria-hidden="true" />
-                        </span>
-                      ) : (
-                        <span className="item-timeline-avatar">
-                          <Avatar user={user} size={36} />
-                        </span>
-                      )}
-                      <article className="item-comment-content">
-                        <header>
-                          <strong>
-                            {entry.importedFrom?.authorName ||
-                              entry.source?.author ||
-                              user?.name ||
-                              'A member'}
-                          </strong>
-                          {entry.importedFrom ? (
-                            <span className="item-comment-origin">Imported</span>
-                          ) : entry.source ? (
-                            <span className="item-comment-origin">{commentProvider}</span>
-                          ) : source ? (
-                            <span className="item-comment-origin">Internal note</span>
-                          ) : null}
-                          <time
-                            title={new Date(entry.createdAt).toLocaleString()}
-                            dateTime={entry.createdAt}
-                          >
-                            {new Date(entry.createdAt).toLocaleString(undefined, {
-                              month: 'short',
-                              day: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </time>
-                        </header>
-                        <MarkdownBody>{entry.body}</MarkdownBody>
-                      </article>
-                    </li>
-                  );
-                })}
-              </ol>
-              <h4 className="item-comment-heading">
-                {source ? 'Add an internal note' : 'Add a comment'}
-              </h4>
-              <form className="item-comment-form" onSubmit={sendComment}>
-                <Avatar user={data.user} size={36} />
-                <div>
-                  <fieldset
-                    disabled={saving}
-                    style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
-                  >
-                    <div
-                      className="item-comment-toolbar"
-                      role="group"
-                      aria-label="Comment editor mode"
-                    >
-                      <button
-                        type="button"
-                        aria-pressed={!commentPreview}
-                        onClick={() => setCommentPreview(false)}
-                      >
-                        Write
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={commentPreview}
-                        onClick={() => setCommentPreview(true)}
-                      >
-                        Preview
-                      </button>
-                    </div>
-                    {commentPreview ? (
-                      <div className="item-comment-preview" aria-label="Comment preview">
-                        {comment.trim() ? (
-                          <MarkdownBody>{comment}</MarkdownBody>
-                        ) : (
-                          <p className="muted">Nothing to preview yet.</p>
-                        )}
-                      </div>
+                  <div className="item-source-sync">
+                    {!source.connected && (
+                      <span className="item-source-disconnected">Disconnected.</span>
+                    )}{' '}
+                    {source.lastSyncedAt ? (
+                      <>
+                        {source.connected ? 'Last synced' : 'Showing the content last synced'}{' '}
+                        <time
+                          dateTime={source.lastSyncedAt}
+                          title={fullDateTime(source.lastSyncedAt)}
+                        >
+                          {shortDateTime(source.lastSyncedAt)}
+                        </time>
+                        {!source.connected && '.'}
+                      </>
+                    ) : source.connected ? (
+                      'Not synced yet'
                     ) : (
+                      'Showing the last imported content.'
+                    )}
+                  </div>
+                </section>
+              )}
+              {editing && !source ? (
+                <form
+                  className="item-inline-editor"
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === 'Enter' &&
+                      (event.metaKey || event.ctrlKey) &&
+                      !event.altKey &&
+                      !event.shiftKey &&
+                      !event.nativeEvent.isComposing
+                    ) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (!event.repeat && !saving && !descriptionUploading)
+                        event.currentTarget.requestSubmit();
+                    }
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      stopEditing(true);
+                      actionRoot.current
+                        ?.closest<HTMLElement>('[role="dialog"], .item-page')
+                        ?.focus();
+                    }
+                  }}
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    await saveTextEdit();
+                  }}
+                >
+                  <fieldset disabled={saving} className="item-editor-fieldset">
+                    <textarea
+                      className="item-edit-title"
+                      aria-label="Title"
+                      value={title}
+                      autoFocus
+                      required
+                      rows={1}
+                      maxLength={240}
+                      placeholder="Title"
+                      ref={autoGrow}
+                      onChange={(e) => {
+                        setTitle(e.target.value.replace(/\n/g, ' '));
+                        autoGrow(e.currentTarget);
+                      }}
+                      onKeyDown={(e) => {
+                        // Enter saves, as it did when the title was a single-line input.
+                        if (
+                          e.key === 'Enter' &&
+                          !e.metaKey &&
+                          !e.ctrlKey &&
+                          !e.shiftKey &&
+                          !e.nativeEvent.isComposing
+                        ) {
+                          e.preventDefault();
+                          if (!saving && !descriptionUploading)
+                            e.currentTarget.form?.requestSubmit();
+                        }
+                      }}
+                    />
+                    <div className="item-composer">
                       <ImageMarkdownTextarea
                         excludeItemId={id}
                         projectId={item.projectId}
-                        className="input"
+                        className="item-composer-input"
+                        aria-label="Description"
+                        placeholder="Add a description…"
+                        value={description}
+                        setValue={setDescription}
+                        onBusyChange={setDescriptionUploading}
+                        rows={8}
+                      >
+                        <button
+                          type="button"
+                          className="button ghost"
+                          onClick={() => stopEditing(false)}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          className="button primary"
+                          type="submit"
+                          disabled={saving || descriptionUploading || !title.trim()}
+                          title="Save changes (Cmd+Enter / Ctrl+Enter)"
+                          aria-keyshortcuts="Meta+Enter Control+Enter"
+                        >
+                          Save <kbd>{formatShortcut('mod+enter')}</kbd>
+                        </button>
+                      </ImageMarkdownTextarea>
+                    </div>
+                  </fieldset>
+                </form>
+              ) : (
+                <>
+                  <h1 className="item-detail-title">{item.title}</h1>
+                  {item.description ? (
+                    <MarkdownBody
+                      className="item-description"
+                      onChange={source ? undefined : (description) => void update({ description })}
+                      saving={saving}
+                    >
+                      {item.description}
+                    </MarkdownBody>
+                  ) : source ? (
+                    <p className="item-section-empty">No description in {providerName}.</p>
+                  ) : (
+                    <button
+                      className="item-empty-description"
+                      onClick={() => {
+                        beginEditing('description');
+                      }}
+                    >
+                      Add a description…
+                    </button>
+                  )}
+                </>
+              )}
+              {source && (
+                <div className="item-source-ownership">
+                  <span>Title and description are managed in {providerName}.</span>
+                  <a href={source.url} target="_blank" rel="noopener noreferrer">
+                    Edit in {providerName} <ArrowUpRight size={12} />
+                  </a>
+                </div>
+              )}
+              {source?.state === 'closed' &&
+                item.status !== 'done' &&
+                item.status !== 'canceled' && (
+                  <div className="item-source-notice" role="note">
+                    <CircleAlert size={15} aria-hidden="true" />
+                    <span>
+                      Closed in {providerName}. Review the remaining local work before completing
+                      this item.
+                    </span>
+                  </div>
+                )}
+              {error && (
+                <div className="form-error item-error" role="alert">
+                  <div className="item-error-text">
+                    {error}
+                    {conflict && !editing && (
+                      <p>
+                        Pending changes:{' '}
+                        {Object.entries(conflict)
+                          .map(
+                            ([field, value]) =>
+                              `${field}: ${Array.isArray(value) ? value.join(', ') : (value ?? 'cleared')}`,
+                          )
+                          .join(', ')}
+                      </p>
+                    )}
+                    {conflict && latestLoaded && (
+                      <section aria-label="Latest saved version">
+                        <strong>Latest saved version</strong>
+                        <p>{item.title}</p>
+                        <MarkdownBody>{item.description || 'No description'}</MarkdownBody>
+                      </section>
+                    )}
+                    {conflict && (
+                      <div className="item-error-actions">
+                        <button
+                          className="button small"
+                          disabled={saving}
+                          onClick={() => void loadLatest()}
+                        >
+                          Reload latest
+                        </button>
+                        <button
+                          className="button small"
+                          disabled={saving}
+                          onClick={() => void reapplyChanges()}
+                        >
+                          Reapply my changes
+                        </button>
+                        <button
+                          className="button small ghost"
+                          disabled={saving}
+                          onClick={async () => {
+                            try {
+                              const latest = await reload();
+                              applyItems([latest.item]);
+                              finishEditing();
+                              setConflict(null);
+                              setError('');
+                            } catch (err) {
+                              setError(message(err));
+                            }
+                          }}
+                        >
+                          Discard my changes
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    className="icon-button sm"
+                    aria-label="Dismiss error"
+                    onClick={() => setError('')}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
+              <section className="item-section" aria-label="Subtasks">
+                <div className="item-section-heading">
+                  <h3>
+                    Subtasks
+                    {subtasks.length > 0 && (
+                      <span className="item-count">
+                        {doneSubtasks}/{subtasks.length}
+                      </span>
+                    )}
+                  </h3>
+                  {subtasks.length > 0 && (
+                    <button
+                      className="icon-button sm"
+                      aria-label="Add subtask"
+                      title="Add subtask"
+                      onClick={() => createItem(item.projectId, 'todo', id)}
+                    >
+                      <Plus size={15} />
+                    </button>
+                  )}
+                </div>
+                <div className="item-rows">
+                  {subtasks.map((child) => {
+                    const assignee = data.users.find((u) => u.id === child.assigneeId);
+                    return (
+                      <button
+                        key={child.id}
+                        className={`item-row ${child.status === 'done' || child.status === 'canceled' ? 'is-closed' : ''}`}
+                        onClick={() => openItem(child.id)}
+                      >
+                        <StatusIcon status={child.status} />
+                        <span className="item-key">{child.identifier}</span>
+                        <span className="item-row-title">{child.title}</span>
+                        {child.dueDate && (
+                          <span className={`item-row-date ${dueClass(child)}`}>
+                            {shortDate(child.dueDate)}
+                          </span>
+                        )}
+                        {assignee && <Avatar user={assignee} size={20} />}
+                      </button>
+                    );
+                  })}
+                  <button
+                    className="item-add-row"
+                    onClick={() => createItem(item.projectId, 'todo', id)}
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                    Add subtask
+                  </button>
+                </div>
+              </section>
+              {(detail!.relations.length > 0 ||
+                !!detail!.projectRelations?.length ||
+                showRelation) && (
+                <section className="item-section" aria-label="Relationships">
+                  <div className="item-section-heading">
+                    <h3>Relationships</h3>
+                  </div>
+                  <div className="item-rows">
+                    {detail!.projectRelations?.map((relation) => {
+                      const related = data.projects.find((p) => p.id === relation.projectId);
+                      return (
+                        <div className="item-row item-relation" key={relation.id}>
+                          <span className="item-relation-kind">Project</span>
+                          <a className="item-row-link" href={`#/project/${relation.projectId}`}>
+                            {related && <ProjectIcon project={related} size={14} />}
+                            <span className="item-row-title">
+                              {related?.name || 'Unavailable project'}
+                            </span>
+                          </a>
+                          <button
+                            className="icon-button sm item-row-action"
+                            aria-label="Remove project relationship"
+                            title="Remove relationship"
+                            disabled={saving}
+                            onClick={() =>
+                              void mutate(() =>
+                                remove(`/items/${id}/project-relations/${relation.id}`),
+                              )
+                            }
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                    {detail!.relations.map((relation) => {
+                      const outward = relation.itemId === id;
+                      const target = data.items.find(
+                        (i) => i.id === (outward ? relation.targetId : relation.itemId),
+                      );
+                      return (
+                        <div className="item-row item-relation" key={relation.id}>
+                          <span className="item-relation-kind">
+                            {relation.kind === 'related'
+                              ? 'Related to'
+                              : outward
+                                ? 'Blocks'
+                                : 'Blocked by'}
+                          </span>
+                          {target ? (
+                            <button className="item-row-link" onClick={() => openItem(target.id)}>
+                              <StatusIcon status={target.status} />
+                              <span className="item-key">{target.identifier}</span>
+                              <span className="item-row-title">{target.title}</span>
+                            </button>
+                          ) : (
+                            <span className="item-row-link muted">Unavailable item</span>
+                          )}
+                          <button
+                            className="icon-button sm item-row-action"
+                            aria-label="Remove relationship"
+                            title="Remove relationship"
+                            disabled={saving}
+                            onClick={() =>
+                              void mutate(() => remove(`/items/${id}/relations/${relation.id}`))
+                            }
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {showRelation && (
+                    <form
+                      className="item-link-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (relationTarget)
+                          void mutate(
+                            () =>
+                              post(`/items/${id}/relations`, {
+                                targetId: relationTarget,
+                                kind: relationKind,
+                              }),
+                            () => {
+                              setShowRelation(false);
+                              setRelationTarget('');
+                            },
+                          );
+                      }}
+                    >
+                      <div className="item-link-fields">
+                        <Select
+                          className="select"
+                          aria-label="Relationship type"
+                          value={relationKind}
+                          onChange={(e) => setRelationKind(e.target.value)}
+                        >
+                          <option value="blocks">Blocks</option>
+                          <option value="blocked_by">Blocked by</option>
+                          <option value="related">Related to</option>
+                        </Select>
+                        <Select
+                          className="select"
+                          aria-label="Related work item"
+                          value={relationTarget}
+                          required
+                          onChange={(e) => setRelationTarget(e.target.value)}
+                        >
+                          <option value="">Select a work item…</option>
+                          {workItemOptions(data.items, data.projects, {
+                            projectId: item.projectId,
+                            excludeItemId: id,
+                          }).map((option) => (
+                            <option key={option.id} value={option.id}>
+                              {option.label} · {option.detail}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div className="item-link-actions">
+                        <button
+                          type="button"
+                          className="button ghost"
+                          onClick={() => setShowRelation(false)}
+                        >
+                          Cancel
+                        </button>
+                        <button className="button primary" disabled={saving || !relationTarget}>
+                          Add relationship
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </section>
+              )}
+              {(detail!.links.length > 0 || showLink || (item.externalUrl && !source)) && (
+                <section className="item-section" aria-label="Resources">
+                  <div className="item-section-heading">
+                    <h3>Resources</h3>
+                  </div>
+                  <div className="item-rows">
+                    {item.externalUrl && !source && (
+                      <a
+                        className="item-row"
+                        href={item.externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <ArrowUpRight className="item-row-icon" size={14} />
+                        <span className="item-row-title">Original issue</span>
+                      </a>
+                    )}
+                    {detail!.links.map((link) => (
+                      <div className="item-row item-resource-row" key={link.id}>
+                        <a
+                          className="item-row-link"
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <Link2 className="item-row-icon" size={14} />
+                          <span className="item-row-title">{link.title}</span>
+                          <span className="item-row-meta">
+                            {link.kind === 'confluence'
+                              ? 'Confluence'
+                              : link.kind === 'repository'
+                                ? 'Repository'
+                                : ''}
+                          </span>
+                          <ArrowUpRight className="item-row-icon" size={13} />
+                        </a>
+                        <button
+                          className="icon-button sm item-row-action"
+                          aria-label={`Remove ${link.title} link`}
+                          title="Remove resource"
+                          disabled={saving}
+                          onClick={() => void mutate(() => remove(`/links/${link.id}`))}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  {showLink && (
+                    <form
+                      className="item-link-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (linkUrl.trim() && linkTitle.trim())
+                          void mutate(
+                            () =>
+                              post('/links', {
+                                projectId: null,
+                                itemId: id,
+                                title: linkTitle.trim(),
+                                url: linkUrl.trim(),
+                                kind: linkKind,
+                              }),
+                            () => {
+                              setShowLink(false);
+                              setLinkTitle('');
+                              setLinkUrl('');
+                            },
+                          );
+                      }}
+                    >
+                      <div className="item-link-fields">
+                        <input
+                          className="input"
+                          aria-label="Resource title"
+                          placeholder="Resource title"
+                          required
+                          autoFocus
+                          value={linkTitle}
+                          onChange={(e) => setLinkTitle(e.target.value)}
+                        />
+                        <input
+                          className="input"
+                          aria-label="Resource URL"
+                          type="url"
+                          placeholder="https://…"
+                          required
+                          value={linkUrl}
+                          onChange={(e) => setLinkUrl(e.target.value)}
+                        />
+                      </div>
+                      <div className="item-link-actions">
+                        <Select
+                          className="pill"
+                          aria-label="Resource type"
+                          value={linkKind}
+                          onChange={(e) => setLinkKind(e.target.value)}
+                        >
+                          <option value="link">Link</option>
+                          <option value="confluence">Confluence</option>
+                          <option value="repository">Repository</option>
+                        </Select>
+                        <span className="item-link-spacer" />
+                        <button
+                          type="button"
+                          className="button ghost"
+                          onClick={() => setShowLink(false)}
+                        >
+                          Cancel
+                        </button>
+                        <button className="button primary" disabled={saving}>
+                          Add resource
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </section>
+              )}
+              <section className="item-activity" aria-label="Activity">
+                <div className="item-section-heading">
+                  <h3>
+                    Activity
+                    {commentCount > 0 && (
+                      <span className="item-count">
+                        {commentCount} {commentCount === 1 ? 'comment' : 'comments'}
+                      </span>
+                    )}
+                  </h3>
+                </div>
+                <ol className="item-timeline" aria-label="Activity timeline">
+                  <li className="item-event">
+                    <span className="item-event-icon">
+                      <CircleDot size={14} aria-hidden="true" />
+                    </span>
+                    <span className="item-event-text">
+                      <strong>
+                        {item.importedFrom?.authorName || creator?.name || 'A member'}
+                      </strong>{' '}
+                      created this work item{item.importedFrom && ' (imported)'}
+                    </span>
+                    <time title={fullDateTime(item.createdAt)} dateTime={item.createdAt}>
+                      {shortDate(item.createdAt)}
+                    </time>
+                  </li>
+                  {detail!.activity.map((entry) => {
+                    const user = data.users.find((u) => u.id === entry.userId);
+                    const commentProvider =
+                      entry.source?.provider === 'github' ? 'GitHub' : 'Gitea';
+                    const CommentSourceIcon =
+                      entry.source?.provider === 'github' ? GitHubIcon : GitFork;
+                    return entry.kind === 'event' ? (
+                      <li key={entry.id} className="item-event">
+                        <span className="item-event-icon">
+                          <ActivityIcon body={entry.body} />
+                        </span>
+                        <span className="item-event-text">
+                          <strong>
+                            {entry.importedFrom?.authorName || user?.name || 'A member'}
+                          </strong>{' '}
+                          {activityText(entry.body, data)}
+                          {entry.importedFrom && ' (imported)'}
+                        </span>
+                        <time title={fullDateTime(entry.createdAt)} dateTime={entry.createdAt}>
+                          {shortDate(entry.createdAt)}
+                        </time>
+                      </li>
+                    ) : (
+                      <li
+                        key={entry.id}
+                        id={`activity-${entry.id}`}
+                        className={`item-comment ${entry.id === activityId ? 'notification-target' : ''}`}
+                      >
+                        <span className="item-comment-avatar">
+                          {entry.importedFrom ? (
+                            <span className="item-source-avatar">
+                              <Download size={13} aria-hidden="true" />
+                            </span>
+                          ) : entry.source ? (
+                            <span className="item-source-avatar">
+                              <CommentSourceIcon size={13} aria-hidden="true" />
+                            </span>
+                          ) : (
+                            <Avatar user={user} size={24} />
+                          )}
+                        </span>
+                        <article className="item-comment-content">
+                          <header>
+                            <strong>
+                              {entry.importedFrom?.authorName ||
+                                entry.source?.author ||
+                                user?.name ||
+                                'A member'}
+                            </strong>
+                            {entry.importedFrom ? (
+                              <span className="item-comment-origin">Imported</span>
+                            ) : entry.source ? (
+                              <span className="item-comment-origin">{commentProvider}</span>
+                            ) : source ? (
+                              <span className="item-comment-origin">Internal note</span>
+                            ) : null}
+                            <time title={fullDateTime(entry.createdAt)} dateTime={entry.createdAt}>
+                              {shortDateTime(entry.createdAt)}
+                            </time>
+                          </header>
+                          <MarkdownBody>{entry.body}</MarkdownBody>
+                        </article>
+                      </li>
+                    );
+                  })}
+                </ol>
+                <form
+                  className="item-comment-form"
+                  aria-label={source ? 'Add an internal note' : 'Add a comment'}
+                  onSubmit={sendComment}
+                >
+                  <span className="item-comment-avatar">
+                    <Avatar user={data.user} size={24} />
+                  </span>
+                  <fieldset disabled={saving} className="item-editor-fieldset">
+                    <div className={`item-composer ${commentPreview ? 'is-preview' : ''}`}>
+                      <ImageMarkdownTextarea
+                        excludeItemId={id}
+                        projectId={item.projectId}
+                        className="item-composer-input"
                         aria-label={source ? 'Internal note' : 'Comment'}
                         placeholder={
                           source ? 'Add an internal note…' : 'Leave a comment or an update…'
                         }
-                        rows={3}
+                        rows={2}
                         data-shortcut="m"
                         value={comment}
                         setValue={setComment}
@@ -1354,33 +1466,69 @@ export default function ItemDetail({
                             void sendComment();
                           }
                         }}
-                      />
-                    )}
+                        preview={
+                          commentPreview ? (
+                            <div className="item-comment-preview" aria-label="Comment preview">
+                              {comment.trim() ? (
+                                <MarkdownBody>{comment}</MarkdownBody>
+                              ) : (
+                                <p className="muted">Nothing to preview yet.</p>
+                              )}
+                            </div>
+                          ) : undefined
+                        }
+                        leading={
+                          <div
+                            className="item-comment-mode"
+                            role="group"
+                            aria-label="Comment editor mode"
+                          >
+                            <button
+                              type="button"
+                              aria-pressed={!commentPreview}
+                              onClick={() => setCommentPreview(false)}
+                            >
+                              Write
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed={commentPreview}
+                              onClick={() => setCommentPreview(true)}
+                            >
+                              Preview
+                            </button>
+                          </div>
+                        }
+                      >
+                        <button
+                          type="submit"
+                          className="button primary"
+                          title="Send (Cmd+Enter / Ctrl+Enter)"
+                          aria-keyshortcuts="Meta+Enter Control+Enter"
+                          disabled={saving || commentUploading || !comment.trim()}
+                        >
+                          {saving ? 'Saving…' : source ? 'Add internal note' : 'Comment'}
+                          {!saving && <kbd>{formatShortcut('mod+enter')}</kbd>}
+                        </button>
+                      </ImageMarkdownTextarea>
+                    </div>
                     {source && (
                       <p className="item-comment-scope">
                         Internal notes stay in Trestl and are never posted to {providerName}.
                       </p>
                     )}
-                    <footer>
-                      <span className="muted">Markdown supported · ⌘ / Ctrl ↵</span>
-                      <button
-                        type="submit"
-                        className="button primary small"
-                        disabled={saving || commentUploading || !comment.trim()}
-                      >
-                        <Send size={12} />
-                        {saving ? 'Saving…' : source ? 'Add internal note' : 'Comment'}
-                      </button>
-                    </footer>
                   </fieldset>
-                </div>
-              </form>
-            </section>
+                </form>
+              </section>
+            </div>
           </main>
-          <aside className={`item-properties ${mobilePropertiesExpanded ? 'expanded' : ''}`}>
+          <aside
+            className={`item-properties ${mobilePropertiesExpanded ? 'expanded' : ''}`}
+            aria-label="Properties"
+          >
             {source && (
               <div className="item-repository-state">
-                <h3>Repository state</h3>
+                <h3 className="item-rail-label">Repository</h3>
                 <span className={`item-source-state ${source.state}`}>
                   <SourceIcon size={13} aria-hidden="true" />{' '}
                   {source.state === 'closed' ? 'Closed' : 'Open'} in {providerName}
@@ -1388,218 +1536,246 @@ export default function ItemDetail({
                 <p>Updated from the repository on sync.</p>
               </div>
             )}
-            <h3>
-              {source ? 'Local planning' : 'Properties'}{' '}
-              {saving && <span className="muted">Saving…</span>}
-            </h3>
-            {source && <p className="item-property-note">These attributes stay in Trestl.</p>}
-            <fieldset id={`item-properties-${id}`} disabled={saving}>
-              <Property name={source ? 'Planning status' : 'Status'}>
-                <Select
-                  shortcut="s"
-                  value={item.status}
-                  onChange={(e) => void update({ status: e.target.value as Status })}
-                >
-                  {statuses.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </Select>
-              </Property>
-              <Property name="Priority">
-                <Select
-                  shortcut="p"
-                  value={item.priority}
-                  onChange={(e) => void update({ priority: e.target.value as Priority })}
-                >
-                  {priorities.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </Select>
-              </Property>
-              <Property name="Assignee">
-                <Select
-                  shortcut="a"
-                  value={item.assigneeId || ''}
-                  onChange={(e) => void update({ assigneeId: e.target.value || null })}
-                >
-                  <option value="">Unassigned</option>
-                  {assigneeOptions(data.users, item.assigneeId).map((u) => (
-                    <option key={u.id} value={u.id} disabled={u.disabled}>
-                      {u.label}
-                    </option>
-                  ))}
-                </Select>
-              </Property>
-              <Property name="Type">
-                <Select
-                  value={item.type}
-                  onChange={(e) => void update({ type: e.target.value as ItemType })}
-                >
-                  {types.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </Select>
-              </Property>
-              <Property name="Parent">
-                <ParentSelect
-                  items={data.items}
-                  movingIds={[id]}
-                  value={item.parentId}
-                  onChange={(parentId) => void update({ parentId })}
-                  disabled={saving}
-                />
-              </Property>
-              <Property name="Project">
-                <Select
-                  shortcut="shift+p"
-                  value={item.projectId || ''}
-                  onChange={(e) => void update({ projectId: e.target.value || null })}
-                >
-                  <option value="">Personal inbox</option>
-                  {data.projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </Select>
-              </Property>
-              <Property name="Milestone">
-                <Select
-                  aria-label="Milestone"
-                  value={item.milestoneId || ''}
-                  disabled={!item.projectId}
-                  onChange={(e) => void update({ milestoneId: e.target.value || null })}
-                >
-                  <option value="">No milestone</option>
-                  {data.milestones
-                    .filter((m) => m.projectId === item.projectId)
-                    .map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.title}
+            {source && (
+              <h3 className="item-rail-label" title="These attributes stay in Trestl.">
+                Local planning
+              </h3>
+            )}
+            <fieldset id={`item-properties-${id}`} aria-busy={saving || undefined}>
+              <div className="item-property-group">
+                <Property name={source ? 'Planning status' : 'Status'}>
+                  <Select
+                    shortcut="s"
+                    value={item.status}
+                    onChange={(e) => void update({ status: e.target.value as Status })}
+                  >
+                    {statuses.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
                       </option>
                     ))}
-                </Select>
-              </Property>
-              <div className="item-property-divider" />
-              <Property name="Start date">
-                <DatePropertyInput
-                  value={item.startDate || null}
-                  onSave={(value) => void update({ startDate: value })}
-                />
-              </Property>
-              <Property name="Due date">
-                <DatePropertyInput
-                  shortcut="shift+d"
-                  value={item.dueDate}
-                  onSave={(value) => void update({ dueDate: value })}
-                />
-              </Property>
-              <Property name="Follow up">
-                <DatePropertyInput
-                  value={item.followUpDate}
-                  onSave={(value) => void update({ followUpDate: value })}
-                />
-              </Property>
-              <Property name="Repeat">
-                <Select
-                  value={item.recurrence || ''}
-                  onChange={(e) =>
-                    void update({ recurrence: (e.target.value || null) as WorkItem['recurrence'] })
-                  }
-                >
-                  <option value="">Does not repeat</option>
-                  <option value="daily">Daily</option>
-                  <option value="weekly">Weekly</option>
-                  <option value="monthly">Monthly</option>
-                </Select>
-              </Property>
-              {item.recurrence && (
-                <p className="item-property-note">
-                  Completing this item schedules the next occurrence.
-                </p>
-              )}
-              <div className="item-property-divider" />
-              <Property name="Visibility">
-                <Select
-                  value={item.visibility}
-                  onChange={(e) => void update({ visibility: e.target.value as Visibility })}
-                >
-                  <option value="workspace">Workspace</option>
-                  <option value="private">Private</option>
-                </Select>
-              </Property>
-              <div
-                className="item-tags"
-                onBlur={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget)) void saveTags();
-                }}
-              >
-                <label className="item-tag-editor">
-                  <span>Tags</span>
-                  <input
-                    data-shortcut="l"
-                    placeholder="Add tags, separated by commas"
-                    value={tagDraft}
-                    onChange={(e) => setTagDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        e.currentTarget.blur();
-                      }
-                    }}
+                  </Select>
+                </Property>
+                <Property name="Priority">
+                  <Select
+                    shortcut="p"
+                    value={item.priority}
+                    onChange={(e) => void update({ priority: e.target.value as Priority })}
+                  >
+                    {priorities.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Property>
+                <Property name="Assignee">
+                  <Select
+                    shortcut="a"
+                    value={item.assigneeId || ''}
+                    placeholder="Unassigned"
+                    icon={<UserRound size={15} />}
+                    onChange={(e) => void update({ assigneeId: e.target.value || null })}
+                  >
+                    <option value="">Unassigned</option>
+                    {assigneeOptions(data.users, item.assigneeId).map((u) => (
+                      <option key={u.id} value={u.id} disabled={u.disabled}>
+                        {u.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Property>
+              </div>
+              <div className="item-property-group">
+                <Property name="Type">
+                  <Select
+                    value={item.type}
+                    onChange={(e) => void update({ type: e.target.value as ItemType })}
+                  >
+                    {types.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Property>
+                <Property name="Project">
+                  <Select
+                    shortcut="shift+p"
+                    value={item.projectId || ''}
+                    onChange={(e) => void update({ projectId: e.target.value || null })}
+                  >
+                    <option value="">Personal inbox</option>
+                    {data.projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Property>
+                <Property name="Milestone">
+                  <Select
+                    aria-label="Milestone"
+                    value={item.milestoneId || ''}
+                    placeholder="No milestone"
+                    disabled={!item.projectId}
+                    onChange={(e) => void update({ milestoneId: e.target.value || null })}
+                  >
+                    <option value="">No milestone</option>
+                    {data.milestones
+                      .filter((m) => m.projectId === item.projectId)
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.title}
+                        </option>
+                      ))}
+                  </Select>
+                </Property>
+                <Property name="Parent">
+                  <ParentSelect
+                    items={data.items}
+                    movingIds={[id]}
+                    value={item.parentId}
+                    onChange={(parentId) => void update({ parentId })}
                   />
-                </label>
-                <div className="item-tag-list">
-                  {item.labels.map((tag) => (
-                    <span className="item-tag" key={tag}>
-                      <span className="item-tag-name">{tag}</span>
-                      <button
-                        type="button"
-                        aria-label={`Remove tag ${tag}`}
-                        title={`Remove tag ${tag}`}
-                        onClick={() => void saveTags(tag)}
-                      >
-                        <X size={12} aria-hidden="true" />
-                      </button>
+                </Property>
+              </div>
+              <div className="item-property-group">
+                <Property name="Start date">
+                  <DateField
+                    aria-label="Start date"
+                    placeholder="No start date"
+                    icon={false}
+                    value={item.startDate || ''}
+                    rangeStart={item.startDate || undefined}
+                    rangeEnd={item.dueDate || undefined}
+                    onChange={(value) => void update({ startDate: value || null })}
+                  />
+                </Property>
+                <Property name="Due date">
+                  <DateField
+                    aria-label="Due date"
+                    placeholder="No due date"
+                    icon={false}
+                    className={dueClass(item)}
+                    data-shortcut="shift+d"
+                    value={item.dueDate || ''}
+                    rangeStart={item.startDate || undefined}
+                    rangeEnd={item.dueDate || undefined}
+                    onChange={(value) => void update({ dueDate: value || null })}
+                  />
+                </Property>
+                <Property name="Follow up">
+                  <DateField
+                    aria-label="Follow up"
+                    placeholder="No follow-up"
+                    icon={false}
+                    value={item.followUpDate || ''}
+                    onChange={(value) => void update({ followUpDate: value || null })}
+                  />
+                </Property>
+                <Property name="Repeat">
+                  <Select
+                    value={item.recurrence || ''}
+                    placeholder="Does not repeat"
+                    onChange={(e) =>
+                      void update({
+                        recurrence: (e.target.value || null) as WorkItem['recurrence'],
+                      })
+                    }
+                  >
+                    <option value="">Does not repeat</option>
+                    <option value="daily">Daily</option>
+                    <option value="weekly">Weekly</option>
+                    <option value="monthly">Monthly</option>
+                  </Select>
+                </Property>
+                {item.recurrence && (
+                  <p className="item-property-note">
+                    Completing this item schedules the next occurrence.
+                  </p>
+                )}
+              </div>
+              <div className="item-property-group">
+                <Property name="Visibility">
+                  <Select
+                    value={item.visibility}
+                    onChange={(e) => void update({ visibility: e.target.value as Visibility })}
+                  >
+                    <option value="workspace">Workspace</option>
+                    <option value="private">Private</option>
+                  </Select>
+                </Property>
+                <div
+                  className="item-property item-tags"
+                  data-property="Tags"
+                  onBlur={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget)) void saveTags();
+                  }}
+                >
+                  <label className="item-property-label" htmlFor={`item-tags-${id}`}>
+                    Tags
+                  </label>
+                  <div className="item-tag-list">
+                    {item.labels.map((tag) => (
+                      <Tag key={tag} name={tag} size="md" onRemove={() => void saveTags(tag)} />
+                    ))}
+                    <span className="tag-add">
+                      <Plus size={14} aria-hidden="true" />
+                      <input
+                        id={`item-tags-${id}`}
+                        className="item-tag-input"
+                        data-shortcut="l"
+                        placeholder="Add tag"
+                        title="Add tags, separated by commas"
+                        value={tagDraft}
+                        onChange={(e) => setTagDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            e.currentTarget.blur();
+                          }
+                        }}
+                      />
                     </span>
-                  ))}
+                  </div>
                 </div>
               </div>
             </fieldset>
             <button
-              className="mobile-property-toggle text-button"
+              className="mobile-property-toggle button ghost sm"
               aria-expanded={mobilePropertiesExpanded}
               aria-controls={`item-properties-${id}`}
               onClick={() => setMobilePropertiesExpanded((value) => !value)}
             >
               {mobilePropertiesExpanded ? 'Fewer properties' : 'More properties'}
             </button>
-            <div className="item-property-divider" />
-            <button className="item-rail-action" onClick={() => setShowRelation(true)}>
-              <Plus size={14} />
-              Add relationship
-            </button>
-            <button className="item-rail-action" onClick={() => setShowLink(true)}>
-              <Link2 size={14} />
-              Add resource
-            </button>
-            <p className="item-created-note">
-              Created {shortDate(item.createdAt)}
-              <br />
-              Updated {shortDate(item.updatedAt)}
+            <div className="item-rail-actions">
+              <button className="item-rail-action" onClick={() => setShowRelation(true)}>
+                <Plus size={14} />
+                Add relationship
+              </button>
+              <button className="item-rail-action" onClick={() => setShowLink(true)}>
+                <Link2 size={14} />
+                Add resource
+              </button>
+            </div>
+            <dl className="item-created-note">
+              <div>
+                <dt>Created</dt>
+                <dd>{shortDate(item.createdAt)}</dd>
+              </div>
+              <div>
+                <dt>Updated</dt>
+                <dd>{shortDate(item.updatedAt)}</dd>
+              </div>
               {item.importedFrom?.identifier && (
-                <>
-                  <br />
-                  Imported from {item.importedFrom.identifier}
-                </>
+                <div>
+                  <dt>Imported from</dt>
+                  <dd>{item.importedFrom.identifier}</dd>
+                </div>
               )}
-            </p>
+            </dl>
             {confirmDelete ? (
               <div className="item-delete-confirm" role="alert">
                 <strong>Delete {item.identifier}?</strong>
@@ -1613,7 +1789,7 @@ export default function ItemDetail({
                     Cancel
                   </button>
                   <button
-                    className="button small danger"
+                    className="button small danger solid"
                     disabled={saving}
                     onClick={() => void deleteItem()}
                   >
@@ -1626,7 +1802,7 @@ export default function ItemDetail({
                 className="item-rail-action item-delete-action"
                 onClick={() => setConfirmDelete(true)}
               >
-                <Trash2 size={13} />
+                <Trash2 size={14} />
                 Delete work item
               </button>
             )}
@@ -1644,6 +1820,7 @@ export default function ItemDetail({
   );
   return presentation === 'page' ? (
     <ItemPage title={frameTitle} onClose={close} className="item-detail-page">
+      <div className="item-sheet-header">{header}</div>
       {body}
     </ItemPage>
   ) : (
@@ -1652,7 +1829,10 @@ export default function ItemDetail({
       onClose={close}
       wide
       className={`item-detail-modal ${uiPreferences.itemLayout === 'centered' ? 'item-detail-centered' : ''}`}
+      header={header}
+      headerClassName="item-sheet-header"
       initialFocus="panel"
+      exitKind="item-sheet"
     >
       {body}
     </Modal>

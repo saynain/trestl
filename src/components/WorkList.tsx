@@ -12,23 +12,36 @@ import {
   saveBoardPreferences,
   type BoardPreferences,
 } from '../lib/board';
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Disclosure } from './Disclosure';
+import { captureFlip, layoutRect, playFlip, type FlipSnapshot } from '../lib/motion';
+import { followGhost, liftGhost, settleGhost, type BoardGhost } from '../lib/board-motion';
+import { useGroupMoveMotion, useNewItemWash } from '../lib/list-motion';
 import { buildWorkTree, flattenWorkTree } from '../lib/work-tree';
 import './work-tree.css';
+import './worklist.css';
 import {
   Search,
   SlidersHorizontal,
-  ChevronDown,
   ChevronRight,
   Plus,
   CalendarDays,
   LockKeyhole,
   ListFilter,
+  ListChecks,
+  ListTree,
   BookmarkPlus,
   X,
-  Layers,
   Tag,
   GripVertical,
+  CircleDot,
+  SignalHigh,
+  UserRound,
+  Shapes,
+  Milestone,
+  GitBranch,
+  Rows3,
+  Settings2,
 } from 'lucide-react';
 import type { Priority, Status, WorkItem } from '../../shared/types';
 import { useApp } from '../lib/context';
@@ -47,7 +60,7 @@ import {
   statuses,
   today,
 } from '../lib/model';
-import { Avatar, EmptyState, Modal, PriorityIcon, StatusIcon } from './ui';
+import { Avatar, EmptyState, Modal, PriorityIcon, StatusIcon, TagDot, TagList } from './ui';
 import { SourceBadge } from './SourceBadge';
 interface Props {
   items: WorkItem[];
@@ -125,6 +138,19 @@ export default function WorkList({
   const [dropTarget, setDropTarget] = useState<{ status: Status; beforeId: string | null } | null>(
     null,
   );
+  // Board motion: the card shown at its new place while the move saves, the card whose
+  // dragged copy is still settling, the column that just received a card, and FLIP state.
+  const [pendingMove, setPendingMove] = useState<{
+    id: string;
+    status: Status;
+    beforeId: string | null;
+  } | null>(null);
+  const [settling, setSettling] = useState<string | null>(null);
+  const dropTargetRef = useRef<{ status: Status; beforeId: string | null } | null>(null);
+  const [landed, setLanded] = useState<string | null>(null);
+  const ghost = useRef<BoardGhost | null>(null);
+  const flipBefore = useRef<FlipSnapshot | null>(null);
+  const settleRequest = useRef<BoardGhost | null>(null);
   function customizeBoard(value: BoardPreferences) {
     setBoardPreferences(value);
     saveBoardPreferences(boardKey, value);
@@ -324,14 +350,47 @@ export default function WorkList({
               ? showDone || g.id === statusFilter || !['done', 'canceled'].includes(g.id)
               : g.items.length > 0,
           );
+  // While a card is dragged or saving, show it where it will land; the rest make room.
+  const boardMove = board
+    ? (pendingMove ?? (dragging && dropTarget ? { id: dragging, ...dropTarget } : null))
+    : null;
+  const movedCard = boardMove && groups.flatMap((g) => g.items).find((i) => i.id === boardMove.id);
+  const boardGroups =
+    boardMove && movedCard && groups.some((g) => g.id === boardMove.status)
+      ? groups.map((g) => {
+          const rest = g.items.filter((i) => i.id !== boardMove.id);
+          if (g.id !== boardMove.status) return { ...g, items: rest };
+          const index = boardMove.beforeId
+            ? rest.findIndex((i) => i.id === boardMove.beforeId)
+            : -1;
+          rest.splice(index < 0 ? rest.length : index, 0, {
+            ...movedCard,
+            status: boardMove.status,
+          });
+          return { ...g, items: rest };
+        })
+      : groups;
+  const rowGroups = new Map<string, string>();
+  if (!board)
+    for (const group of groups)
+      if (!collapsed.has(group.id))
+        for (const item of group.items) rowGroups.set(item.id, group.id);
+  useGroupMoveMotion(
+    listRef,
+    rowGroups,
+    new Set(groups.filter((group) => !collapsed.has(group.id)).map((group) => group.id)),
+    `${board}|${groupBy}|${treeFilterKey}|${showDone}`,
+  );
+  useNewItemWash(listRef, items, data.user.id);
   function pointerTarget(x: number, y: number, draggedId: string) {
     const column = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-board-status]');
     if (!column || !listRef.current?.contains(column)) return null;
     const cards = Array.from(column.querySelectorAll<HTMLElement>('[data-item-id]')).filter(
       (card) => card.dataset.itemId !== draggedId,
     );
+    // Layout positions, not on-screen ones: cards may be mid-way through making room.
     const before = cards.find((card) => {
-      const rect = card.getBoundingClientRect();
+      const rect = layoutRect(card);
       return y < rect.top + rect.height / 2;
     });
     return {
@@ -339,9 +398,15 @@ export default function WorkList({
       beforeId: before?.dataset.itemId || null,
     };
   }
+  function captureBoard() {
+    flipBefore.current = captureFlip(listRef.current, '.board-card', 'itemId');
+  }
   async function moveCard(item: WorkItem, status: Status, beforeId: string | null) {
     const updates = boardMoveUpdates(items, item, status, beforeId);
     if (!updates.length || !beginWrite()) return;
+    // Show the card at its new place right away; the saved order replaces the preview.
+    captureBoard();
+    setPendingMove({ id: item.id, status, beforeId });
     try {
       const result = await post<{ data: WorkItem[] }>('/items/batch', {
         updates: updates.map((entry) => ({
@@ -365,6 +430,8 @@ export default function WorkList({
       await reportWriteError(error);
     } finally {
       finishWrite();
+      captureBoard();
+      setPendingMove(null);
     }
   }
   useEffect(() => {
@@ -375,8 +442,23 @@ export default function WorkList({
       if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
         drag.moved = true;
         if (drag.kind === 'card') {
-          setDragging(drag.id);
-          setDropTarget(pointerTarget(e.clientX, e.clientY, drag.id));
+          if (!ghost.current) {
+            const card = listRef.current?.querySelector<HTMLElement>(
+              `.board-card[data-item-id="${CSS.escape(drag.id)}"]`,
+            );
+            // WebKit starts a text selection on press; drop it once this is a drag.
+            window.getSelection()?.removeAllRanges();
+            if (card) ghost.current = liftGhost(card, drag.x, drag.y);
+            setDragging(drag.id);
+          }
+          if (ghost.current) followGhost(ghost.current, e.clientX, e.clientY);
+          const target = pointerTarget(e.clientX, e.clientY, drag.id);
+          const current = dropTargetRef.current;
+          if (target?.status !== current?.status || target?.beforeId !== current?.beforeId) {
+            dropTargetRef.current = target;
+            captureBoard();
+            setDropTarget(target);
+          }
         } else setColumnDragging(drag.id);
         document.body.classList.add('board-dragging');
         const bounds = listRef.current?.getBoundingClientRect();
@@ -389,10 +471,18 @@ export default function WorkList({
     const end = (e: PointerEvent) => {
       const drag = pointerDrag.current;
       pointerDrag.current = null;
+      const lifted = ghost.current;
+      ghost.current = null;
+      dropTargetRef.current = null;
       setDragging(null);
       setColumnDragging(null);
       setDropTarget(null);
       document.body.classList.remove('board-dragging');
+      if (lifted && drag) {
+        // Keep the placeholder until the copy has settled onto it.
+        settleRequest.current = lifted;
+        setSettling(drag.id);
+      }
       if (e.type === 'pointercancel' || !drag?.moved) return;
       suppressClick.current = true;
       window.setTimeout(() => {
@@ -407,6 +497,7 @@ export default function WorkList({
         });
       } else {
         const item = items.find((entry) => entry.id === drag.id);
+        if (item && item.status !== target.status) setLanded(target.status);
         if (item) void moveCard(item, target.status, target.beforeId);
       }
     };
@@ -420,6 +511,40 @@ export default function WorkList({
       document.body.classList.remove('board-dragging');
     };
   }, [board, items, boardPreferences, saving]);
+  useLayoutEffect(() => {
+    if (flipBefore.current) {
+      playFlip(listRef.current, '.board-card', 'itemId', flipBefore.current, {
+        // The slot appears in a new column instead of sliding across the board.
+        crossAxis: false,
+      });
+      flipBefore.current = null;
+    }
+    const lifted = settleRequest.current;
+    if (lifted) {
+      settleRequest.current = null;
+      const id = settling;
+      const target = id
+        ? listRef.current?.querySelector<HTMLElement>(
+            `.board-card[data-item-id="${CSS.escape(id)}"]`,
+          )
+        : null;
+      settleGhost(lifted, target ?? null, () =>
+        setSettling((current) => (current === id ? null : current)),
+      );
+    }
+  });
+  useEffect(() => {
+    if (!landed) return;
+    const timer = window.setTimeout(() => setLanded(null), 700);
+    return () => window.clearTimeout(timer);
+  }, [landed]);
+  useEffect(
+    () => () => {
+      ghost.current?.outer.remove();
+      settleRequest.current?.outer.remove();
+    },
+    [],
+  );
   function activeRow() {
     const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(
       '[data-item-id]',
@@ -656,6 +781,103 @@ export default function WorkList({
       setSaving(false);
     }
   }
+  function clearFilters() {
+    setStatusFilter('');
+    setPriorityFilter('');
+    setAssigneeFilter('');
+    setTypeFilter('');
+    setMilestoneFilter('');
+    setSourceFilter('');
+    setTagFilter('');
+    setHierarchyFilter('');
+    setParentFilter('');
+  }
+  const typeNames: Record<string, string> = {
+    task: 'Task',
+    bug: 'Bug',
+    idea: 'Idea',
+    followup: 'Follow-up',
+  };
+  const hierarchyNames: Record<string, string> = {
+    'top-level': 'Top level only',
+    'has-subtasks': 'Has subtasks',
+  };
+  const activeFilters = [
+    statusFilter && {
+      id: 'status',
+      label: 'Status',
+      value: statuses.find((s) => s.id === statusFilter)?.name || statusFilter,
+      clear: () => setStatusFilter(''),
+    },
+    priorityFilter && {
+      id: 'priority',
+      label: 'Priority',
+      value: priorities.find((p) => p.id === priorityFilter)?.name || priorityFilter,
+      clear: () => setPriorityFilter(''),
+    },
+    assigneeFilter && {
+      id: 'assignee',
+      label: 'Assignee',
+      value:
+        assigneeFilter === 'me'
+          ? 'Me'
+          : data.users.find((u) => u.id === assigneeFilter)?.name || 'Unknown person',
+      clear: () => setAssigneeFilter(''),
+    },
+    typeFilter && {
+      id: 'type',
+      label: 'Type',
+      value: typeNames[typeFilter] || typeFilter,
+      clear: () => setTypeFilter(''),
+    },
+    tagFilter && {
+      id: 'tag',
+      label: 'Tag',
+      value: tagFilter === 'untagged' ? 'No tags' : tag,
+      clear: () => setTagFilter(''),
+    },
+    milestoneFilter && {
+      id: 'milestone',
+      label: 'Milestone',
+      value:
+        milestoneFilter === 'null'
+          ? 'No milestone'
+          : data.milestones.find((m) => m.id === milestoneFilter)?.title || 'Unknown milestone',
+      clear: () => setMilestoneFilter(''),
+    },
+    sourceFilter && {
+      id: 'source',
+      label: 'Source',
+      value:
+        sourceFilter === 'native'
+          ? 'Trestl'
+          : sourceFilter === 'gitea'
+            ? 'Gitea'
+            : sourceFilter === 'github'
+              ? 'GitHub'
+              : repositories.find((s) => sourceFilter === `integration:${s.integrationId}`)
+                  ?.repository || 'Saved repository',
+      clear: () => setSourceFilter(''),
+    },
+    hierarchyFilter && {
+      id: 'hierarchy',
+      label: 'Hierarchy',
+      value:
+        hierarchyFilter === 'subtasks'
+          ? `Subtasks of ${data.items.find((item) => item.id === parentFilter)?.identifier || '…'}`
+          : hierarchyNames[hierarchyFilter] || hierarchyFilter,
+      clear: () => {
+        setHierarchyFilter('');
+        setParentFilter('');
+      },
+    },
+  ].filter(Boolean) as { id: string; label: string; value: string; clear: () => void }[];
+  function addToGroup(groupId: string) {
+    createItem(
+      groupBy === 'project' ? (groupId === 'inbox' ? null : groupId) : projectId,
+      groupBy === 'status' ? (groupId as Status) : 'todo',
+    );
+  }
   function statusControl(item: WorkItem) {
     return (
       <span className="inline-control status-control" onClick={(e) => e.stopPropagation()}>
@@ -676,6 +898,10 @@ export default function WorkList({
       </span>
     );
   }
+  function dateClass(item: WorkItem) {
+    if (overdue(item)) return 'overdue';
+    return item[dateField] === today() && !isDone(item) ? 'due-today' : '';
+  }
   function itemRow({
     node,
     depth,
@@ -685,9 +911,10 @@ export default function WorkList({
   }: ReturnType<typeof flattenWorkTree>[number]) {
     const { item } = node;
     const expanded = expandedItems.has(item.id);
+    const assignee = data.users.find((u) => u.id === item.assigneeId);
     return (
       <div
-        className={`work-row work-tree-row ${depth ? 'work-tree-child' : ''} ${!node.matches && treeFiltered ? 'work-tree-context' : ''}`}
+        className={`work-row ${depth ? 'is-child' : ''} ${!node.matches && treeFiltered ? 'is-context' : ''}`}
         key={item.id}
         data-item-id={item.id}
         data-tree-parent={parentId}
@@ -713,11 +940,11 @@ export default function WorkList({
           }
         }}
       >
-        <div className="work-tree-main">
+        <div className="work-row-main" data-tag-scope>
           {selecting && (
             <input
               type="checkbox"
-              className="hierarchy-select"
+              className="work-row-check"
               aria-label={`Select ${item.identifier}`}
               checked={selected.has(item.id)}
               onClick={(event) => event.stopPropagation()}
@@ -748,63 +975,55 @@ export default function WorkList({
                 toggleItem(item.id);
               }}
             >
-              {expanded && node.children.length ? (
-                <ChevronDown size={14} />
-              ) : (
-                <ChevronRight size={14} />
-              )}
+              <ChevronRight size={14} className="disclosure-chevron" />
             </button>
           ) : (
             <span className="tree-spacer" aria-hidden="true" />
           )}
           {statusControl(item)}
           <span className="item-identifier">{item.identifier}</span>
-          <div className={`item-name ${item.source ? 'has-source' : ''}`}>
-            <div className="item-title-line">
-              <span className={isDone(item) ? 'completed-title' : ''}>{item.title}</span>
-              {node.childCount > 0 && (
-                <button
-                  className="tree-toggle tree-count"
-                  aria-label={`${node.completedChildren} of ${node.childCount} subtasks completed for ${item.identifier}`}
-                  aria-expanded={node.children.length ? expanded : undefined}
-                  disabled={!node.children.length}
-                  title={`${node.completedChildren} of ${node.childCount} subtasks completed${treeFiltered ? ` · ${node.children.length} shown by filters` : ''}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    toggleItem(item.id);
-                  }}
-                >
-                  {node.completedChildren}/{node.childCount} subtasks done
-                </button>
-              )}
-              {item.visibility === 'private' && <LockKeyhole size={12} className="muted" />}
-              <span className="row-labels">
-                {item.labels.slice(0, 2).map((label) => (
-                  <span
-                    key={label}
-                    className={`label-tag label-${label.toLowerCase().replace(/[^a-z]/g, '')}`}
-                  >
-                    {label}
-                  </span>
-                ))}
-              </span>
-            </div>
+          <span className={`work-row-title ${isDone(item) ? 'completed-title' : ''}`}>
+            {item.title}
+          </span>
+          {node.childCount > 0 && (
+            <button
+              className="tree-toggle tree-count"
+              aria-label={`${node.completedChildren} of ${node.childCount} subtasks completed for ${item.identifier}`}
+              aria-expanded={node.children.length ? expanded : undefined}
+              disabled={!node.children.length}
+              title={`${node.completedChildren} of ${node.childCount} subtasks completed${treeFiltered ? ` · ${node.children.length} shown by filters` : ''}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                toggleItem(item.id);
+              }}
+            >
+              <ListTree size={12} aria-hidden="true" />
+              {node.completedChildren}/{node.childCount}
+            </button>
+          )}
+          {item.visibility === 'private' && (
+            <LockKeyhole size={12} className="work-row-lock" aria-label="Private" />
+          )}
+          <span className="work-row-meta">
+            <TagList tags={item.labels} />
             <SourceBadge item={item} />
             {depth > 0 && (
-              <span className="tree-status">
+              <span className="sr-only">
                 {statuses.find((status) => status.id === item.status)?.name}
               </span>
             )}
             {!node.matches && treeFiltered && (
               <span className="tree-context-label">Parent context</span>
             )}
-          </div>
+          </span>
         </div>
         <span className="inline-control priority-cell" onClick={(e) => e.stopPropagation()}>
           <PriorityIcon priority={item.priority} />
-          <span className="priority-name">
-            {priorities.find((p) => p.id === item.priority)?.name}
-          </span>
+          {item.priority !== 'none' && (
+            <span className="priority-name">
+              {priorities.find((p) => p.id === item.priority)?.name}
+            </span>
+          )}
           <Select
             disabled={saving}
             shortcut="p"
@@ -819,8 +1038,11 @@ export default function WorkList({
             ))}
           </Select>
         </span>
-        <span className="inline-control assignee-cell" onClick={(e) => e.stopPropagation()}>
-          <Avatar user={data.users.find((u) => u.id === item.assigneeId)} />
+        <span
+          className={`inline-control assignee-cell ${assignee ? '' : 'unassigned'}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Avatar user={assignee} size={20} />
           <Select
             disabled={saving}
             shortcut="a"
@@ -836,381 +1058,475 @@ export default function WorkList({
             ))}
           </Select>
         </span>
-        <span className={`due-cell ${overdue(item) ? 'overdue' : ''}`}>
-          {item[dateField] ? (
-            <>
-              <CalendarDays size={12} />
-              {shortDate(item[dateField])}
-            </>
-          ) : (
-            <span className="empty-date">—</span>
-          )}
+        <span className={`work-row-date ${dateClass(item)}`}>
+          {item[dateField] ? shortDate(item[dateField]) : ''}
+        </span>
+        <span className="work-row-actions">
           <HierarchyMenu
             item={item}
             disabled={saving}
             onParent={() => setParentTargets([item])}
             onClear={() => void setParentForItems([item], null)}
+            onUpdate={(fields) => update(item, fields)}
           />
         </span>
       </div>
     );
   }
+  const filtered = filterCount > 0 || !!search.trim();
+  const scope = baseFilters.scope;
+  const newItemButton = (
+    <button className="button" onClick={() => createItem(projectId)}>
+      <Plus size={15} />
+      New item
+      <kbd>C</kbd>
+    </button>
+  );
+  const emptyState = board ? (
+    <EmptyState
+      title="No visible columns"
+      description="Choose the columns to show in Customize board."
+      action={
+        <button className="button" onClick={() => setBoardSettingsOpen(true)}>
+          Customize board
+        </button>
+      }
+    />
+  ) : items.length && filtered ? (
+    <EmptyState
+      title="No matching work items"
+      description="Try another search or clear the filters."
+      action={
+        <button
+          className="button"
+          onClick={() => {
+            clearFilters();
+            setSearch('');
+          }}
+        >
+          Clear filters
+        </button>
+      }
+    />
+  ) : items.length && !showDone ? (
+    <EmptyState
+      title="Everything here is done"
+      description="Completed items are hidden."
+      action={
+        <button className="button" onClick={() => setShowDone(true)}>
+          Show completed items
+        </button>
+      }
+    />
+  ) : (
+    <EmptyState
+      title={
+        scope === 'inbox'
+          ? 'Inbox is empty'
+          : scope === 'my-work'
+            ? 'Nothing assigned to you'
+            : 'No work items yet'
+      }
+      action={newItemButton}
+    />
+  );
   return (
     <div
-      className={`work-view ${selecting ? 'hierarchy-selecting' : ''} ${board ? 'board-view' : ''} ${board && boardPreferences.compact ? 'board-compact' : ''}`}
+      className={`work-view ${board ? 'board-view' : 'list-view'} ${selecting ? 'is-selecting' : ''} ${activeFilters.length ? 'has-filter-chips' : ''} ${board && boardPreferences.compact ? 'board-compact' : ''}`}
     >
-      <div className="work-toolbar">
-        <div className="popover-parent">
-          <button
-            ref={filterTrigger}
-            title="Filter (F)"
-            className={`button ${filterCount ? 'filter-active' : ''}`}
-            onClick={() => {
-              setFilterOpen(!filterOpen);
-              setDisplayOpen(false);
-            }}
-          >
-            <ListFilter size={15} />
-            Filter{filterCount > 0 && <span className="filter-number">{filterCount}</span>}
-          </button>
-          {filterOpen && (
-            <>
-              <button
-                className="popover-dismiss"
-                aria-label="Close filters"
-                onClick={() => setFilterOpen(false)}
-              />
-              <div
-                ref={filterPanel}
-                className="popover filter-popover"
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setFilterOpen(false);
-                    filterTrigger.current?.focus();
-                  }
-                }}
-              >
-                <h4>Filter work items</h4>
-                <label className="field">
-                  Hierarchy
-                  <Select
-                    className="select"
-                    value={hierarchyFilter}
-                    onChange={(event) => setHierarchyFilter(event.target.value)}
-                  >
-                    <option value="">All levels</option>
-                    <option value="top-level">Top level only</option>
-                    <option value="has-subtasks">Has subtasks</option>
-                    <option value="subtasks">Subtasks of…</option>
-                  </Select>
-                </label>
-                {hierarchyFilter === 'subtasks' && (
-                  <label className="field">
-                    Subtasks of
-                    <Select
-                      className="select"
-                      searchable
-                      aria-label="Subtasks of"
-                      value={parentFilter}
-                      onChange={(event) => setParentFilter(event.target.value)}
-                    >
-                      <option value="">Choose a parent…</option>
-                      {data.items
-                        .filter((item) => progress.has(item.id))
-                        .map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.identifier} · {item.title}
-                          </option>
-                        ))}
-                      {parentFilter &&
-                        !data.items.some(
-                          (item) => item.id === parentFilter && progress.has(item.id),
-                        ) && <option value={parentFilter}>Saved parent (no subtasks here)</option>}
-                    </Select>
-                  </label>
-                )}
-                <label className="field">
-                  Tag
-                  <Select
-                    className="select"
-                    value={tagFilter}
-                    onChange={(e) => setTagFilter(e.target.value)}
-                  >
-                    <option value="">All tags</option>
-                    <option value="untagged">No tags</option>
-                    {tagOptions.map((group) => (
-                      <option key={group.id} value={group.id}>
-                        {group.name}
-                      </option>
-                    ))}
-                    {tag && !tagOptions.some((group) => group.id === tagFilter) && (
-                      <option value={tagFilter}>{tag} (no items here)</option>
-                    )}
-                  </Select>
-                </label>
-                <label className="field">
-                  Source
-                  <Select
-                    className="select"
-                    value={sourceFilter}
-                    onChange={(e) => setSourceFilter(e.target.value)}
-                  >
-                    <option value="">All sources</option>
-                    <option value="native">Native · Trestl</option>
-                    <option value="gitea">Gitea</option>
-                    <option value="github">GitHub</option>
-                    <optgroup label="Repositories">
-                      {repositories.map((source) => (
-                        <option
-                          key={source.integrationId}
-                          value={`integration:${source.integrationId}`}
-                        >
-                          {source.repository} · {new URL(source.url).host}
-                        </option>
-                      ))}
-                    </optgroup>
-                    {sourceFilter.startsWith('integration:') &&
-                      !repositories.some(
-                        (source) => sourceFilter === `integration:${source.integrationId}`,
-                      ) && <option value={sourceFilter}>Saved repository (no items here)</option>}
-                  </Select>
-                </label>
-                <label className="field">
-                  Milestone
-                  <Select
-                    value={milestoneFilter}
-                    onChange={(e) => setMilestoneFilter(e.target.value)}
-                  >
-                    <option value="">All milestones</option>
-                    <option value="null">No milestone</option>
-                    {data.milestones
-                      .filter(
-                        (m) =>
-                          !projectId ||
-                          m.projectId === projectId ||
-                          items.some((item) => item.projectId === m.projectId),
-                      )
-                      .map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.title} · {data.projects.find((p) => p.id === m.projectId)?.name}
-                        </option>
-                      ))}
-                  </Select>
-                </label>
-                <label className="field">
-                  Status
-                  <Select
-                    className="select"
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                  >
-                    <option value="">All statuses</option>
-                    {statuses.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                <label className="field">
-                  Priority
-                  <Select
-                    className="select"
-                    value={priorityFilter}
-                    onChange={(e) => setPriorityFilter(e.target.value)}
-                  >
-                    <option value="">All priorities</option>
-                    {priorities.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                <label className="field">
-                  Assignee
-                  <Select
-                    className="select"
-                    value={assigneeFilter}
-                    onChange={(e) => setAssigneeFilter(e.target.value)}
-                  >
-                    <option value="">Anyone</option>
-                    <option value="me">Assigned to me</option>
-                    {data.users.map((u) => (
-                      <option value={u.id} key={u.id}>
-                        {u.name}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                <label className="field">
-                  Type
-                  <Select
-                    className="select"
-                    value={typeFilter}
-                    onChange={(e) => setTypeFilter(e.target.value)}
-                  >
-                    <option value="">All types</option>
-                    <option value="task">Task</option>
-                    <option value="bug">Bug</option>
-                    <option value="idea">Idea</option>
-                    <option value="followup">Follow-up</option>
-                  </Select>
-                </label>
+      <div className="work-head">
+        <div className="work-toolbar">
+          <div className="popover-parent">
+            <button
+              ref={filterTrigger}
+              title="Filter (F)"
+              className="button ghost work-filter-button"
+              aria-expanded={filterOpen}
+              onClick={() => {
+                setFilterOpen(!filterOpen);
+                setDisplayOpen(false);
+              }}
+            >
+              <ListFilter size={15} />
+              <span className="work-toolbar-label">Filter</span>
+              {filterCount > 0 && <span className="work-filter-count">{filterCount}</span>}
+            </button>
+            {filterOpen && (
+              <>
                 <button
-                  className="button ghost"
-                  onClick={() => {
-                    setStatusFilter('');
-                    setPriorityFilter('');
-                    setAssigneeFilter('');
-                    setTypeFilter('');
-                    setMilestoneFilter('');
-                    setSourceFilter('');
-                    setTagFilter('');
-                    setHierarchyFilter('');
-                    setParentFilter('');
+                  className="popover-dismiss"
+                  aria-label="Close filters"
+                  onClick={() => setFilterOpen(false)}
+                />
+                <div
+                  ref={filterPanel}
+                  className="popover work-menu work-filter-menu"
+                  role="group"
+                  aria-label="Filter work items"
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setFilterOpen(false);
+                      filterTrigger.current?.focus();
+                    }
                   }}
                 >
-                  Clear filters
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-        <label className="list-search">
-          <Search size={15} />
-          <input
-            ref={searchInput}
-            aria-label="Search work items"
-            placeholder="Search work items…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                setSearch('');
-                event.currentTarget.blur();
-              }
-            }}
-          />
-          {search ? (
-            <button onClick={() => setSearch('')} aria-label="Clear search">
-              <X size={13} />
-            </button>
-          ) : (
-            <kbd>{formatShortcut('mod+f')}</kbd>
-          )}
-        </label>
-        <div className="toolbar-spacer" />
-        {!board && (
-          <button
-            className="button selection-toggle"
-            title={selecting ? 'Done selecting' : 'Select items'}
-            aria-label={selecting ? 'Done selecting' : 'Select items'}
-            aria-pressed={selecting}
-            onClick={() => {
-              setSelecting(!selecting);
-              setSelected(new Set());
-            }}
-          >
-            <ListFilter size={14} aria-hidden="true" />
-            <span>{selecting ? 'Done selecting' : 'Select items'}</span>
-          </button>
-        )}
-        <button
-          className="icon-button save-view-button"
-          title="Save view"
-          aria-label="Save view"
-          onClick={() => setSaveOpen(true)}
-        >
-          <BookmarkPlus size={17} />
-        </button>
-        {!board && (
-          <label className="group-select">
-            <span>Group by:</span>
-            <Select
-              aria-label="Group by"
-              value={groupBy}
-              onChange={(e) => setGroupBy(e.target.value)}
-            >
-              {groupingOptions.map((group) => (
-                <option key={group.id} value={group.id}>
-                  {group.name}
-                </option>
-              ))}
-            </Select>
-            <ChevronDown size={13} />
-          </label>
-        )}
-        {board && (
-          <button
-            className="button board-customize-button"
-            title="Customize board"
-            aria-label="Customize board"
-            onClick={() => setBoardSettingsOpen(true)}
-          >
-            <SlidersHorizontal size={14} />
-            <span>Customize board</span>
-          </button>
-        )}
-        <div className="popover-parent">
-          <button
-            className="button display-button"
-            ref={displayTrigger}
-            aria-label="Display"
-            onClick={() => {
-              setDisplayOpen(!displayOpen);
-              setFilterOpen(false);
-            }}
-          >
-            <SlidersHorizontal size={14} />
-            <span>Display</span>
-            <ChevronDown size={12} />
-          </button>
-          {displayOpen && (
-            <>
-              <button
-                className="popover-dismiss"
-                aria-label="Close display options"
-                onClick={() => setDisplayOpen(false)}
-              />
-              <div className="popover display-popover">
-                {!board && (
-                  <label className="field">
-                    Group by
-                    <Select value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>
-                      {groupingOptions.map((group) => (
+                  <label className="work-menu-row">
+                    <span className="work-menu-label">
+                      <CircleDot size={15} aria-hidden="true" />
+                      Status
+                    </span>
+                    <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                      <option value="">All statuses</option>
+                      {statuses.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <label className="work-menu-row">
+                    <span className="work-menu-label">
+                      <SignalHigh size={15} aria-hidden="true" />
+                      Priority
+                    </span>
+                    <Select
+                      value={priorityFilter}
+                      onChange={(e) => setPriorityFilter(e.target.value)}
+                    >
+                      <option value="">All priorities</option>
+                      {priorities.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <label className="work-menu-row">
+                    <span className="work-menu-label">
+                      <UserRound size={15} aria-hidden="true" />
+                      Assignee
+                    </span>
+                    <Select
+                      value={assigneeFilter}
+                      onChange={(e) => setAssigneeFilter(e.target.value)}
+                    >
+                      <option value="">Anyone</option>
+                      <option value="me">Assigned to me</option>
+                      {data.users.map((u) => (
+                        <option value={u.id} key={u.id}>
+                          {u.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <label className="work-menu-row">
+                    <span className="work-menu-label">
+                      <Shapes size={15} aria-hidden="true" />
+                      Type
+                    </span>
+                    <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+                      <option value="">All types</option>
+                      <option value="task">Task</option>
+                      <option value="bug">Bug</option>
+                      <option value="idea">Idea</option>
+                      <option value="followup">Follow-up</option>
+                    </Select>
+                  </label>
+                  <label className="work-menu-row">
+                    <span className="work-menu-label">
+                      <Tag size={15} aria-hidden="true" />
+                      Tag
+                    </span>
+                    <Select value={tagFilter} onChange={(e) => setTagFilter(e.target.value)}>
+                      <option value="">All tags</option>
+                      <option value="untagged">No tags</option>
+                      {tagOptions.map((group) => (
                         <option key={group.id} value={group.id}>
                           {group.name}
                         </option>
                       ))}
+                      {tag && !tagOptions.some((group) => group.id === tagFilter) && (
+                        <option value={tagFilter}>{tag} (no items here)</option>
+                      )}
                     </Select>
                   </label>
-                )}
-                {!board && (
-                  <label className="check-field">
+                  <label className="work-menu-row">
+                    <span className="work-menu-label">
+                      <Milestone size={15} aria-hidden="true" />
+                      Milestone
+                    </span>
+                    <Select
+                      value={milestoneFilter}
+                      onChange={(e) => setMilestoneFilter(e.target.value)}
+                    >
+                      <option value="">All milestones</option>
+                      <option value="null">No milestone</option>
+                      {data.milestones
+                        .filter(
+                          (m) =>
+                            !projectId ||
+                            m.projectId === projectId ||
+                            items.some((item) => item.projectId === m.projectId),
+                        )
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.title} · {data.projects.find((p) => p.id === m.projectId)?.name}
+                          </option>
+                        ))}
+                    </Select>
+                  </label>
+                  <label className="work-menu-row">
+                    <span className="work-menu-label">
+                      <GitBranch size={15} aria-hidden="true" />
+                      Source
+                    </span>
+                    <Select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>
+                      <option value="">All sources</option>
+                      <option value="native">Native · Trestl</option>
+                      <option value="gitea">Gitea</option>
+                      <option value="github">GitHub</option>
+                      <optgroup label="Repositories">
+                        {repositories.map((source) => (
+                          <option
+                            key={source.integrationId}
+                            value={`integration:${source.integrationId}`}
+                          >
+                            {source.repository} · {new URL(source.url).host}
+                          </option>
+                        ))}
+                      </optgroup>
+                      {sourceFilter.startsWith('integration:') &&
+                        !repositories.some(
+                          (source) => sourceFilter === `integration:${source.integrationId}`,
+                        ) && <option value={sourceFilter}>Saved repository (no items here)</option>}
+                    </Select>
+                  </label>
+                  <label className="work-menu-row">
+                    <span className="work-menu-label">
+                      <ListTree size={15} aria-hidden="true" />
+                      Hierarchy
+                    </span>
+                    <Select
+                      value={hierarchyFilter}
+                      onChange={(event) => setHierarchyFilter(event.target.value)}
+                    >
+                      <option value="">All levels</option>
+                      <option value="top-level">Top level only</option>
+                      <option value="has-subtasks">Has subtasks</option>
+                      <option value="subtasks">Subtasks of…</option>
+                    </Select>
+                  </label>
+                  {hierarchyFilter === 'subtasks' && (
+                    <label className="work-menu-row">
+                      <span className="work-menu-label work-menu-sublabel">Subtasks of</span>
+                      <Select
+                        searchable
+                        aria-label="Subtasks of"
+                        value={parentFilter}
+                        onChange={(event) => setParentFilter(event.target.value)}
+                      >
+                        <option value="">Choose a parent…</option>
+                        {data.items
+                          .filter((item) => progress.has(item.id))
+                          .map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.identifier} · {item.title}
+                            </option>
+                          ))}
+                        {parentFilter &&
+                          !data.items.some(
+                            (item) => item.id === parentFilter && progress.has(item.id),
+                          ) && (
+                            <option value={parentFilter}>Saved parent (no subtasks here)</option>
+                          )}
+                      </Select>
+                    </label>
+                  )}
+                  <div className="menu-separator" />
+                  <button className="menu-item" disabled={!filterCount} onClick={clearFilters}>
+                    <X size={15} aria-hidden="true" />
+                    Clear filters
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+          <label className="list-search">
+            <Search size={15} />
+            <input
+              ref={searchInput}
+              aria-label="Search work items"
+              placeholder="Search work items…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  setSearch('');
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+            {search ? (
+              <button onClick={() => setSearch('')} aria-label="Clear search">
+                <X size={13} />
+              </button>
+            ) : (
+              <kbd>{formatShortcut('mod+f')}</kbd>
+            )}
+          </label>
+          <div className="toolbar-spacer" />
+          {!board && (
+            <button
+              className="button ghost selection-toggle"
+              title={selecting ? 'Done selecting' : 'Select items'}
+              aria-label={selecting ? 'Done selecting' : 'Select items'}
+              aria-pressed={selecting}
+              onClick={() => {
+                setSelecting(!selecting);
+                setSelected(new Set());
+              }}
+            >
+              <ListChecks size={15} aria-hidden="true" />
+              <span className="work-toolbar-label">{selecting ? 'Done' : 'Select'}</span>
+            </button>
+          )}
+          <button
+            className="icon-button save-view-button"
+            title="Save view"
+            aria-label="Save view"
+            onClick={() => setSaveOpen(true)}
+          >
+            <BookmarkPlus size={16} />
+          </button>
+          {!board && (
+            <label className="work-group-select">
+              <span>Group:</span>
+              <Select
+                aria-label="Group by"
+                title="Group by"
+                value={groupBy}
+                onChange={(e) => setGroupBy(e.target.value)}
+              >
+                {groupingOptions.map((group) => (
+                  <option key={group.id} value={group.id}>
+                    {group.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          )}
+          {board && (
+            <button
+              className="button ghost board-customize-button"
+              title="Customize board. Drag column handles to rearrange. Drag cards to move or reorder; Alt + ↑ / ↓ reorders a focused card."
+              aria-label="Customize board"
+              onClick={() => setBoardSettingsOpen(true)}
+            >
+              <Settings2 size={15} />
+              <span className="work-toolbar-label">Customize</span>
+            </button>
+          )}
+          <div className="popover-parent">
+            <button
+              className="button ghost display-button"
+              ref={displayTrigger}
+              aria-label="Display"
+              title="Display"
+              aria-expanded={displayOpen}
+              onClick={() => {
+                setDisplayOpen(!displayOpen);
+                setFilterOpen(false);
+              }}
+            >
+              <SlidersHorizontal size={15} />
+              <span className="work-toolbar-label">Display</span>
+            </button>
+            {displayOpen && (
+              <>
+                <button
+                  className="popover-dismiss"
+                  aria-label="Close display options"
+                  onClick={() => setDisplayOpen(false)}
+                />
+                <div
+                  className="popover work-menu work-display-menu"
+                  role="group"
+                  aria-label="Display options"
+                >
+                  {!board && (
+                    <label className="work-menu-row work-display-group">
+                      <span className="work-menu-label">
+                        <Rows3 size={15} aria-hidden="true" />
+                        Group by
+                      </span>
+                      <Select value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>
+                        {groupingOptions.map((group) => (
+                          <option key={group.id} value={group.id}>
+                            {group.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  )}
+                  {!board && (
+                    <label className="check-field work-menu-check">
+                      <input
+                        type="checkbox"
+                        checked={indentSubtasks}
+                        onChange={(event) => setIndentSubtasks(event.target.checked)}
+                      />
+                      Show subtasks under their parent
+                    </label>
+                  )}
+                  <label className="check-field work-menu-check">
                     <input
                       type="checkbox"
-                      checked={indentSubtasks}
-                      onChange={(event) => setIndentSubtasks(event.target.checked)}
+                      checked={showDone}
+                      onChange={(e) => setShowDone(e.target.checked)}
                     />
-                    Show subtasks under their parent
+                    Show completed items
                   </label>
-                )}
-                <label className="check-field">
-                  <input
-                    type="checkbox"
-                    checked={showDone}
-                    onChange={(e) => setShowDone(e.target.checked)}
-                  />
-                  Show completed items
-                </label>
-              </div>
-            </>
-          )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
+        <Disclosure open={activeFilters.length > 0}>
+          <div className="work-filter-chips" role="group" aria-label="Active filters">
+            {activeFilters.map((filter) => (
+              <span className="work-filter-chip" key={filter.id}>
+                <button
+                  className="work-filter-chip-label"
+                  title="Edit filters"
+                  onClick={() => {
+                    setFilterOpen(true);
+                    setDisplayOpen(false);
+                  }}
+                >
+                  <span>{filter.label}</span>
+                  {filter.id === 'tag' && tag && <TagDot name={tag} />}
+                  {filter.value}
+                </button>
+                <button
+                  className="work-filter-chip-remove"
+                  aria-label={`Remove ${filter.label} filter`}
+                  title="Remove filter"
+                  onClick={filter.clear}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+            {activeFilters.length > 1 && (
+              <button className="button ghost sm" onClick={clearFilters}>
+                Clear all
+              </button>
+            )}
+          </div>
+        </Disclosure>
       </div>
       {boardSettingsOpen && (
         <BoardSettings
@@ -1219,79 +1535,31 @@ export default function WorkList({
           onClose={() => setBoardSettingsOpen(false)}
         />
       )}
-      {board && (
-        <p className="board-hint">
-          Drag column handles to rearrange. Drag cards to move or reorder; use Alt + ↑ / ↓ on a
-          focused card to reorder with the keyboard.
-        </p>
-      )}
-      {selecting && !board && (
-        <div className="hierarchy-selection">
-          <strong>{selected.size} selected</strong>
-          <button
-            className="button small"
-            onClick={() => setSelected(new Set(visible.map((item) => item.id)))}
-          >
-            Select all {visible.length} matching
-          </button>
-          <button
-            className="button small"
-            disabled={!selected.size || saving}
-            onClick={() => setParentTargets(data.items.filter((item) => selected.has(item.id)))}
-          >
-            Set parent
-          </button>
-          <button
-            className="button small ghost"
-            disabled={!selected.size}
-            onClick={() => setSelected(new Set())}
-          >
-            Clear selection
-          </button>
-        </div>
-      )}
       <div ref={listRef} className={board ? 'board-columns' : 'work-groups'}>
         {(board ? groups.length === 0 : visible.length === 0) ? (
-          <EmptyState
-            icon={<Layers size={27} />}
-            title={
-              board
-                ? 'No visible columns'
-                : items.length
-                  ? 'No matching work items'
-                  : 'A clear space for what’s next'
-            }
-            description={
-              board
-                ? 'Choose the columns you want to see in Customize board.'
-                : items.length
-                  ? 'Try another search or adjust your filters.'
-                  : 'Capture a task, an idea, or something to follow up on.'
-            }
-            action={
-              board ? (
-                <button className="button primary" onClick={() => setBoardSettingsOpen(true)}>
-                  Customize board
-                </button>
-              ) : (
-                <button className="button primary" onClick={() => createItem(projectId)}>
-                  <Plus size={15} />
-                  Create work item
-                </button>
-              )
-            }
-          />
-        ) : (
-          groups.map((group) =>
-            board ? (
-              <section
-                key={group.id}
-                data-board-status={group.id}
-                className={`board-column ${dropTarget?.status === group.id ? 'drop-ready' : ''} ${columnDragging === group.id ? 'column-dragging' : ''}`}
-              >
-                <header>
+          emptyState
+        ) : board ? (
+          boardGroups.map((group) => (
+            <section
+              key={group.id}
+              data-board-status={group.id}
+              className={`board-column ${dropTarget?.status === group.id ? 'drop-ready' : ''} ${columnDragging === group.id ? 'column-dragging' : ''} ${landed === group.id ? 'is-landed' : ''}`}
+            >
+              <header className="board-column-header">
+                <StatusIcon status={group.id as Status} />
+                <strong>{group.name}</strong>
+                <span className="board-column-count">{group.items.length}</span>
+                <span className="board-column-actions">
                   <button
-                    className="icon-button board-column-handle"
+                    className="icon-button sm"
+                    onClick={() => createItem(projectId, group.id as Status)}
+                    aria-label={`Add ${group.name} item`}
+                    title={`Add ${group.name} item`}
+                  >
+                    <Plus size={15} />
+                  </button>
+                  <button
+                    className="icon-button sm board-column-handle"
                     aria-label={`Rearrange ${group.name} column`}
                     title="Drag to rearrange, or press Enter to customize"
                     onClick={() => {
@@ -1311,21 +1579,13 @@ export default function WorkList({
                   >
                     <GripVertical size={14} />
                   </button>
-                  <StatusIcon status={group.id as Status} />
-                  <strong>{group.name}</strong>
-                  <span>{group.items.length}</span>
-                  <button
-                    className="icon-button"
-                    onClick={() => createItem(projectId, group.id as Status)}
-                    aria-label={`Add ${group.name} item`}
-                  >
-                    <Plus size={15} />
-                  </button>
-                </header>
+                </span>
+              </header>
+              <div className="board-column-cards">
                 {group.items.map((item) => (
                   <article
                     key={item.id}
-                    className={`board-card ${dragging === item.id ? 'dragging' : ''} ${dropTarget?.beforeId === item.id ? 'board-drop-before' : ''}`}
+                    className={`board-card ${dragging === item.id ? 'dragging' : ''} ${dragging === item.id || settling === item.id ? 'is-placeholder' : ''}`}
                     onPointerDown={(e) => {
                       if (
                         saving ||
@@ -1369,150 +1629,195 @@ export default function WorkList({
                     aria-label={`${item.identifier} ${item.title}`}
                   >
                     <div className="board-card-meta">
-                      <span>{item.identifier}</span>
+                      <span className="board-card-key">{item.identifier}</span>
+                      {item.visibility === 'private' && (
+                        <LockKeyhole size={12} aria-label="Private" />
+                      )}
                       <PriorityIcon priority={item.priority} />
                     </div>
-                    <h3>{item.title}</h3>
+                    <h3 className="board-card-title">{item.title}</h3>
                     {progress.has(item.id) && (
-                      <span className="hierarchy-progress">
+                      <span className="board-card-progress">
+                        <ListTree size={12} aria-hidden="true" />
                         {progress.get(item.id)!.done}/{progress.get(item.id)!.total} subtasks done
                       </span>
                     )}
                     <SourceBadge item={item} />
-                    {boardPreferences.showLabels && item.labels.length > 0 && (
-                      <div className="board-labels">
-                        {item.labels.slice(0, 2).map((l) => (
-                          <span className="label-tag" key={l}>
-                            {l}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    <div className="board-card-footer">
+                    <div className="board-card-footer" data-tag-scope>
                       {statusControl(item)}
+                      {boardPreferences.showLabels && item.labels.length > 0 && (
+                        <span className="board-card-tags">
+                          <TagList tags={item.labels} />
+                        </span>
+                      )}
                       {item[dateField] && (
-                        <span className={overdue(item) ? 'overdue' : ''}>
+                        <span className={`board-card-date ${dateClass(item)}`}>
                           <CalendarDays size={12} />
                           {shortDate(item[dateField])}
                         </span>
                       )}
-                      <Avatar user={data.users.find((u) => u.id === item.assigneeId)} size={22} />
+                      <Avatar user={data.users.find((u) => u.id === item.assigneeId)} size={20} />
                     </div>
                   </article>
                 ))}
                 <button
-                  className={`board-add ${dropTarget?.status === group.id && !dropTarget.beforeId ? 'board-drop-before' : ''}`}
+                  className="board-add"
                   onClick={() => createItem(projectId, group.id as Status)}
                 >
-                  <Plus size={15} />
+                  <Plus size={14} />
                   Add item
                 </button>
-              </section>
-            ) : (
-              <section key={group.id} className="work-group">
-                <div className="group-header">
-                  <button
-                    className="group-name"
-                    onClick={() =>
-                      setCollapsed((prev) => {
-                        const next = new Set(prev);
-                        next.has(group.id) ? next.delete(group.id) : next.add(group.id);
-                        return next;
-                      })
-                    }
-                  >
-                    {collapsed.has(group.id) ? (
-                      <ChevronRight size={14} />
-                    ) : (
-                      <ChevronDown size={14} />
-                    )}
-                    <span>
+              </div>
+            </section>
+          ))
+        ) : (
+          <>
+            <div className="work-columns" aria-hidden="true">
+              <span className="work-columns-title">Title</span>
+              <span>Priority</span>
+              <span>Assignee</span>
+              <span className="work-columns-date">
+                {dateField === 'followUpDate' ? 'Follow-up' : 'Due'}
+              </span>
+              <span />
+            </div>
+            {groups.map((group) => {
+              const isCollapsed = collapsed.has(group.id);
+              return (
+                <section
+                  key={group.id}
+                  className={`work-group ${isCollapsed ? 'is-collapsed' : ''}`}
+                >
+                  <div className="work-group-header">
+                    <button
+                      className="work-group-toggle"
+                      aria-expanded={!isCollapsed}
+                      onClick={() =>
+                        setCollapsed((prev) => {
+                          const next = new Set(prev);
+                          next.has(group.id) ? next.delete(group.id) : next.add(group.id);
+                          return next;
+                        })
+                      }
+                    >
+                      <ChevronRight size={14} className="disclosure-chevron" />
                       {groupBy === 'status' ? (
                         <StatusIcon status={group.id as Status} />
                       ) : groupBy === 'priority' ? (
                         <PriorityIcon priority={group.id as Priority} />
                       ) : groupBy === 'tag' ? (
-                        <Tag size={14} />
-                      ) : null}
-                    </span>
-                    <strong>{group.name}</strong>
-                    <small
-                      title={`${group.items.length} ${indentSubtasks ? 'top-level ' : ''}items`}
-                    >
-                      {group.items.length}
-                    </small>
-                  </button>
-                  <span className="group-col-priority">Priority</span>
-                  <span className="group-col-assignee">Assignee</span>
-                  <span className="group-col-due">
-                    {dateField === 'followUpDate' ? 'Follow-up' : 'Due date'}
-                  </span>
-                </div>
-                {!collapsed.has(group.id) && (
-                  <>
-                    <div
-                      role="tree"
-                      aria-label={groupBy === 'none' ? group.name : `${group.name} work items`}
-                    >
-                      {(indentSubtasks
-                        ? flattenWorkTree(
-                            group.items.map((item) => tree.nodes.get(item.id)!),
-                            expandedItems,
-                          )
-                        : group.items.map((item, index) => ({
-                            node: { ...tree.nodes.get(item.id)!, children: [] },
-                            depth: 0,
-                            position: index + 1,
-                            setSize: group.items.length,
-                          }))
-                      ).map(itemRow)}
-                    </div>
-                    <button
-                      className="add-item-row"
-                      onClick={() =>
-                        createItem(
-                          groupBy === 'project'
-                            ? group.id === 'inbox'
-                              ? null
-                              : group.id
-                            : projectId,
-                          groupBy === 'status' ? (group.id as Status) : 'todo',
+                        group.id === 'untagged' ? (
+                          <Tag size={14} className="work-group-icon" />
+                        ) : (
+                          <TagDot name={group.name} />
                         )
-                      }
-                    >
-                      <Plus size={14} />
-                      Add item
+                      ) : null}
+                      <strong>{group.name}</strong>
+                      <span
+                        className="work-group-count"
+                        title={`${group.items.length} ${indentSubtasks ? 'top-level ' : ''}items`}
+                      >
+                        {group.items.length}
+                      </span>
                     </button>
-                  </>
-                )}
-              </section>
-            ),
-          )
+                    <button
+                      className="icon-button sm work-group-add"
+                      aria-label={`Add item to ${group.name}`}
+                      title="Add item"
+                      onClick={() => addToGroup(group.id)}
+                    >
+                      <Plus size={15} />
+                    </button>
+                  </div>
+                  <Disclosure open={!isCollapsed}>
+                    <>
+                      <div
+                        role="tree"
+                        aria-label={groupBy === 'none' ? group.name : `${group.name} work items`}
+                      >
+                        {(indentSubtasks
+                          ? flattenWorkTree(
+                              group.items.map((item) => tree.nodes.get(item.id)!),
+                              expandedItems,
+                            )
+                          : group.items.map((item, index) => ({
+                              node: { ...tree.nodes.get(item.id)!, children: [] },
+                              depth: 0,
+                              position: index + 1,
+                              setSize: group.items.length,
+                            }))
+                        ).map(itemRow)}
+                      </div>
+                      <button className="add-item-row" onClick={() => addToGroup(group.id)}>
+                        <Plus size={14} />
+                        Add item
+                      </button>
+                    </>
+                  </Disclosure>
+                </section>
+              );
+            })}
+          </>
         )}
       </div>
       <div className="work-footer">
         <span>
           {visible.length} work {visible.length === 1 ? 'item' : 'items'}
-          {projectId ? ' · Includes subprojects' : ''}
+          {projectId && <span className="work-footer-note">Includes subprojects</span>}
         </span>
-        <span>
+        <span className="work-footer-keys">
           {saving ? (
             'Saving…'
           ) : (
             <>
-              <kbd>J</kbd>
-              <kbd>K</kbd> navigate <span className="footer-divider">·</span> <kbd>↵</kbd> open
+              <span>
+                <kbd>J</kbd>
+                <kbd>K</kbd> navigate
+              </span>
+              <span>
+                <kbd>↵</kbd> open
+              </span>
               {!board && (
-                <>
-                  {' '}
-                  <span className="footer-divider">·</span> <kbd>←</kbd>
+                <span>
+                  <kbd>←</kbd>
                   <kbd>→</kbd> subtasks
-                </>
+                </span>
               )}
             </>
           )}
         </span>
       </div>
+      {selecting && !board && (
+        <div className="work-bulk-bar" role="toolbar" aria-label="Selected work items">
+          <span className="work-bulk-count">{selected.size} selected</span>
+          <span className="work-bulk-divider" aria-hidden="true" />
+          <button onClick={() => setSelected(new Set(visible.map((item) => item.id)))}>
+            Select all {visible.length} matching
+          </button>
+          <button
+            disabled={!selected.size || saving}
+            onClick={() => setParentTargets(data.items.filter((item) => selected.has(item.id)))}
+          >
+            <ListTree size={14} aria-hidden="true" />
+            Set parent
+          </button>
+          <button disabled={!selected.size} onClick={() => setSelected(new Set())}>
+            Clear selection
+          </button>
+          <span className="work-bulk-divider" aria-hidden="true" />
+          <button
+            className="work-bulk-close"
+            aria-label="Done selecting"
+            title="Done selecting"
+            onClick={() => {
+              setSelecting(false);
+              setSelected(new Set());
+            }}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
       {parentTargets && (
         <ParentPicker
           items={parentTargets}
@@ -1543,7 +1848,7 @@ export default function WorkList({
               />
             </label>
             <div className="form-actions">
-              <button type="button" className="button" onClick={() => setSaveOpen(false)}>
+              <button type="button" className="button ghost" onClick={() => setSaveOpen(false)}>
                 Cancel
               </button>
               <button disabled={saving} className="button primary">

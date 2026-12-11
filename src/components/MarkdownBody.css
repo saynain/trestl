@@ -1,90 +1,182 @@
+/* Markdown bodies: item descriptions, comments, previews and other rendered prose. */
 .item-markdown {
-  font-size: var(--text-body);
   color: var(--text);
+  font-size: var(--text-md);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
-.item-markdown p {
+.item-markdown > :first-child {
+  margin-top: 0;
+}
+.item-markdown > :last-child {
+  margin-bottom: 0;
+}
+.item-markdown p,
+.item-markdown ul,
+.item-markdown ol,
+.item-markdown pre,
+.item-markdown blockquote,
+.item-markdown table {
   margin: 0 0 12px;
 }
 .item-markdown h1,
 .item-markdown h2,
-.item-markdown h3 {
+.item-markdown h3,
+.item-markdown h4,
+.item-markdown h5,
+.item-markdown h6 {
+  margin: 24px 0 8px;
   color: var(--text);
-  line-height: 1.4;
-  margin: 20px 0 10px;
-  font-size: var(--text-body);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.item-markdown h1 {
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+}
+.item-markdown h2 {
+  font-size: 16px;
+  line-height: 24px;
+}
+.item-markdown h3,
+.item-markdown h4,
+.item-markdown h5,
+.item-markdown h6 {
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
 }
 .item-markdown ul,
 .item-markdown ol {
   padding-left: 22px;
 }
 .item-markdown li {
-  padding: 2px 0;
+  padding: 1px 0;
 }
-.item-markdown .task-list-item {
-  list-style: none;
+.item-markdown li > ul,
+.item-markdown li > ol {
+  margin: 2px 0 0;
 }
-.item-markdown .task-list-item input {
-  margin-left: -19px;
-  margin-right: 8px;
-  accent-color: var(--accent);
-}
-.item-markdown .task-list-item input:enabled {
-  cursor: pointer;
-}
-.item-markdown a {
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.item-markdown pre {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  padding: 12px;
-  border-radius: 5px;
-  overflow: auto;
-  font-size: 0.875em;
-}
-.item-markdown code {
-  background: var(--surface-hover);
-  font-size: 0.875em;
-  border-radius: 3px;
-  padding: 2px 4px;
-}
-.item-markdown pre code {
-  font-size: inherit;
-  padding: 0;
-}
-.item-markdown blockquote {
-  padding-left: 14px;
-  border-left: 3px solid var(--accent-soft);
-  margin-left: 0;
+.item-markdown li::marker {
   color: var(--muted);
 }
-.item-markdown table {
-  border-collapse: collapse;
-  display: block;
+.item-markdown hr {
+  height: 1px;
+  margin: 20px 0;
+  border: 0;
+  background: var(--border);
+}
+.item-markdown strong {
+  font-weight: 600;
+}
+
+/* Task lists: the custom checkbox, flush with the text column. */
+.item-markdown ul:has(> .task-list-item),
+.item-markdown .contains-task-list {
+  padding-left: 0;
+}
+.item-markdown .task-list-item {
+  position: relative;
+  padding-left: 26px;
+  list-style: none;
+}
+.item-markdown .task-list-item > input[type='checkbox'] {
+  position: absolute;
+  top: 5px;
+  left: 0;
+  margin: 0;
+}
+.item-markdown .task-list-item > input[type='checkbox']:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.item-markdown .task-list-item:has(> input:checked) {
+  color: var(--muted);
+}
+.item-markdown .task-list-item > ul,
+.item-markdown .task-list-item > ol {
+  margin-top: 2px;
+}
+
+.item-markdown a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent-text) 40%, transparent);
+  text-underline-offset: 2px;
+}
+.item-markdown a:hover {
+  text-decoration-color: currentColor;
+}
+.item-markdown code {
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+.item-markdown pre {
+  padding: 12px 14px;
   overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.item-markdown pre code {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  font-size: inherit;
+}
+.item-markdown blockquote {
+  padding-left: 12px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-2);
+}
+.item-markdown table {
+  display: block;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
+  font-variant-numeric: tabular-nums;
 }
 .item-markdown th,
 .item-markdown td {
-  border: 1px solid var(--border);
-  padding: 6px 10px;
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.item-markdown th {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.item-markdown th:last-child,
+.item-markdown td:last-child {
+  padding-right: 0;
 }
 .item-markdown img {
+  display: block;
   max-width: 100%;
-  border-radius: 5px;
+  height: auto;
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
 }
 
+/* Mermaid diagrams */
 .item-diagram,
 .item-diagram-error {
   margin: 12px 0;
   padding: 16px;
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
+  border-radius: var(--radius-md);
+  background: var(--bg);
 }
 .item-diagram svg {
   display: block;
@@ -92,10 +184,13 @@
   height: auto;
   margin: auto;
 }
+.item-diagram-error {
+  background: var(--surface);
+}
 .item-diagram-error > span {
   color: var(--muted);
   font-size: var(--text-sm);
 }
 .item-diagram-error pre {
-  margin-bottom: 0;
+  margin: 8px 0 0;
 }

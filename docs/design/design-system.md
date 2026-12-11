@@ -1,17 +1,231 @@
-# Trestl interface specification
+# Trestl design system
 
-Reference: workspace-concept.png, generated with the built-in image generation tool from the user's functional requirements. The app implementation extends this reference for required authentication, item discussion, forms, overview, settings, and narrow screens.
+Trestl is a fast project tool for small technical teams and the coding agents that work
+with them. The interface is dense, quiet and keyboard-first. This document describes the
+system as implemented in `src/styles/` and the component sheets. When this document and
+the code disagree, the code is the reference and this document should be corrected.
 
-- Canvas warm white #fdfcf9; navigation warm paper #f6f4ef; borders #dedfd7; ink #242824; muted #70766d; primary burnt orange #b84a29. The logo uses #c45532; darker action text preserves contrast. Dark mode uses a light terracotta accent.
-- Font native system sans, compact 13px controls, 25px/600 primary title, 12px metadata, 14px readable item prose. No external font dependency.
-- Desktop: 240px left sidebar, 60px breadcrumb toolbar, 32px content gutters, 64px project icon and heading, tab rule, filter toolbar, grouped list rows of 44px. Responsive: mobile navigation drawer, simplified list columns, full-screen details.
-- Lucide outline icons 16px, weight1.65; colored circular status indicators; initials avatars reflect actual users. No generated avatar portraits.
-- Radius6 controls, radius8 dialogs, restrained shadows for floating surfaces only. No decorative image assets.
-- Brand: lowercase trestl wordmark and an orange trestle symbol, on a dedicated row above the bordered workspace picker. The same symbol appears in authentication, roadmap presentations, browser icons and Raycast.
-- Navigation: Home, Inbox, My work, All projects; nested workspace project tree; saved Views; Settings. Project tabs Overview, Work items, Board, Resources. Actions New item, Filter, Search work items, Group by, Display, Add item.
-- List group headers and table rows share column alignment. Item detail keeps discussion central and attributes to the right. Modal and keyboard focus states must be visible and accessible.
-- Intentional functional deviations from reference: seed content reflects actual relative deadlines; actual user initials instead of fictional portraits; computed counts; status semantic colors; mobile reflow; additional controls only for requested functionality.
+## Principles
 
-## Personal Home
+1. **Content first.** At most 84px of chrome above content: one 44px header and at most
+   one 40px toolbar.
+2. **One row grammar.** Every list uses the same row: leading glyph, optional mono key,
+   title, then right-aligned metadata. Same heights, type, hover and focus.
+3. **Ink does the work; rust signals.** Text, icons and primary buttons use ink
+   (`--text`). The rust accent is reserved for the Trestl mark, the keyboard-focus ring,
+   the current-row beam, unread and needs-attention markers, and links inside prose.
+4. **Hairlines, not boxes.** Lists and tables are full-bleed inside the panel and separated
+   by 1px hairlines. Cards are only for objects that are picked up or picked: board cards,
+   canvas thumbnails, theme tiles, dialogs.
+5. **Quiet copy.** No taglines and no permanent help paragraphs; hints go in `title`
+   tooltips, placeholders or the shortcuts dialog. Sentence case. No uppercase or
+   letter-spaced labels.
+6. **Keyboard visible.** Where a shortcut exists it is shown as a `<kbd>` in the tooltip,
+   menu row or button.
+7. **Motion answers actions.** 120ms colour transitions on hover and press; popovers and
+   menus 140ms opacity and 4px translate; sheets 200ms slide. Nothing animates on page
+   load. `prefers-reduced-motion` turns animation off.
 
-Home extends the existing palette, navigation, controls and list patterns. It uses a 28px heading, a single bordered quick-capture form, four counted navigation tabs, and 72px task rows with readable 14px titles. Below 600px, capture controls wrap and row dates/actions move beneath the title. Existing theme tokens provide dark mode. Personal inbox remains the storage location; Home is a personal perspective over existing work items.
+Conventions that follow from these:
+
+- Dates read "21 Dec" (`en-GB`, day then short month), with the year only when it is not
+  the current year. Times of day appear only where the hour matters.
+- Metadata sits in separate, aligned columns or spans with spacing, not joined with
+  middle dots. Columns that vary per row (dates, follow-ups) get a fixed width so the
+  glyphs next to them line up.
+- At 760px and below, interactive controls are at least 32px high (`--control-lg`); a
+  smaller visual glyph, such as a 20px check circle, gets a larger invisible hit area.
+
+## Tokens
+
+All tokens are custom properties in `src/styles/tokens.css`, on `:root` (light) and
+`:root[data-theme='dark']`. Components never hard-code interface colours. The theme library
+(`src/lib/themes/themes.css`) remaps the same tokens for non-default palettes.
+
+### Colour
+
+| Token                                  | Light                                        | Dark                                            | Use                                                                     |
+| -------------------------------------- | -------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------- |
+| `--frame`                              | `#f1f2f4`                                    | `#0e0f11`                                       | Window background behind the sidebar and panel                          |
+| `--bg`                                 | `#ffffff`                                    | `#15161a`                                       | Panel, dialogs, popovers, cards                                         |
+| `--surface`                            | `#f6f7f8`                                    | `#1a1c20`                                       | Subtle fill: group headers, board lanes, code                           |
+| `--surface-hover`                      | `#eeeff2`                                    | `#212329`                                       | Hover fill for rows, ghost buttons, nav items                           |
+| `--surface-active`                     | `#e5e7eb`                                    | `#292c33`                                       | Pressed, selected navigation, segmented track                           |
+| `--border`                             | `#e6e8eb`                                    | `#23262b`                                       | Hairlines                                                               |
+| `--border-strong`                      | `#d5d8dd`                                    | `#31353c`                                       | Control outlines                                                        |
+| `--text`                               | `#16181d`                                    | `#e8eaed`                                       | Primary ink                                                             |
+| `--text-2`                             | `#454a54`                                    | `#b3b8c1`                                       | Secondary text, icons in controls                                       |
+| `--muted`                              | `#6a707c`                                    | `#878d98`                                       | Metadata and labels                                                     |
+| `--faint`                              | `#9aa0aa`                                    | `#5a606b`                                       | Placeholders, disabled, decorative icons                                |
+| `--accent`                             | `#c2502c`                                    | `#e8805a`                                       | Focus ring, current-row beam, unread dot                                |
+| `--accent-text`                        | `#ad4320`                                    | `#f0926e`                                       | Rust as text (links in prose)                                           |
+| `--accent-soft`                        | `#fbeee8`                                    | `#33201a`                                       | Bulk-selected rows, attention count background                          |
+| `--primary-bg` / `--primary-fg`        | `--text` / `#ffffff`                         | `#c9cdd4` / `#15161a`                           | Primary button; dark is a dimmed off-white, not a white block           |
+| `--primary-hover` / `--primary-shadow` | 86% mix to `--bg` / top highlight + 1px drop | `#dadde2` / top highlight, 1px inset ring, drop | Primary hover and finish                                                |
+| `--tag-1` … `--tag-8`                  | oklch L≈0.6                                  | oklch L≈0.76                                    | Tag dot colours, picked by `tagColor(name)`; no rust or red hue         |
+| `--tag-border`                         | `--text` at 14%                              | `--text` at 14%                                 | Tag and item-chip hairline, visible in both themes                      |
+| `--danger` / `--danger-soft`           | `#cc3b35` / `#fdecea`                        | `#f0746c` / `#3a1d1b`                           | Destructive, overdue                                                    |
+| `--danger-fg`                          | `#ffffff`                                    | `#15161a`                                       | Text on a solid `--danger` fill (`.button.danger.solid`)                |
+| `--success`                            | `#2e8b57`                                    | `#4cc38a`                                       | Done                                                                    |
+| `--warning`                            | `#b9771b`                                    | `#e0a44a`                                       | At risk                                                                 |
+| `--info`                               | `#3d6fd1`                                    | `#7aa2f7`                                       | Informational                                                           |
+| `--status-*`                           | see file                                     | see file                                        | Status glyph colours (backlog, todo, progress, review, done, cancelled) |
+| `--scrim`                              | `rgb(16 18 23 / 0.28)`                       | `rgb(0 0 0 / 0.5)`                              | Behind dialogs; no blur                                                 |
+| `--focus-ring`                         | accent at 22%                                | accent at 22%                                   | 3px ring around focused inputs                                          |
+
+Legacy names (`--surface-alt`, `--hover`, `--accent-foreground`, `--accent-hover`,
+`--brand`, `--shadow`, `--radius`, `--text-body`) remain as aliases. `--brand` is
+`#c45532`, the colour of the mark.
+
+### Elevation, radius, sizes and motion
+
+| Token                                                                      | Value                                                                          |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `--shadow-xs`                                                              | `0 1px 2px` at 5% (buttons, cards at rest)                                     |
+| `--shadow-pop`                                                             | 1px ring plus two soft drops (menus, popovers, pickers); `--shadow` aliases it |
+| `--shadow-dialog`                                                          | 1px ring plus a large drop (dialogs, command palette, item sheet)              |
+| `--radius-xs` / `--radius` / `--radius-md` / `--radius-lg`                 | 4 / 6 / 8 / 12px                                                               |
+| `--control-sm` / `--control` / `--control-lg`                              | 24 / 28 / 32px                                                                 |
+| `--row` / `--row-nav` / `--row-menu`                                       | 36 / 30 / 30px                                                                 |
+| `--header-height` / `--toolbar-height` / `--sidebar-width` / `--panel-gap` | 44 / 40 / 244 / 8px                                                            |
+| `--ease`                                                                   | `cubic-bezier(0.2, 0, 0, 1)`                                                   |
+| `--duration-hover` / `--duration-pop` / `--duration-sheet`                 | 120 / 140 / 200ms                                                              |
+
+Dark mode replaces the shadow ring with `rgb(255 255 255 / 0.08)` and doubles the drop
+alpha. Spacing follows a 4px grid. Avatars and status glyphs are round; nothing else uses
+other radii than the four above.
+
+### Type
+
+Family `--font-sans` (`Inter Variable`, system fallbacks) with
+`font-feature-settings: 'calt', 'cv05', 'cv08', 'ss03'`. `--font-mono` is used only for
+work item keys, code and Git references. Counts, dates and table numbers use
+`tabular-nums`. The macOS desktop build keeps its system font override in `src/desktop.css`.
+
+| Token        | Size / line | Weight            | Use                                  |
+| ------------ | ----------- | ----------------- | ------------------------------------ |
+| `--text-xs`  | 11 / 16px   | 500               | kbd, counts, column headers          |
+| `--text-sm`  | 12 / 16px   | 400–500           | Metadata, labels, tags               |
+| `--text-ui`  | 13 / 20px   | 400, 500 emphasis | Default UI text, row titles          |
+| `--text-md`  | 14 / 22px   | 400               | Reading text: descriptions, comments |
+| `--text-lg`  | 15 / 22px   | 600               | Section and dialog titles            |
+| `--text-xl`  | 18 / 26px   | 600               | Page titles inside content           |
+| `--text-2xl` | 22 / 30px   | 600               | Item title, project name on Overview |
+
+Letter spacing is -0.003em at 13px, -0.01em at 15–18px and -0.018em at 22px. Nothing in
+the app chrome is larger than 22px.
+
+## Shell
+
+`body` is `--frame`. The sidebar (244px) sits directly on the frame. The panel is the only
+raised surface: `--bg`, 1px `--border`, `--radius-lg`, `--shadow-xs`, an 8px margin, and it
+scrolls internally through `.page-scroll` while the 44px header stays fixed.
+
+- **Sidebar**, top to bottom: header row (mark, installation name, search and compose
+  buttons); global navigation (Home, Inbox, My work, Notifications, Projects, People);
+  the Project block (project picker button, project sections, subprojects, saved views);
+  Favorites; and the footer with the account menu and, for administrators, a gear button
+  for Administration. Only the project block and favorites scroll. Active navigation is a
+  `--surface-active` fill with `--text` at weight 500; no accent colour.
+- **Header** (44px): sidebar toggle, breadcrumb (ancestors, project, section), favorite
+  and project menu, an optional layout segmented control, then page actions and the
+  notification bell at the right.
+- **Zen mode** hides the sidebar and gives the panel an 8px margin on all sides.
+- **At 760px and below** the panel is full-bleed and the sidebar is a slide-in drawer.
+- **macOS desktop** (`[data-desktop='macos']`) keeps traffic lights over the sidebar and
+  the header as a drag region.
+
+## Primitives
+
+Defined in `src/styles/primitives.css`; React helpers live in `src/components/ui.tsx`.
+
+| Primitive         | Class or component                                                         | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Button            | `.button` (`.primary`, `.ghost`, `.danger`, `.danger.solid`, `.sm`, `.lg`) | 28px, radius 6, 13px/500; primary is ink with a faint top highlight (`--primary-shadow`); ghost with `aria-pressed="true"` shows the pressed fill. A `<kbd>` inside a button is unboxed: 11px, inherits colour at 55%, slightly tracked                                                                                                                                                                                                                                                                      |
+| Icon button       | `.icon-button` (`.sm`, `.bordered`)                                        | 28px square, `--muted` icon                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Text field        | `.input`, `.select`, `.field`                                              | 32px, `--border-strong`; focus border `--accent` plus `--focus-ring`                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Checkbox          | native `input[type=checkbox]`                                              | Drawn with `appearance: none`, 16px, checked uses `--primary-bg`                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Segmented control | `.segmented`, `<Segmented>`                                                | `--surface-active` track, `--bg` thumb for the selected button                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Select            | `<Select>` (`select.css`)                                                  | Ghost trigger by default, bordered inside `.field` or with `className="select"`; top-layer popover                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Date field        | `<DateField>` (`date-field.css`)                                           | Button plus popover calendar; ISO `yyyy-mm-dd` in and out                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Menu and popover  | `.popover`, `.menu-popover`, `.menu-item`, `.menu-separator`               | `--radius-md`, `--shadow-pop`, 30px rows                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Dialog            | `<Modal>`, `.modal-panel`                                                  | `--radius-lg`, `--shadow-dialog`, 48px header, 20px body, enters with 140ms fade and scale                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Tag               | `<Tag name size onRemove>`, `<TagList tags max>`, `<TagDot name>`          | Hairline pill (`--tag-border`, transparent), 20px (`sm`, rows and cards) or 22px (`md`, rail and dialogs), 12px/500 `--text-2`, 7px dot from `tagColor(name)`, padding 6px dot side / 8px. Removable tags fade a 14px remove button in over the right edge on hover or focus. `TagList` shows at most 2 then a dotless "+N" pill (tooltip lists the rest) and collapses tags into it before the row title truncates. Type and Private chips (`.item-chip`) share the hairline and type at 22px with radius 6 |
+| kbd               | `kbd`                                                                      | 18px, `--surface`, 11px/500 `--muted` as a chip in menus, tooltips and the palette; unboxed inside `.button` and `.modal-footer-note`                                                                                                                                                                                                                                                                                                                                                                        |
+| Editor frame      | `.item-composer` (description, comment)                                    | 1px `--border-strong`, radius 8, focus on the frame; text 14px like the rendered description; action row inside the bottom edge, 8px inset and gap: attach left, Cancel (ghost) and the primary with its unboxed shortcut right, 28px                                                                                                                                                                                                                                                                        |
+| Avatar            | `<Avatar>`                                                                 | Round, per-user tint                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Status glyph      | `<StatusIcon>`                                                             | 14px SVG family coloured from `--status-*`                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Priority glyph    | `<PriorityIcon>`                                                           | Three bars in ink; urgent is a rust square with "!"                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Progress          | `.progress-track`                                                          | 4px, `--text-2` fill, `--success` at 100%                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Toast             | `.toast`                                                                   | Inverted (`--text` background), bottom right                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Empty state       | `.empty-state`, `<EmptyState>`                                             | Left-aligned 13px text and at most one button                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+
+Focus-visible on any other element is a 2px `--accent` outline with a 1px offset.
+
+## Row grammar
+
+```
+| 16 | slot 16 | glyph 16 | 8 | KEY (mono 12, 64px column) | title 13/450, truncates | tags | flex | priority | avatar 20 | date 12 | actions on hover | 16 |
+```
+
+- Leading edge: every full-bleed list starts at `--row-pad` (16px, 8px on phones) and
+  reserves a 16px disclosure slot (`--row-slot`: the subtask or group chevron, the unread
+  dot, or empty), so leading glyphs line up at `--row-glyph` (32px) on every screen and
+  the key or title column starts at `--row-text`. Group headers put their chevron in the
+  slot; column labels start over their column.
+- Every 40px toolbar starts at `--row-pad`. A ghost button or borderless search that comes
+  first takes a -9px inline margin (1px border plus 8px padding) so its icon or label,
+  not its hover box, sits on that edge.
+
+- Height `--row` (36px), full-bleed, a 1px `--border` hairline below each row except the
+  last in a group, no vertical rules.
+- Hover `--surface`. Keyboard focus or the current row (J/K): `--surface-hover` with a 2px
+  `--accent` beam on the left edge. Bulk-selected: `--accent-soft`.
+- Group header: 32px, `--surface`, sticky under the toolbar, with disclosure, glyph, name
+  13px/500 and count. Column labels appear once, in a 28px header row at the top of the
+  list.
+- Overdue dates use `--danger`; due today uses `--text` at weight 500.
+- Row actions appear on hover or focus only.
+
+The same grammar is used, with adjusted heights, by the command palette (34px rows), the
+project picker (30px rows), Home (40px), Projects (44px), settings lists and the Gantt
+left pane.
+
+## Patterns
+
+- **Command palette** (`CommandPalette.tsx`): 640px dialog at 14vh. A 48px search row,
+  results grouped under quiet 11.5px labels (the open work item's actions, Commands,
+  Projects, Work items), rows with an icon or status glyph, mono key, title and trailing
+  kbd chips or project key, and a 32px footer with navigation hints. The active row
+  follows both keyboard and pointer.
+- **Project picker** (`ProjectNavigation.tsx`, `navigation.css`): the palette's language
+  at popover size: 344px wide, 36px search row, 30px rows, section labels, footer actions.
+- **Settings** (`Settings.tsx`, `settings.css`): a 208px section navigation beside a content
+  column of at most 720px. Each page has a `--text-xl` title, then sections with a
+  `--text-lg` title. Settings are rows with the label and description on the left and the
+  control on the right, separated by hairlines. Lists (people, tokens, connections) follow
+  the row grammar. Destructive icon actions stay hidden until the row is hovered or
+  focused and ask for confirmation inline before acting.
+- **Appearance** (`AppearanceSettings.tsx`, `appearance.css`): colour scheme tiles and
+  theme tiles with light and dark previews. A selected tile has a 2px `--text` outline.
+- **Sign-in, setup, loading and CLI approval** (`Auth.tsx`, `CliLoginApproval.tsx`,
+  `auth.css`): a 360px column on `--frame` with the mark and wordmark, a `--text-xl`
+  title, 36px fields and a full-width 36px primary button. No card around the form.
+- **Shortcuts dialog** (`ShortcutHelp.tsx`, `shortcuts.css`): a search row and a
+  two-column list of shortcuts grouped under quiet titles, with kbd chips per key.
+
+## File map
+
+| File                        | Contents                                                                                                                                                                                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/styles/tokens.css`     | All tokens, light and dark                                                                                                                                                                                                                                                           |
+| `src/styles/base.css`       | Reset, element defaults, focus, selection, scrollbars, reduced motion                                                                                                                                                                                                                |
+| `src/styles/primitives.css` | Shared primitives listed above                                                                                                                                                                                                                                                       |
+| `src/styles/shell.css`      | Frame, sidebar, panel, header, zen mode, mobile drawer, presentation and print                                                                                                                                                                                                       |
+| `src/lib/themes/themes.css` | Token mapping for the theme library's palettes                                                                                                                                                                                                                                       |
+| `src/desktop.css`           | macOS desktop adjustments                                                                                                                                                                                                                                                            |
+| `src/components/*.css`      | One sheet per area: `worklist`, `board`, `item`, `gantt`, `home`, `projects`, `project-updates`, `roadmap`, `canvases`, `notifications`, `people`, `settings`, `appearance`, `auth`, `command-palette`, `navigation`, `shortcuts`, `select`, `date-field` and smaller feature sheets |
+
+`src/main.tsx` imports the global sheets in this order: tokens, base, primitives, shell,
+themes, desktop. Area sheets are imported by their components and build on the primitives
+instead of redefining them.

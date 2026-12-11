@@ -26,6 +26,7 @@ import {
 import { useApp } from '../lib/context';
 import { priorities, statuses } from '../lib/model';
 import { Avatar, PriorityIcon, ProjectIcon, StatusIcon } from './ui';
+import { setOrigin, useExitRef } from './motion';
 import './select.css';
 import { formatShortcut } from '../lib/shortcuts';
 
@@ -64,7 +65,7 @@ function readOptions(children: ReactNode, group?: string, disabled = false): Opt
   });
 }
 
-function OptionIcon({ option }: { option: Option }) {
+function OptionIcon({ option, fallback }: { option: Option; fallback?: ReactNode }) {
   const { data } = useApp();
   const status = statuses.find((entry) => entry.id === option.value && entry.name === option.label);
   const priority = priorities.find(
@@ -91,7 +92,9 @@ function OptionIcon({ option }: { option: Option }) {
     <Users size={16} />
   ) : option.label === 'Personal inbox' ? (
     <Inbox size={16} />
-  ) : null;
+  ) : (
+    fallback
+  );
   return icon ? (
     <span className="picker-icon" aria-hidden="true">
       {icon}
@@ -103,6 +106,10 @@ type Props = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'multiple' | 'size'> 
   searchable?: boolean;
   shortcut?: string;
   shortcutHint?: string;
+  /** Shown in place of the selected label while the value is empty (`''`). */
+  placeholder?: string;
+  /** Leading icon for the trigger when the selected option has none of its own. */
+  icon?: ReactNode;
 };
 
 /** A single-value picker that keeps native form values, validation and change events. */
@@ -117,6 +124,8 @@ export function Select({
   shortcutHint,
   id: suppliedId,
   autoFocus,
+  placeholder,
+  icon,
   ...props
 }: Props) {
   const uid = useId();
@@ -125,6 +134,7 @@ export function Select({
   const trigger = useRef<HTMLButtonElement>(null);
   const native = useRef<HTMLSelectElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const panelRef = useExitRef(panel, 'picker');
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const options = readOptions(children);
@@ -142,6 +152,7 @@ export function Select({
   const canSearch =
     searchable ?? (options.length > 6 || /project|assignee|repository/i.test(label));
   const activeOption = filtered[active];
+  const showPlaceholder = !!placeholder && selectedValue === '';
 
   useLayoutEffect(() => {
     const parentLabel = trigger.current?.labels?.[0];
@@ -211,7 +222,8 @@ export function Select({
       const upwards = below < Math.min(popup.scrollHeight || 320, 320) && above > below;
       popup.style.maxHeight = `${Math.max(80, upwards ? above : below)}px`;
       popup.style.left = `${Math.max(offsetLeft + 8, Math.min(rect.left, width + offsetLeft - popupWidth - 8))}px`;
-      popup.style.top = `${upwards ? Math.max(offsetTop + 8, rect.top - popup.getBoundingClientRect().height - 6) : rect.bottom + 6}px`;
+      popup.style.top = `${upwards ? Math.max(offsetTop + 8, rect.top - popup.offsetHeight - 6) : rect.bottom + 6}px`;
+      setOrigin(popup, rect);
     };
     // The top layer avoids clipping inside scrollable dialogs, sidebars and filter panels.
     popup.showPopover();
@@ -322,8 +334,16 @@ export function Select({
           }
         }}
       >
-        {selected && <OptionIcon option={selected} />}
-        <span className="picker-value">{selected?.label || 'Choose…'}</span>
+        {showPlaceholder
+          ? icon && (
+              <span className="picker-icon" aria-hidden="true">
+                {icon}
+              </span>
+            )
+          : selected && <OptionIcon option={selected} fallback={icon} />}
+        <span className={`picker-value ${showPlaceholder ? 'is-placeholder' : ''}`}>
+          {showPlaceholder ? placeholder : selected?.label || 'Choose…'}
+        </span>
         <ChevronDown className="picker-chevron" size={13} aria-hidden="true" />
       </button>
       <select
@@ -349,7 +369,7 @@ export function Select({
       {open &&
         createPortal(
           <div
-            ref={panel}
+            ref={panelRef}
             popover="manual"
             className="picker-panel"
             onKeyDown={onMenuKeyDown}

@@ -1,0 +1,289 @@
+/*
+ * DateField (DateField.tsx): a date button in three looks and a calendar popover in the top
+ * layer that follows the menu primitive. The `variant` prop maps to `.is-ghost`, `.is-field` and
+ * `.is-pill` (not `.field`, which is the form-group primitive).
+ */
+.date-field {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.date-field-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: var(--control);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-ui);
+  font-weight: 400;
+  line-height: var(--leading-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-hover),
+    border-color var(--duration-hover),
+    box-shadow var(--duration-hover);
+}
+.date-field-trigger:hover:not(:disabled),
+.date-field-trigger[aria-expanded='true'] {
+  background: var(--surface-hover);
+}
+.date-field-trigger:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.date-field-icon {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.date-field-value,
+.date-field-placeholder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.date-field-placeholder {
+  color: var(--muted);
+}
+.date-field-trigger.is-ghost .date-field-placeholder {
+  color: var(--faint);
+}
+
+/* Field: the bordered 32px look used in forms. */
+.date-field-trigger.is-field {
+  height: var(--control-lg);
+  padding: 0 10px;
+  border-color: var(--border-strong);
+  background: var(--bg);
+}
+.date-field-trigger.is-field:hover:not(:disabled) {
+  border-color: var(--faint);
+  background: var(--bg);
+}
+.date-field-trigger.is-field[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: var(--bg);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+.date-field-trigger.is-field .date-field-placeholder {
+  color: var(--faint);
+}
+
+/* Pill: the 26px property chip used in composers. */
+.date-field-trigger.is-pill {
+  width: auto;
+  height: 26px;
+  padding: 0 8px;
+  border-color: var(--border);
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.date-field-trigger.is-pill.has-value {
+  color: var(--text);
+}
+.date-field-trigger.is-pill:hover:not(:disabled),
+.date-field-trigger.is-pill[aria-expanded='true'] {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+/* Calendar popover */
+.date-field-panel {
+  position: fixed;
+  inset: auto;
+  z-index: 1000;
+  width: 264px;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font-size: var(--text-ui);
+  font-weight: 400;
+  text-align: left;
+}
+.date-field-panel:popover-open {
+  display: flex;
+  flex-direction: column;
+  animation: pop-in var(--duration-pop) var(--ease);
+}
+.date-field-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.date-field-entry input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.date-field-entry input:focus {
+  box-shadow: none;
+}
+.date-field-entry.invalid input {
+  color: var(--danger);
+}
+.date-field-preview {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.date-field-month {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 8px 4px 14px;
+}
+.date-field-title {
+  flex: 1;
+  font-size: var(--text-ui);
+  font-weight: 600;
+  line-height: var(--leading-ui);
+}
+.date-field-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 12px 8px;
+}
+.date-field-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+.date-field-weekdays > span {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+.date-field-row > [role='gridcell'] {
+  display: grid;
+  place-items: center;
+}
+.date-field-day {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--duration-hover);
+}
+.date-field-day.outside {
+  color: var(--faint);
+}
+.date-field-day:hover:not(:disabled),
+.date-field-day.is-active {
+  background: var(--surface-hover);
+}
+.date-field-day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+.date-field-day.today {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  font-weight: 600;
+}
+/* The range from an item's start to its due date. */
+.date-field-day.in-range {
+  border-radius: 0;
+  background: var(--surface-active);
+}
+.date-field-row > [role='gridcell']:has(.in-range) {
+  background: var(--surface-active);
+}
+.date-field-row > [role='gridcell']:has(.range-start) {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+.date-field-row > [role='gridcell']:has(.range-end) {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+.date-field-row > [role='gridcell']:has(.range-start.range-end) {
+  border-radius: var(--radius);
+}
+.date-field-row > [role='gridcell']:first-child:has(.in-range) {
+  border-top-left-radius: var(--radius);
+  border-bottom-left-radius: var(--radius);
+}
+.date-field-row > [role='gridcell']:last-child:has(.in-range) {
+  border-top-right-radius: var(--radius);
+  border-bottom-right-radius: var(--radius);
+}
+.date-field-day.in-range:hover:not(:disabled),
+.date-field-day.in-range.is-active {
+  border-radius: var(--radius);
+  background: var(--border-strong);
+}
+.date-field-day.selected,
+.date-field-day.selected:hover:not(:disabled),
+.date-field-day.selected.is-active {
+  border-radius: var(--radius);
+  background: var(--primary-bg);
+  box-shadow: none;
+  color: var(--primary-fg);
+  font-weight: 600;
+}
+.date-field-day.selected.is-active {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 3px var(--primary-bg);
+}
+.date-field-day:disabled {
+  color: var(--faint);
+  opacity: 0.5;
+  cursor: default;
+}
+.date-field-footer {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 4px;
+  border-top: 1px solid var(--border);
+}
+.date-field-footer .button {
+  padding: 0 6px;
+  color: var(--text-2);
+}
+.date-field-footer .date-field-clear {
+  margin-left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .date-field-trigger,
+  .date-field-day {
+    transition: none;
+  }
+  .date-field-panel:popover-open {
+    animation: none;
+  }
+}

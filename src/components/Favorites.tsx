@@ -5,6 +5,8 @@ import { favoriteEntries, hasFavorite, toggleFavorite } from '../lib/navigation'
 import { navigate } from '../lib/model';
 import type { Favorite } from '../lib/preferences';
 import { Modal, ProjectIcon } from './ui';
+import { DUR_3, EASE_OUT, reducedMotion } from '../lib/motion';
+import './favorites.css';
 
 export function FavoriteButton({
   entry,
@@ -24,8 +26,16 @@ export function FavoriteButton({
       aria-label={label}
       title={label}
       aria-pressed={active}
-      onClick={() => {
+      onClick={(event) => {
         updateUiPreferences({ favorites: toggleFavorite(uiPreferences.favorites, entry) });
+        // Starring pops the star once; unstarring is quiet.
+        if (!active && !reducedMotion())
+          event.currentTarget
+            .querySelector('svg')
+            ?.animate(
+              [{ transform: 'scale(1)' }, { transform: 'scale(1.2)' }, { transform: 'scale(1)' }],
+              { duration: DUR_3, easing: EASE_OUT },
+            );
         if (active) onRemove?.();
       }}
     >
@@ -87,32 +97,31 @@ export function FavoritesDialog({ onClose }: { onClose: () => void }) {
   }
   return (
     <Modal title="Your favorites" onClose={onClose} className="navigation-dialog">
-      <p className="navigation-dialog-intro">
-        Keep the projects and saved views you return to close at hand.
-      </p>
-      <nav className="navigation-dialog-tabs" aria-label="Favorite sources">
-        {(
-          [
-            ['favorites', 'Favorites'],
-            ['projects', 'Projects'],
-            ['views', 'Saved views'],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            className={tab === value ? 'active' : ''}
-            aria-current={tab === value ? 'page' : undefined}
-            onClick={() => {
-              setTab(value);
-              setQuery('');
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
+      <div className="navigation-dialog-bar">
+        <nav className="segmented navigation-dialog-tabs" aria-label="Favorite sources">
+          {(
+            [
+              ['favorites', 'Favorites'],
+              ['projects', 'Projects'],
+              ['views', 'Saved views'],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              className={tab === value ? 'active' : ''}
+              aria-current={tab === value ? 'page' : undefined}
+              onClick={() => {
+                setTab(value);
+                setQuery('');
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+      </div>
       <label className="navigation-search">
-        <Search size={16} />
+        <Search size={15} />
         <input
           ref={search}
           aria-label="Find projects or saved views"
@@ -139,32 +148,31 @@ export function FavoritesDialog({ onClose }: { onClose: () => void }) {
                 }}
               >
                 {entry.project ? (
-                  <ProjectIcon project={entry.project} size={19} />
+                  <ProjectIcon project={entry.project} size={16} />
                 ) : (
-                  <Bookmark size={19} />
+                  <Bookmark size={16} />
                 )}
-                <span>
-                  <strong>{entry.name}</strong>
-                  <small>{entry.project ? parent?.name || entry.project.key : 'Saved view'}</small>
-                </span>
+                <strong>{entry.name}</strong>
+                {entry.project && <code>{entry.project.key}</code>}
+                <small>{entry.project ? parent?.name : 'Saved view'}</small>
               </button>
               {tab === 'favorites' && (
                 <div className="favorite-order">
                   <button
-                    className="icon-button"
+                    className="icon-button sm"
                     aria-label={`Move ${entry.name} up`}
                     disabled={!!query || index === 0}
                     onClick={() => move(entry, -1)}
                   >
-                    <ArrowUp size={15} />
+                    <ArrowUp size={14} />
                   </button>
                   <button
-                    className="icon-button"
+                    className="icon-button sm"
                     aria-label={`Move ${entry.name} down`}
                     disabled={!!query || index === favorites.length - 1}
                     onClick={() => move(entry, 1)}
                   >
-                    <ArrowDown size={15} />
+                    <ArrowDown size={14} />
                   </button>
                 </div>
               )}
@@ -188,9 +196,9 @@ export function FavoritesDialog({ onClose }: { onClose: () => void }) {
           </p>
         )}
       </div>
-      <div className="navigation-dialog-footer">
-        <span>Favorites are saved in this browser.</span>
-        <button className="button" onClick={onClose}>
+      <div className="modal-footer">
+        <span className="modal-footer-note">Favorites are saved in this browser.</span>
+        <button className="button lg" onClick={onClose}>
           Done
         </button>
       </div>
