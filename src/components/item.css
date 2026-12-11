@@ -88,8 +88,15 @@
   height: var(--toolbar-height);
   padding: 0 12px 0 8px;
 }
+/* The 720px reading column and the 300px properties rail are centred together as one block: the
+   rail moves in by the spare width's right half and the column sits against it, so the left half
+   still scrolls the conversation. A panel narrower than the block is filled as before. */
 .item-page .item-detail {
   grid-template-columns: minmax(0, 1fr) 300px;
+  padding-right: max(0px, (100% - 720px - 300px) / 2);
+}
+.item-page .item-main {
+  margin-right: 0;
 }
 /* The panel header already shows the project and key above a full-page item. */
 .item-page .item-crumb,

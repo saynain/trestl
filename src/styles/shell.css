@@ -381,6 +381,32 @@
   overscroll-behavior: contain;
 }
 
+/*
+ * Page kinds. A document page (Home, People, Overview, Resources, Settings, the full-page item)
+ * is a column centred in the panel: at most --page-width of content (--page-max by default,
+ * --page-max-wide with .is-wide) plus --page-pad on each side. A narrower panel is filled with
+ * --page-pad insets. Pages may override --page-width or the padding in their own sheet.
+ */
+.page-column {
+  --page-width: var(--page-max);
+  width: 100%;
+  max-width: calc(var(--page-width) + 2 * var(--page-pad));
+  margin-inline: auto;
+  padding: var(--page-top) var(--page-pad) var(--page-bottom);
+}
+.page-column.is-wide {
+  --page-width: var(--page-max-wide);
+}
+/*
+ * A list page whose rows would spread too thin (Projects, Notifications, Weekly review) keeps
+ * its toolbar and hairlines full-bleed but insets the content of every row and the toolbar by
+ * --list-inset, which centres it within --list-max. Use it in padding of elements whose
+ * containing block is the full panel width: the percentage resolves against that.
+ */
+.page-list-capped {
+  --list-inset: max(0px, (100% - var(--list-max)) / 2);
+}
+
 /* Header */
 .topbar {
   position: relative;

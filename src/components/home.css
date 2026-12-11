@@ -1,7 +1,64 @@
-/* Home: today's date, the capture field, section tabs and the personal work list. */
+/*
+ * Home: today's date, the capture field, section tabs and the personal work list in a centred
+ * column (.page-column). From a panel width of 1240px a quieter rail (your activity, coming up)
+ * sits beside it and the two are centred together within --page-max-wide.
+ */
 .home-page {
-  max-width: 920px;
-  padding: var(--page-top) var(--page-pad) var(--page-bottom);
+  container: home / inline-size;
+}
+.home-main {
+  min-width: 0;
+}
+.home-rail {
+  display: none;
+}
+@container home (min-width: 1240px) {
+  .home-layout {
+    --page-width: var(--page-max-wide);
+    display: grid;
+    grid-template-columns: minmax(0, var(--page-max)) 340px;
+    justify-content: center;
+    align-items: start;
+    column-gap: 48px;
+  }
+  .home-rail {
+    display: block;
+    min-width: 0;
+    /* Level with the date heading. */
+    padding-top: 2px;
+  }
+}
+.home-rail-section + .home-rail-section {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.home-rail-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+.home-rail-title > span {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.home-rail-link {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+.home-rail-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
 }
 .home-heading {
   margin-bottom: 20px;
@@ -424,7 +481,7 @@
 .home-today-toggle.pinned {
   color: var(--warning);
 }
-.home-page > .empty-state {
+.home-main > .empty-state {
   padding-left: 0;
 }
 

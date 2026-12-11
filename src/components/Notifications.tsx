@@ -65,7 +65,7 @@ export default function Notifications({ tab }: { tab: string }) {
     }
   }
   return (
-    <section className="notifications-page" aria-label="Notifications">
+    <section className="notifications-page page-list-capped" aria-label="Notifications">
       <div className="notifications-toolbar">
         <div className="segmented" role="group" aria-label="Notification filters">
           <button type="button" aria-pressed={!all} onClick={() => navigate('notifications')}>

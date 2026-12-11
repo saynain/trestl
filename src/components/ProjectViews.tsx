@@ -23,13 +23,23 @@ import type { Project, ResourceLink, WorkItem } from '../../shared/types';
 import { useApp } from '../lib/context';
 import { projectAncestors } from '../lib/navigation';
 import { projectPickerSections } from '../lib/project-picker';
-import { descendants, isDone, isOverdue, navigate, shortDate, statuses, today } from '../lib/model';
+import {
+  descendants,
+  isDone,
+  isOverdue,
+  navigate,
+  shortDate,
+  statuses,
+  today,
+  upcomingItems,
+} from '../lib/model';
 import { patch, post, remove } from '../lib/api';
 import { Avatar, EmptyState, Modal, ProjectIcon, StatusIcon } from './ui';
 import ConfluenceSearch from './ConfluenceSearch';
 import GitIssueSearch from './GitIssueSearch';
 import { MarkdownBody } from './MarkdownBody';
 import { DateField } from './DateField';
+import { UpcomingItems } from './UpcomingItems';
 const projectStatusLabel = (status: Project['status']) =>
   status.charAt(0).toUpperCase() + status.slice(1);
 
@@ -89,7 +99,7 @@ export function AllProjects() {
   const rows = projectTree(data.projects, showArchived);
   const archived = data.projects.filter((p) => p.status === 'archived').length;
   return (
-    <div className="projects-content">
+    <div className="projects-content page-list-capped">
       <div className="projects-toolbar">
         <span className="projects-count">
           {rows.length} {rows.length === 1 ? 'project' : 'projects'}
@@ -241,10 +251,7 @@ export function Overview({
     }
   }
   const owner = data.users.find((u) => u.id === project.ownerId);
-  const upcoming = active
-    .filter((i) => i.dueDate)
-    .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))
-    .slice(0, 6);
+  const upcoming = upcomingItems(items, 6);
   const related = (data.projectRelations ?? [])
     .filter((r) => r.projectId === project.id)
     .flatMap((relation) => {
@@ -253,7 +260,7 @@ export function Overview({
     });
   const openMilestone = milestones.find((m) => m.id === selectedMilestone);
   return (
-    <div className="overview-content">
+    <div className="overview-content page-column is-wide">
       {openMilestone && (
         <Modal
           title={openMilestone.title}
@@ -506,31 +513,7 @@ export function Overview({
         )}
         <section aria-labelledby="overview-upcoming-heading">
           <h3 id="overview-upcoming-heading">Coming up</h3>
-          {upcoming.length > 0 ? (
-            <ul className="overview-rows">
-              {upcoming.map((item) => (
-                <li key={item.id}>
-                  <button
-                    className="upcoming-item"
-                    title={`${item.identifier} ${item.title}`}
-                    onClick={() => openItem(item.id)}
-                  >
-                    <StatusIcon status={item.status} />
-                    <span className="upcoming-title">{item.title}</span>
-                    <time
-                      className={`overview-date${
-                        isOverdue(item) ? ' overdue' : item.dueDate === today() ? ' today' : ''
-                      }`}
-                    >
-                      {shortDate(item.dueDate)}
-                    </time>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="overview-aside-empty">No due dates ahead.</p>
-          )}
+          <UpcomingItems items={upcoming} empty="No due dates ahead." />
         </section>
         <section aria-labelledby="overview-subprojects-heading">
           <h3 id="overview-subprojects-heading">
@@ -659,7 +642,7 @@ export function Resources({ project }: { project: Project }) {
     }
   };
   return (
-    <div className="resources-content">
+    <div className="resources-content page-column">
       <div className="resources-toolbar">
         <h2 title="Keep documentation in Confluence and code in your repositories. Bring the links together here.">
           Resources {links.length > 0 && <span className="count-badge">{links.length}</span>}

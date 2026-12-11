@@ -1,11 +1,12 @@
 /*
  * Administration and Account settings: a 208px section navigation beside a content column
- * (max 720px). Pages are a title, then sections of label/control rows, lists in the row grammar
- * and inline forms.
+ * (max 720px), centred together in the panel as one block. Pages are a title, then sections of
+ * label/control rows, lists in the row grammar and inline forms.
  */
 .settings-page {
   display: grid;
   grid-template-columns: 208px minmax(0, 720px);
+  justify-content: center;
   gap: 48px;
   align-items: start;
   /* Navigation labels, not their 8px hover boxes, sit on the page inset. */
@@ -694,7 +695,7 @@
 
 @media (max-width: 1100px) {
   .settings-page {
-    grid-template-columns: 180px minmax(0, 1fr);
+    grid-template-columns: 180px minmax(0, 720px);
     gap: 32px;
   }
 }

@@ -79,19 +79,21 @@ Legacy names (`--surface-alt`, `--hover`, `--accent-foreground`, `--accent-hover
 
 ### Elevation, radius, sizes and motion
 
-| Token                                                                      | Value                                                                          |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `--shadow-xs`                                                              | `0 1px 2px` at 5% (buttons, cards at rest)                                     |
-| `--shadow-pop`                                                             | 1px ring plus two soft drops (menus, popovers, pickers); `--shadow` aliases it |
-| `--shadow-dialog`                                                          | 1px ring plus a large drop (dialogs, command palette, item sheet)              |
-| `--radius-xs` / `--radius` / `--radius-md` / `--radius-lg`                 | 4 / 6 / 8 / 12px                                                               |
-| `--control-sm` / `--control` / `--control-lg`                              | 24 / 28 / 32px                                                                 |
-| `--row` / `--row-nav` / `--row-menu`                                       | 36 / 30 / 30px                                                                 |
-| `--header-height` / `--toolbar-height` / `--sidebar-width` / `--panel-gap` | 44 / 40 / 244 / 8px                                                            |
-| `--page-pad` / `--page-top` / `--page-bottom`                              | 32 / 32 / 48px (16 / 20 / 40px at 760px and below): document page insets       |
-| `--row-pad` / `--row-slot` / `--row-glyph` / `--row-text`                  | 16 (8 on phones) / 16 / pad + slot / glyph + 24px: list page edges             |
-| `--ease`                                                                   | `cubic-bezier(0.2, 0, 0, 1)`                                                   |
-| `--duration-hover` / `--duration-pop` / `--duration-sheet`                 | 120 / 140 / 200ms                                                              |
+| Token                                                                      | Value                                                                               |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `--shadow-xs`                                                              | `0 1px 2px` at 5% (buttons, cards at rest)                                          |
+| `--shadow-pop`                                                             | 1px ring plus two soft drops (menus, popovers, pickers); `--shadow` aliases it      |
+| `--shadow-dialog`                                                          | 1px ring plus a large drop (dialogs, command palette, item sheet)                   |
+| `--radius-xs` / `--radius` / `--radius-md` / `--radius-lg`                 | 4 / 6 / 8 / 12px                                                                    |
+| `--control-sm` / `--control` / `--control-lg`                              | 24 / 28 / 32px                                                                      |
+| `--row` / `--row-nav` / `--row-menu`                                       | 36 / 30 / 30px                                                                      |
+| `--header-height` / `--toolbar-height` / `--sidebar-width` / `--panel-gap` | 44 / 40 / 244 / 8px                                                                 |
+| `--page-pad` / `--page-top` / `--page-bottom`                              | 32 / 32 / 48px (16 / 20 / 40px at 760px and below): document page insets            |
+| `--page-max` / `--page-max-wide`                                           | 880 / 1280px: content width of a centred document page, single column / with a rail |
+| `--list-max`                                                               | 1400px: row content of a capped list page (Projects, Notifications)                 |
+| `--row-pad` / `--row-slot` / `--row-glyph` / `--row-text`                  | 16 (8 on phones) / 16 / pad + slot / glyph + 24px: list page edges                  |
+| `--ease`                                                                   | `cubic-bezier(0.2, 0, 0, 1)`                                                        |
+| `--duration-hover` / `--duration-pop` / `--duration-sheet`                 | 120 / 140 / 200ms                                                                   |
 
 Dark mode replaces the shadow ring with `rgb(255 255 255 / 0.08)` and doubles the drop
 alpha. Spacing follows a 4px grid. Avatars and status glyphs are round; nothing else uses
@@ -164,6 +166,56 @@ Defined in `src/styles/primitives.css`; React helpers live in `src/components/ui
 
 Focus-visible on any other element is a 2px `--accent` outline with a 1px offset.
 
+## Page kinds
+
+Every page is one of two kinds and must look deliberate from 1024px to 3440px wide.
+
+- **List pages** (work list, board, Gantt, Inbox, My work, Canvases, Projects, Notifications,
+  Weekly review) are full-bleed: toolbar and hairlines run edge to edge. The work list, board and
+  Gantt use the whole width. Pages whose rows would spread too thin add `.page-list-capped`
+  (`shell.css`): the toolbar and each row inset their content by `--list-inset`, which centres it
+  within `--list-max` (1400px; Weekly review sets 1100px for its long update text), while hairlines,
+  hover fills and the focus beam stay full-bleed.
+- **Document pages** (Home, People, project Overview, Resources, Roadmap, Administration and
+  Account settings, the full-page item) are **centred horizontally in the panel** with a maximum
+  width, never pinned to one side. The shared class is `.page-column` (`shell.css`): at most
+  `--page-width` of content (`--page-max`, or `--page-max-wide` with `.is-wide`) plus `--page-pad`
+  on each side, centred with auto margins. A panel narrower than that is filled with `--page-pad`
+  insets, so small windows and phones look as before. A page with a rail centres the column and the
+  rail together as one block:
+  - Overview: main column up to 880px, 48px gap, 300px rail (`.page-column.is-wide`).
+  - Settings: the 208px section list and the content column (up to 720px) centred together.
+  - Roadmap: toolbar full-bleed; heading, milestones, the three priority columns and the deferred
+    strip centred within `--page-max-wide` (presentation mode keeps the whole window).
+  - Full-page item: the 720px reading column and the 300px properties rail as one block; the
+    spare width's right half moves the rail in, so the left half still scrolls the conversation.
+  - Home: see the Home rail below.
+  - People: a `--page-max` column; the year's heatmap cells grow from 10px to 13px with the column
+    (container units) so the full year fills it.
+
+Dialogs, the command palette and popovers are centred or anchored on their own; the item sheet is a
+right-hand sheet of at most 980px at any window width.
+
+### Home rail
+
+When Home's panel is at least 1240px wide (a container query on `.home-page`), a secondary rail
+sits beside the work list: main column up to `--page-max`, a 48px gap and a 340px rail, centred as
+one block within `--page-max-wide`. Below that there is no rail and Home is one centred column. The
+rail is quieter than the main column: `--text-ui`/600 section titles, `--muted` counts, no cards or
+boxes, a hairline between sections, and fixed grid columns so nothing in it moves the main column
+as data loads. Top to bottom:
+
+1. **Your activity**: the signed-in person's `ActivityHeatmap` in its compact form (`compact`):
+   the most recent 26 weeks of the current year (10px cells, 2px gaps), no year picker, the total
+   for those weeks, the same per-day levels, labels and arrow-key navigation as the full view, and
+   a "View all" link to the person's page under People.
+2. **Coming up**: up to five of the person's open items with a due date, soonest and overdue first
+   (`upcomingItems` in `src/lib/model.ts`), in the Overview rail's compact row style
+   (`UpcomingItems.tsx`). Clicking a row opens the item.
+
+People is about other people as well as yourself: one centred column with the person picker and
+the full-year heatmap. The project Overview keeps its full heatmap in the main column.
+
 ## Row grammar
 
 ```
@@ -175,11 +227,10 @@ Focus-visible on any other element is a 2px `--accent` outline with a 1px offset
   dot, or empty), so leading glyphs line up at `--row-glyph` (32px) on every screen and
   the key or title column starts at `--row-text`. Group headers put their chevron in the
   slot; column labels start over their column.
-- **Page insets.** Document pages (Home, People, project Overview, Settings, the full-page and
-  sheet item) start their content `--page-pad` from the panel edge and their first heading
-  `--page-top` below the header or toolbar. List pages (work list, Inbox, Notifications, Gantt,
-  Projects) start their toolbar and rows at `--row-pad`; an empty state replacing a list starts
-  24px below the toolbar.
+- **Page insets.** Document pages (see Page kinds) keep at least `--page-pad` between their content
+  and the panel edge and start their first heading `--page-top` below the header or toolbar. List
+  pages (work list, Inbox, Notifications, Gantt, Projects) start their toolbar and rows at
+  `--row-pad`; an empty state replacing a list starts 24px below the toolbar.
 - **Selecting.** In the work list's select mode the checkbox takes a 24px gutter before the row
   edge and the whole list (column labels, group headers, rows) moves by that gutter, so glyphs
   keep one column.
@@ -215,7 +266,7 @@ left pane.
 - **Project picker** (`ProjectNavigation.tsx`, `navigation.css`): the palette's language
   at popover size: 344px wide, 36px search row, 30px rows, section labels, footer actions.
 - **Settings** (`Settings.tsx`, `settings.css`): a 208px section navigation beside a content
-  column of at most 720px. Each page has a `--text-xl` title, then sections with a
+  column of at most 720px, centred together in the panel. Each page has a `--text-xl` title, then sections with a
   `--text-lg` title. Settings are rows with the label and description on the left and the
   control on the right, separated by hairlines. Lists (people, tokens, connections) follow
   the row grammar. Destructive icon actions stay hidden until the row is hovered or
@@ -240,7 +291,7 @@ left pane.
 | `src/styles/tokens.css`     | All tokens, light and dark                                                                                                                                                                                                                                                           |
 | `src/styles/base.css`       | Reset, element defaults, focus, selection, scrollbars, reduced motion                                                                                                                                                                                                                |
 | `src/styles/primitives.css` | Shared primitives listed above                                                                                                                                                                                                                                                       |
-| `src/styles/shell.css`      | Frame, sidebar, panel, header, zen mode, mobile drawer, presentation and print                                                                                                                                                                                                       |
+| `src/styles/shell.css`      | Frame, sidebar, panel, header, page kinds (`.page-column`, `.page-list-capped`), zen mode, mobile drawer, presentation and print                                                                                                                                                     |
 | `src/lib/themes/themes.css` | Token mapping for the theme library's palettes                                                                                                                                                                                                                                       |
 | `src/desktop.css`           | macOS desktop adjustments                                                                                                                                                                                                                                                            |
 | `src/components/*.css`      | One sheet per area: `worklist`, `board`, `item`, `gantt`, `home`, `projects`, `project-updates`, `roadmap`, `canvases`, `notifications`, `people`, `settings`, `appearance`, `auth`, `command-palette`, `navigation`, `shortcuts`, `select`, `date-field` and smaller feature sheets |

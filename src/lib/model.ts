@@ -115,6 +115,13 @@ export function itemSearchText(item: WorkItem) {
 export function isOverdue(item: WorkItem) {
   return !!item.dueDate && item.dueDate < today() && !isDone(item);
 }
+/** Open items with a due date, soonest (and overdue) first: the "Coming up" lists. */
+export function upcomingItems(items: WorkItem[], limit: number) {
+  return items
+    .filter((item) => !isDone(item) && item.dueDate)
+    .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))
+    .slice(0, limit);
+}
 export function descendants(projects: Project[], id: string): Set<string> {
   const result = new Set([id]);
   let changed = true;

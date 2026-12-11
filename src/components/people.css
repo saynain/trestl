@@ -1,8 +1,23 @@
-/* People: one person's profile line and activity heatmap. */
+/* People: one person's profile line and activity heatmap, in a centred document column. */
+.people-page {
+  /* The heatmap sizes its cells from this width (cqw). */
+  container-type: inline-size;
+}
 .people-content {
   min-width: 0;
-  max-width: 920px;
-  padding: var(--page-top) var(--page-pad) var(--page-bottom);
+}
+/* The full year (53 week columns after the 28px weekday column) fills the reading column: whole-
+   pixel cells grow from 10px up to 13px with the column width. */
+.people-content .activity-heatmap {
+  --activity-cell: clamp(
+    10px,
+    round(
+      down,
+      (min(100cqw, var(--page-max) + 2 * var(--page-pad)) - 2 * var(--page-pad) - 40px) / 53 - 3px,
+      1px
+    ),
+    13px
+  );
 }
 .people-profile {
   display: flex;

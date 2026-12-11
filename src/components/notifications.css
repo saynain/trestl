@@ -28,7 +28,7 @@
   justify-content: space-between;
   gap: 12px;
   height: var(--toolbar-height);
-  padding: 0 12px 0 var(--row-pad);
+  padding: 0 calc(12px + var(--list-inset, 0px)) 0 calc(var(--row-pad) + var(--list-inset, 0px));
   border-bottom: 1px solid var(--border);
 }
 .notifications-toolbar .segmented .count-badge {
@@ -45,7 +45,8 @@
   align-items: center;
   gap: 4px;
   height: 40px;
-  padding-right: 12px;
+  /* On a wide panel the row content is centred within --list-max (shell.css). */
+  padding: 0 calc(12px + var(--list-inset, 0px)) 0 var(--list-inset, 0px);
   border-bottom: 1px solid var(--border);
   transition: background-color var(--duration-hover);
 }
@@ -139,7 +140,7 @@
   opacity: 1;
 }
 .notifications-empty {
-  padding-left: 16px;
+  padding-left: calc(16px + var(--list-inset, 0px));
 }
 .notifications-empty h2 {
   color: var(--text);
@@ -164,7 +165,7 @@
 @media (max-width: 760px) {
   .notification-row {
     height: 52px;
-    padding-right: 8px;
+    padding-right: calc(8px + var(--list-inset, 0px));
   }
   .notification-content {
     flex-direction: column;
