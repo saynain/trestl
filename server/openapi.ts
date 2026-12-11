@@ -861,6 +861,34 @@ for (const [action, summary, description, properties] of [
     parameters: [idempotencyParameter],
     description: `Accepts an item UUID or identifier. ${description} Read-only tokens return 403.`,
   });
+paths['/mcp'] = {
+  post: {
+    summary: 'Model Context Protocol endpoint for agents',
+    description:
+      'Model Context Protocol (Streamable HTTP, stateless; responses are JSON, never an event stream). Send one JSON-RPC message per POST. Tools cover projects, work item search and detail, the ready queue (claim, hand off, release), create, update and comment. They call this API as the token owner, so the same permissions apply: read-only tokens see only read tools, creates, comments and queue actions require an idempotencyKey, and updates require expectedRevision. Notifications return 202. Requires a personal API token; browser sessions are refused.',
+    operationId: 'post_mcp',
+    security: [{ bearerAuth: [] }],
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: object(
+            { jsonrpc: { type: 'string', enum: ['2.0'] }, id: {}, method: string, params: {} },
+            ['jsonrpc', 'method'],
+          ),
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'JSON-RPC response',
+        content: { 'application/json': { schema: { type: 'object' } } },
+      },
+      202: { description: 'Notification accepted' },
+      ...errorResponses,
+    },
+  },
+};
 paths['/images'] = {
   post: {
     summary: 'Upload a PNG, JPEG, GIF, or WebP image for work item Markdown (8 MB maximum)',

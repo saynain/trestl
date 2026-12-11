@@ -14,6 +14,8 @@ import {
   serverUrl,
 } from './auth.js';
 import { initializeConfig, repositoryConfig } from './config.js';
+import { desktopUrl } from './desktop.js';
+import { mcpBridge } from './mcp.js';
 import { CliError, httpError, usage } from './errors.js';
 import type {
   Project,
@@ -29,6 +31,8 @@ Usage: trestl <command> [arguments] [options]
 
 Commands:
   login                         Sign in using your browser
+  login --desktop               Sign in to Trestl Desktop on this computer
+  mcp                           Serve MCP tools over stdio for agents
   logout                        Remove the saved token for a profile
   auth status                   Check authentication (never prints the token)
   profiles list                 Discover saved profiles locally (no network)
@@ -70,6 +74,7 @@ Options:
   --version                     Show CLI version
   --profile <name>              Saved account profile (default: default)
   --url <server-url>            Server URL; saved during login
+  --desktop                     Use Trestl Desktop on this computer (login)
   --no-browser                  Print the approval URL without opening it
   --name <name>                 Name this CLI session for later revocation
   --scope <read|write>           CLI access (default: write)
@@ -108,6 +113,7 @@ Environment:
   TRESTL_TOKEN Personal API token override (otherwise uses saved login)
   TRESTL_PROFILE Default profile name
   TRESTL_CONFIG_DIR Override credential directory
+  TRESTL_DESKTOP_DATA_DIR Override the Trestl Desktop data folder
 
 Examples:
   trestl ready --project K8S --json
@@ -149,7 +155,8 @@ const filters = [
   'page',
 ];
 const commandOptions: Record<string, string[]> = {
-  login: ['token-stdin', 'token', 'no-browser', 'name', 'scope'],
+  login: ['token-stdin', 'token', 'no-browser', 'name', 'scope', 'desktop'],
+  mcp: [],
   logout: [],
   auth: [],
   profiles: [],
@@ -184,6 +191,7 @@ const booleanOptions = [
   'token-stdin',
   'token',
   'no-browser',
+  'desktop',
   'no-config',
   'page',
   'completed',
@@ -226,6 +234,9 @@ function commandHelp(command: string): string {
     release: 'Sets todo and clears the assignee. Only the claimant can release.',
     handoff:
       'Sets in_review and keeps you as assignee. --pr adds a repository link; --comment adds a comment. Only the claimant can hand off.',
+    login:
+      'With --desktop, the CLI finds Trestl Desktop running on this computer and you approve the sign-in in its window. The profile follows the app if its port changes.',
+    mcp: 'Speaks MCP over stdin/stdout using the selected profile, for agents such as Claude Code or Codex: claude mcp add trestl -- trestl mcp --profile <name>. Write tools are hidden for read-only tokens.',
   };
   return `${usageLines.join('\n')}\n\nOptions:\n${flagLines.join('\n')}\n${notes[command] ? `\n${notes[command]}\n` : ''}`;
 }
@@ -409,10 +420,15 @@ async function main() {
   )
     throw usage('Browser options cannot be combined with --token or --token-stdin.');
   if (values.token && values['token-stdin']) throw usage('Choose --token or --token-stdin.');
+  if (values.desktop && values.url) throw usage('Choose --desktop or --url.');
   const saved = await loadCredentials(path);
-  const url = serverUrl(
-    String(values.url || process.env.TRESTL_URL || saved?.url || 'http://localhost:4317'),
-  );
+  const explicitUrl = values.url || process.env.TRESTL_URL;
+  // A desktop profile follows the running app's port; explicit URLs still take precedence.
+  const followDesktop =
+    command === 'login' ? Boolean(values.desktop) : Boolean(saved?.desktop) && !explicitUrl;
+  const url = followDesktop
+    ? await desktopUrl()
+    : serverUrl(String(explicitUrl || saved?.url || 'http://localhost:4317'));
   const environmentToken = process.env.TRESTL_TOKEN;
   if (environmentToken) secrets.add(environmentToken);
   const token =
@@ -424,7 +440,8 @@ async function main() {
             name: values.name as string | undefined,
             scope: values.scope as string | undefined,
           })
-      : environmentToken || (saved?.url === url ? saved.token : undefined);
+      : environmentToken ||
+        (saved && (saved.desktop ? followDesktop : saved.url === url) ? saved.token : undefined);
   if (!token) {
     if (saved && saved.url !== url)
       throw new CliError(
@@ -433,6 +450,10 @@ async function main() {
         3,
       );
     throw new CliError('Not logged in. Run trestl login, or set TRESTL_TOKEN.', 'unauthorized', 3);
+  }
+  if (command === 'mcp') {
+    await mcpBridge(followDesktop ? desktopUrl : async () => url, token);
+    return;
   }
   const base = new URL(`${url}/api/v1/`);
   async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -454,7 +475,7 @@ async function main() {
       });
     } catch {
       throw new CliError(
-        'Request failed or timed out. Check server connectivity. To retry create, comment, claim, release or handoff, reuse the same idempotency key.',
+        `Request failed or timed out. ${followDesktop ? 'Check that Trestl Desktop is open.' : 'Check server connectivity.'} To retry create, comment, claim, release or handoff, reuse the same idempotency key.`,
         'network_error',
         6,
       );
@@ -519,10 +540,12 @@ async function main() {
         'unauthorized',
         3,
       );
-    if (command === 'login') await saveCredentials(path, { url, token });
+    if (command === 'login')
+      await saveCredentials(path, { url, token, ...(followDesktop ? { desktop: true } : {}) });
     output({
       profile,
       url,
+      ...(followDesktop ? { desktop: true } : {}),
       authenticated: true,
       source: command === 'login' ? 'saved' : environmentToken ? 'environment' : 'saved',
       user: status.user

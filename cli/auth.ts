@@ -4,7 +4,8 @@ import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 export const secrets = new Set<string>();
-export type Credentials = { url: string; token: string };
+/** A desktop profile follows the running Trestl Desktop app's loopback port. */
+export type Credentials = { url: string; token: string; desktop?: true };
 
 export function serverUrl(input: string): string {
   let url: URL;
@@ -56,10 +57,19 @@ export async function loadCredentials(path: string): Promise<Credentials | undef
     if (process.platform !== 'win32' && (stat.mode & 0o077) !== 0)
       throw new Error('Credential file is accessible to other users. Set its permissions to 600.');
     const data = JSON.parse(await readFile(path, 'utf8'));
-    if (typeof data.token !== 'string' || !data.token.trim() || typeof data.url !== 'string')
+    if (
+      typeof data.token !== 'string' ||
+      !data.token.trim() ||
+      typeof data.url !== 'string' ||
+      (data.desktop !== undefined && data.desktop !== true)
+    )
       throw new Error('Invalid credentials');
     secrets.add(data.token);
-    return { url: serverUrl(data.url), token: data.token };
+    return {
+      url: serverUrl(data.url),
+      token: data.token,
+      ...(data.desktop ? { desktop: true as const } : {}),
+    };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     // Do not expose malformed file contents, which may contain a token.

@@ -101,10 +101,16 @@ async function main() {
     process.env.SECURE_COOKIES = 'false';
     process.env.NODE_ENV = 'production';
     const token = randomBytes(32).toString('hex');
+    // The first stdout line is the launch URL; later lines ask the shell to show the window.
+    let announced = false;
     app = await createApp({
       dataDir: resolve(dataDir, 'database'),
       proxyAuth: null,
       desktopToken: token,
+      onDesktopCliLogin: (userCode) => {
+        if (announced && !stopping)
+          process.stdout.write(JSON.stringify({ cliLogin: userCode }) + '\n');
+      },
     });
     await app.register(fastifyStatic, { root: resolve(config.resources, 'web'), prefix: '/' });
     app.setNotFoundHandler((request, reply) =>
@@ -138,6 +144,7 @@ async function main() {
     process.stdout.write(
       JSON.stringify({ url: `${origin}/__desktop/launch?token=${token}` }) + '\n',
     );
+    announced = true;
   } catch (error) {
     initializing = false;
     console.error(error instanceof Error ? error.message : 'Desktop service failed');

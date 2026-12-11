@@ -64,10 +64,14 @@ export async function browserLogin(
   )
     throw new CliError('Server returned an invalid CLI login response.', 'protocol_error', 6);
   secrets.add(data.deviceCode);
+  // Trestl Desktop shows the request in its own window; a browser cannot reach it.
+  const inApp = data.approveIn === 'desktop';
   process.stderr.write(
-    `Open ${expectedUri}\nConfirm code ${data.userCode} in your browser. Requested access: ${scope}.\nWaiting for approval (Ctrl+C to cancel)…\n`,
+    inApp
+      ? `Approve this sign-in in the Trestl window. Confirm code ${data.userCode}. Requested access: ${scope}.\nWaiting for approval (Ctrl+C to cancel)…\n`
+      : `Open ${expectedUri}\nConfirm code ${data.userCode} in your browser. Requested access: ${scope}.\nWaiting for approval (Ctrl+C to cancel)…\n`,
   );
-  if (!options.noBrowser) {
+  if (!options.noBrowser && !inApp) {
     // No shell interpolation; URL is checked against the explicitly selected server.
     const command =
       process.platform === 'darwin'

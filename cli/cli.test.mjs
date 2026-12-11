@@ -26,6 +26,12 @@ globalThis.fetch = async (input, options) => {
   if(options.headers.Authorization!=='Bearer test-token')throw new Error('Missing authorization');
   if(path.endsWith('/auth/status'))return Response.json({authenticated: !process.env.TEST_REJECT_TOKEN,user:{id:'user-id',name:'Test User',email:'test@example.com'}});
   if(process.env.TEST_UPSTREAM_ERROR)return Response.json({message:'test-token upstream failed'},{status:Number(process.env.TEST_UPSTREAM_ERROR)||503});
+  if(path.endsWith('/api/v1/mcp')) {
+    const message=JSON.parse(options.body);
+    if(options.method!=='POST'||options.headers.Accept!=='application/json, text/event-stream')throw new Error('Bad MCP request');
+    if(message.id===undefined)return new Response(null,{status:202});
+    return Response.json({jsonrpc:'2.0',id:message.id,result:{method:message.method,host:url.host}});
+  }
   if(path.endsWith('/items/item-id/relations') && options.method==='POST') {
     const body=JSON.parse(options.body);
     if(body.targetId!=='dependent-id' || body.kind!=='blocks')throw new Error('Incorrect dependency direction');
@@ -850,4 +856,109 @@ test('queue commands fail cleanly on lost claims and invalid usage', () => {
   assert.match(help.stdout, /Usage: trestl claim <id-or-identifier>/);
   assert.match(help.stdout, /--idempotency-key/);
   assert.doesNotMatch(help.stdout, /--pr |--comment /);
+});
+
+function desktopData(name, port, pid = process.pid) {
+  const directory = join(testRoot, name);
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, 'port'), String(port));
+  if (pid) writeFileSync(join(directory, 'desktop.lock'), String(pid));
+  return directory;
+}
+test('login --desktop finds the running app, saves a desktop profile and follows its port', () => {
+  const config = join(testRoot, 'desktop-profiles');
+  const data = desktopData('desktop-data', 51234);
+  const env = { TRESTL_DESKTOP_DATA_DIR: data };
+  const result = authRun(config, ['login', '--desktop', '--token-stdin', '--profile', 'desk'], {
+    input: 'test-token\n',
+    env,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.url, 'http://127.0.0.1:51234');
+  assert.equal(output.desktop, true);
+  const saved = JSON.parse(readFileSync(join(config, 'desk.json'), 'utf8'));
+  assert.deepEqual(saved, { url: 'http://127.0.0.1:51234', token: 'test-token', desktop: true });
+
+  writeFileSync(join(data, 'port'), '51235');
+  const moved = authRun(config, ['auth', 'status', '--profile', 'desk'], { env });
+  assert.equal(moved.status, 0, moved.stderr);
+  assert.equal(JSON.parse(moved.stdout).url, 'http://127.0.0.1:51235');
+
+  const explicit = authRun(
+    config,
+    ['list', '--profile', 'desk', '--url', 'https://other.example'],
+    {
+      env,
+    },
+  );
+  assert.equal(explicit.status, 3, 'an explicit URL never receives the desktop token');
+  assert.match(explicit.stderr, /different server/);
+  const both = authRun(config, ['login', '--desktop', '--url', 'http://localhost:3001'], { env });
+  assert.equal(both.status, 2);
+  assert.match(both.stderr, /Choose --desktop or --url/);
+  assert.equal(authRun(config, ['list', '--desktop'], { env }).status, 2);
+
+  // No token is sent to a recorded port once the app has stopped.
+  const exited = spawnSync(process.execPath, ['-e', '']).pid;
+  writeFileSync(join(data, 'desktop.lock'), String(exited));
+  const stale = authRun(config, ['list', '--profile', 'desk', '--json'], { env });
+  assert.equal(stale.status, 6);
+  assert.match(JSON.parse(stale.stderr).error.message, /not running/);
+  rmSync(join(data, 'desktop.lock'));
+  const stopped = authRun(config, ['login', '--desktop', '--token-stdin'], {
+    input: 'test-token\n',
+    env,
+  });
+  assert.equal(stopped.status, 6);
+  assert.match(stopped.stderr, /Trestl Desktop is not running/);
+});
+test('mcp bridges stdio JSON-RPC to the server, answering only requests', () => {
+  const config = join(testRoot, 'mcp-bridge');
+  assert.equal(login(config).status, 0);
+  const input =
+    [
+      JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+      JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+      'not json',
+      '',
+      JSON.stringify({ jsonrpc: '2.0', id: 'two', method: 'tools/list' }),
+    ].join('\n') + '\n';
+  const result = authRun(config, ['mcp'], { input });
+  assert.equal(result.status, 0, result.stderr);
+  const messages = result.stdout
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  assert.equal(messages.length, 3);
+  assert.equal(messages.find((m) => m.id === 1).result.method, 'initialize');
+  assert.equal(messages.find((m) => m.id === 'two').result.method, 'tools/list');
+  assert.equal(messages.find((m) => m.id === null).error.code, -32700);
+
+  const failed = authRun(config, ['mcp'], {
+    input: `${JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'ping' })}\n`,
+    env: { TEST_UPSTREAM_ERROR: '401' },
+  });
+  assert.equal(failed.status, 0, failed.stderr);
+  const error = JSON.parse(failed.stdout);
+  assert.equal(error.id, 7);
+  assert.match(error.error.message, /HTTP 401/);
+  assert.equal(failed.stdout.includes('test-token'), false, 'upstream text is redacted');
+
+  const data = desktopData('mcp-desktop-data', 52345);
+  const env = { TRESTL_DESKTOP_DATA_DIR: data };
+  assert.equal(
+    authRun(config, ['login', '--desktop', '--token-stdin', '--profile', 'desk'], {
+      input: 'test-token\n',
+      env,
+    }).status,
+    0,
+  );
+  const desktop = authRun(config, ['mcp', '--profile', 'desk'], {
+    input: `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })}\n`,
+    env,
+  });
+  assert.equal(desktop.status, 0, desktop.stderr);
+  assert.equal(JSON.parse(desktop.stdout).result.host, '127.0.0.1:52345');
+  assert.equal(authRun(config, ['mcp', 'extra']).status, 2);
 });

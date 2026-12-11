@@ -32,6 +32,7 @@ import { filterRoadmapReferences, roadmapUpdate, validateRoadmapReferences } fro
 import Fastify, { type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import { registerDesktopGateway } from './desktop-gateway.ts';
+import { registerMcp } from './mcp.ts';
 import rateLimit from '@fastify/rate-limit';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -274,6 +275,8 @@ export async function createApp(
     githubFetch?: typeof fetch;
     proxyAuth?: ProxyAuthConfig | null;
     desktopToken?: string;
+    /** Desktop only: show a pending CLI sign-in in the app window, where it is approved. */
+    onDesktopCliLogin?: (userCode: string) => void;
     imageStorageLimitBytes?: number;
   } = {},
 ) {
@@ -716,7 +719,9 @@ export async function createApp(
     )
       return;
     requireUser(request);
-    if (request.tokenScope === 'read' && writes) fail(403, 'This token is read-only');
+    // MCP is a POST transport for reads and writes alike; each tool call is checked inside.
+    if (request.tokenScope === 'read' && writes && route !== '/api/v1/mcp')
+      fail(403, 'This token is read-only');
   });
   app.get('/health', async () => ({ status: 'ok' }));
   app.get('/ready', async (_request, reply) => {
@@ -815,8 +820,14 @@ export async function createApp(
   registerCliDeviceEndpoints(
     app,
     db,
-    () => process.env.APP_ORIGIN || `http://localhost:${process.env.PORT ?? 4317}`,
+    // The desktop gateway admits only its own loopback host, so it is safe to echo.
+    (request) =>
+      options.desktopToken
+        ? `http://${request.headers.host}`
+        : process.env.APP_ORIGIN || `http://localhost:${process.env.PORT ?? 4317}`,
+    options.desktopToken ? { onPending: options.onDesktopCliLogin ?? (() => {}) } : undefined,
   );
+  registerMcp(app);
 
   app.post('/api/v1/auth/logout', async (request, reply) => {
     if (request.cookies.trestl_session)

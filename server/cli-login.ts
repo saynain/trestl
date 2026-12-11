@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { makeStore, type Database } from './db.ts';
 import type { AppContext } from './context.ts';
@@ -34,7 +34,9 @@ export async function initializeCliLogin(db: Database) {
 export function registerCliDeviceEndpoints(
   app: FastifyInstance,
   db: Database,
-  origin: () => string,
+  origin: (request: FastifyRequest) => string,
+  /** Desktop: approval happens in the app window, which onPending brings forward. */
+  desktop?: { onPending: (userCode: string) => void },
 ) {
   app.post(
     '/cli-auth/device',
@@ -48,7 +50,7 @@ export function registerCliDeviceEndpoints(
         })
         .strict()
         .parse(request.body);
-      const url = new URL(origin());
+      const url = new URL(origin(request));
       if (
         url.protocol !== 'https:' &&
         !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
@@ -86,10 +88,13 @@ export function registerCliDeviceEndpoints(
         );
       });
       reply.header('Cache-Control', 'no-store');
+      desktop?.onPending(userCode);
       return {
         deviceCode,
         userCode,
         verificationUri: `${url.origin}/cli-login?code=${userCode}`,
+        // Newer CLIs skip opening a browser, which cannot reach the desktop app.
+        ...(desktop ? { approveIn: 'desktop' } : {}),
         expiresIn: lifetime / 1000,
         interval,
       };

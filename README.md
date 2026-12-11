@@ -24,7 +24,8 @@ still developing.
   embedded Excalidraw editor. See [canvas collaboration](docs/canvas-collaboration.md).
 - Collaborate through project sharing, assignments, and internal discussions.
 - Link GitHub/Gitea issues and Confluence documentation.
-- Use a standalone CLI, a scoped API, and an optional Raycast extension.
+- Use a standalone CLI, a scoped API, an MCP server for coding agents, and an optional
+  Raycast extension, with a hosted installation or the desktop app.
 
 See the [user guide](docs/user-guide.md) for the complete workflows.
 
@@ -51,6 +52,8 @@ trestl auth status --profile work
 ```
 
 Sign in in your browser and approve the code displayed in your terminal. Your CLI uses the same user and permissions as the app. Use `--scope read` for read-only access. See the [CLI guide](cli/README.md) for Windows checksums, GHCR installation, automation and token revocation.
+
+To use Trestl Desktop instead, keep the app open and run `trestl login --desktop --profile desktop`; you approve the request in the Trestl window. Coding agents can then use Trestl as an MCP server with `claude mcp add trestl -- trestl mcp --profile desktop`, or connect to `/api/v1/mcp` with a token. See [MCP for agents](cli/README.md#mcp-for-agents).
 
 ### Project updates and weekly review
 
