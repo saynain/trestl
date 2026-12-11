@@ -125,8 +125,10 @@ the app chrome is larger than 22px.
 raised surface: `--bg`, 1px `--border`, `--radius-lg`, `--shadow-xs`, an 8px margin, and it
 scrolls internally through `.page-scroll` while the 44px header stays fixed.
 
-- **Sidebar**, top to bottom: header row (mark, installation name, search and compose
-  buttons); global navigation (Home, Inbox, My work, Notifications, Projects, People);
+- **Sidebar**, top to bottom: header row (the Trestl lockup at its compact size, a 30×24 mark
+  and 21px wordmark, linking to Home, with search and compose buttons; the row is as tall as
+  the panel header so the two share a centre line), then the installation name as a quiet
+  12px line; global navigation (Home, Inbox, My work, Notifications, Projects, People);
   the Project block (project picker button, project sections, subprojects, saved views);
   Favorites; and the footer with the account menu and, for administrators, a gear button
   for Administration. Only the project block and favorites scroll. Active navigation is a
