@@ -4,7 +4,15 @@ import type { WorkItem } from '../../shared/types';
 import { api, patch, ApiError } from '../lib/api';
 import { useApp } from '../lib/context';
 import { useShortcuts } from '../lib/keyboard';
-import { navigate, priorities, shortDate, statuses, today, types } from '../lib/model';
+import {
+  navigate,
+  priorities,
+  shortDate,
+  statuses,
+  today,
+  types,
+  upcomingItems,
+} from '../lib/model';
 import {
   homeItems,
   homeSection,
@@ -17,6 +25,8 @@ import {
 import { EmptyState, PriorityIcon, StatusIcon } from './ui';
 import { DateField } from './DateField';
 import { animateHeight, DUR_3, EASE_OUT, reducedMotion } from '../lib/motion';
+import ActivityHeatmap from './ActivityHeatmap';
+import { UpcomingItems } from './UpcomingItems';
 import './home.css';
 
 const sections = [
@@ -567,147 +577,189 @@ function HomeWorkspace({ tab, scope }: { tab: string; scope: string }) {
         Capture
       </button>
     );
+  const upcoming = items.filter((item) => item.dueDate);
   return (
     <div className="home-page" ref={root}>
-      <header className="home-heading">
-        <h1>{heading}</h1>
-        <p>{summary}</p>
-      </header>
-      <QuickCapture scope={scope} />
-      <nav ref={tabs} className="home-tabs" aria-label="Personal work">
-        {sections.map((s) => (
-          <button
-            key={s.id}
-            className={section.id === s.id ? 'active' : ''}
-            aria-current={section.id === s.id ? 'page' : undefined}
-            title={s.description}
-            onClick={() => navigate('home', undefined, s.id)}
-          >
-            {s.label}
-            <span
-              className={
-                s.id === 'attention' && counts.attention
-                  ? 'attention'
-                  : counts[s.id]
-                    ? ''
-                    : 'is-zero'
-              }
-            >
-              {counts[s.id]}
-            </span>
-          </button>
-        ))}
-        <span ref={indicator} className="home-tabs-indicator" aria-hidden="true" />
-      </nav>
-      {rows.length ? (
-        <ul
-          className="home-work-list"
-          aria-label={section.label}
-          title="J / K to move between items, Enter to open"
-        >
-          {rows.map((item) => {
-            const due = item.dueDate;
-            const followUp = item.followUpDate;
-            const priority = priorities.find((p) => p.id === item.priority);
-            const pinned = selectedToday.has(item.id);
-            return (
-              <li
-                key={item.id}
-                className={`home-work-row${focused === item.id ? ' focused' : ''}${completing.has(item.id) ? ' is-completing' : ''}`}
-                data-item-id={item.id}
-                onFocus={() => setFocused(item.id)}
+      <div className="home-layout page-column">
+        <div className="home-main">
+          <header className="home-heading">
+            <h1>{heading}</h1>
+            <p>{summary}</p>
+          </header>
+          <QuickCapture scope={scope} />
+          <nav ref={tabs} className="home-tabs" aria-label="Personal work">
+            {sections.map((s) => (
+              <button
+                key={s.id}
+                className={section.id === s.id ? 'active' : ''}
+                aria-current={section.id === s.id ? 'page' : undefined}
+                title={s.description}
+                onClick={() => navigate('home', undefined, s.id)}
               >
-                <button
-                  className="home-complete"
-                  aria-label={`Complete ${item.title}`}
-                  title="Complete"
-                  disabled={!!busy || completing.has(item.id)}
-                  onClick={() => complete(item)}
+                {s.label}
+                <span
+                  className={
+                    s.id === 'attention' && counts.attention
+                      ? 'attention'
+                      : counts[s.id]
+                        ? ''
+                        : 'is-zero'
+                  }
                 >
-                  <StatusIcon status={item.status} />
-                  <Check className="home-complete-check" size={14} strokeWidth={2.5} />
-                </button>
-                <button
-                  className="home-item-main"
-                  title={`${types.find((type) => type.id === item.type)?.name} · ${
-                    statuses.find((status) => status.id === item.status)?.name
-                  }`}
-                  onClick={() => openItem(item.id)}
-                >
-                  <strong>{item.title}</strong>
-                  <span>
-                    {item.projectId ? projects.get(item.projectId) || 'Project' : 'Personal inbox'}
-                  </span>
-                </button>
-                <span className="home-row-actions">
-                  {followUp && followUp <= date ? (
+                  {counts[s.id]}
+                </span>
+              </button>
+            ))}
+            <span ref={indicator} className="home-tabs-indicator" aria-hidden="true" />
+          </nav>
+          {rows.length ? (
+            <ul
+              className="home-work-list"
+              aria-label={section.label}
+              title="J / K to move between items, Enter to open"
+            >
+              {rows.map((item) => {
+                const due = item.dueDate;
+                const followUp = item.followUpDate;
+                const priority = priorities.find((p) => p.id === item.priority);
+                const pinned = selectedToday.has(item.id);
+                return (
+                  <li
+                    key={item.id}
+                    className={`home-work-row${focused === item.id ? ' focused' : ''}${completing.has(item.id) ? ' is-completing' : ''}`}
+                    data-item-id={item.id}
+                    onFocus={() => setFocused(item.id)}
+                  >
                     <button
-                      className="button ghost sm"
-                      disabled={!!busy}
-                      title="Move the review to tomorrow. The due date stays the same."
-                      aria-label={`Follow up tomorrow: ${item.title}`}
-                      onClick={() =>
-                        void update(
-                          item,
-                          { followUpDate: tomorrow(date) },
-                          'Follow-up moved to tomorrow',
-                        )
-                      }
+                      className="home-complete"
+                      aria-label={`Complete ${item.title}`}
+                      title="Complete"
+                      disabled={!!busy || completing.has(item.id)}
+                      onClick={() => complete(item)}
                     >
-                      Tomorrow
+                      <StatusIcon status={item.status} />
+                      <Check className="home-complete-check" size={14} strokeWidth={2.5} />
                     </button>
-                  ) : homeSection(item, date) === 'someday' ? (
                     <button
-                      className="button ghost sm"
-                      disabled={!!busy}
-                      aria-label={`Move to Next up: ${item.title}`}
-                      onClick={() => void update(item, { status: 'todo' }, 'Ready in Next up')}
+                      className="home-item-main"
+                      title={`${types.find((type) => type.id === item.type)?.name} · ${
+                        statuses.find((status) => status.id === item.status)?.name
+                      }`}
+                      onClick={() => openItem(item.id)}
                     >
-                      Move to Next up
+                      <strong>{item.title}</strong>
+                      <span>
+                        {item.projectId
+                          ? projects.get(item.projectId) || 'Project'
+                          : 'Personal inbox'}
+                      </span>
                     </button>
-                  ) : null}
-                </span>
-                <span className="home-item-priority" title={priority?.name}>
-                  <PriorityIcon priority={item.priority} />
-                  <span className="sr-only">{priority?.name}</span>
-                </span>
-                <span className="home-item-dates">
-                  {followUp && (
-                    <span
-                      className={`home-review${followUp <= date ? ' ready' : ''}`}
-                      title={`Review ${followUp === date ? 'today' : shortDate(followUp)}`}
-                    >
-                      <Hourglass size={12} aria-hidden="true" />
-                      <span className="sr-only">Review </span>
-                      {followUp === date ? 'Today' : shortDate(followUp)}
+                    <span className="home-row-actions">
+                      {followUp && followUp <= date ? (
+                        <button
+                          className="button ghost sm"
+                          disabled={!!busy}
+                          title="Move the review to tomorrow. The due date stays the same."
+                          aria-label={`Follow up tomorrow: ${item.title}`}
+                          onClick={() =>
+                            void update(
+                              item,
+                              { followUpDate: tomorrow(date) },
+                              'Follow-up moved to tomorrow',
+                            )
+                          }
+                        >
+                          Tomorrow
+                        </button>
+                      ) : homeSection(item, date) === 'someday' ? (
+                        <button
+                          className="button ghost sm"
+                          disabled={!!busy}
+                          aria-label={`Move to Next up: ${item.title}`}
+                          onClick={() => void update(item, { status: 'todo' }, 'Ready in Next up')}
+                        >
+                          Move to Next up
+                        </button>
+                      ) : null}
                     </span>
-                  )}
-                  {due && (
-                    <span
-                      className={due < date ? 'overdue' : due === date ? 'due-today' : ''}
-                      title={`Due ${due === date ? 'today' : shortDate(due)}`}
-                    >
-                      <span className="sr-only">Due </span>
-                      {due === date ? 'Today' : shortDate(due)}
+                    <span className="home-item-priority" title={priority?.name}>
+                      <PriorityIcon priority={item.priority} />
+                      <span className="sr-only">{priority?.name}</span>
                     </span>
-                  )}
-                </span>
-                <button
-                  className={`icon-button sm home-today-toggle${pinned ? ' pinned' : ''}`}
-                  aria-pressed={pinned}
-                  aria-label={`${pinned ? 'Remove from' : 'Add to'} Today: ${item.title}`}
-                  title={pinned ? 'Remove from Today' : 'Add to Today'}
-                  onClick={() => toggleToday(item)}
-                >
-                  <Sun size={15} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <EmptyState title={section.empty} description={section.hint} action={emptyAction} />
-      )}
+                    <span className="home-item-dates">
+                      {followUp && (
+                        <span
+                          className={`home-review${followUp <= date ? ' ready' : ''}`}
+                          title={`Review ${followUp === date ? 'today' : shortDate(followUp)}`}
+                        >
+                          <Hourglass size={12} aria-hidden="true" />
+                          <span className="sr-only">Review </span>
+                          {followUp === date ? 'Today' : shortDate(followUp)}
+                        </span>
+                      )}
+                      {due && (
+                        <span
+                          className={due < date ? 'overdue' : due === date ? 'due-today' : ''}
+                          title={`Due ${due === date ? 'today' : shortDate(due)}`}
+                        >
+                          <span className="sr-only">Due </span>
+                          {due === date ? 'Today' : shortDate(due)}
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      className={`icon-button sm home-today-toggle${pinned ? ' pinned' : ''}`}
+                      aria-pressed={pinned}
+                      aria-label={`${pinned ? 'Remove from' : 'Add to'} Today: ${item.title}`}
+                      title={pinned ? 'Remove from Today' : 'Add to Today'}
+                      onClick={() => toggleToday(item)}
+                    >
+                      <Sun size={15} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <EmptyState title={section.empty} description={section.hint} action={emptyAction} />
+          )}
+        </div>
+        <HomeRail upcoming={upcoming} />
+      </div>
     </div>
+  );
+}
+
+/**
+ * The secondary rail beside Home's list on a wide panel (home.css shows it from 1240px): your own
+ * recent activity and the next of your dated items. It never changes the main column's layout.
+ */
+function HomeRail({ upcoming }: { upcoming: WorkItem[] }) {
+  const { data } = useApp();
+  return (
+    <aside className="home-rail" aria-label="Your activity and upcoming work">
+      <section className="home-rail-section">
+        <ActivityHeatmap
+          key={`${data.user.workspaceId}:${data.user.id}`}
+          userId={data.user.id}
+          compact
+          title="Your activity"
+          action={
+            <a className="home-rail-link" href="#/people" title="Your full activity in People">
+              View all
+            </a>
+          }
+        />
+      </section>
+      <section className="home-rail-section" aria-labelledby="home-upcoming-heading">
+        <h2 className="home-rail-title" id="home-upcoming-heading">
+          Coming up
+          {upcoming.length > 0 && (
+            <span title={`${upcoming.length} open items with a due date`}>{upcoming.length}</span>
+          )}
+        </h2>
+        <UpcomingItems items={upcomingItems(upcoming, 5)} empty="No due dates ahead." />
+      </section>
+    </aside>
   );
 }

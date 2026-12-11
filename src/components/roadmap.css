@@ -16,6 +16,20 @@
   --horizon-color: var(--faint);
 }
 
+/* The heading, milestones, columns and deferred strip are centred as one block within
+   --page-max-wide; the toolbar stays full-bleed. Presentation keeps the whole window. */
+.roadmap:not(.is-presenting)
+  > :is(
+    .roadmap-heading,
+    .roadmap-milestones,
+    .roadmap-columns,
+    .roadmap-deferred,
+    .roadmap-footnote
+  ) {
+  max-width: var(--page-max-wide);
+  margin-inline: auto;
+}
+
 /* Toolbar: one 40px row, full-bleed under the header. */
 .roadmap-toolbar {
   display: flex;

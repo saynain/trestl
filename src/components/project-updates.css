@@ -127,6 +127,8 @@
 
 /* Weekly review */
 .weekly-review {
+  /* Long update text reads best in a centred 1100px column; hairlines stay full-bleed. */
+  --list-max: 1100px;
   min-width: 0;
 }
 .review-toolbar {
@@ -134,7 +136,7 @@
   align-items: center;
   gap: 8px;
   height: var(--toolbar-height);
-  padding: 0 16px 0 var(--row-pad);
+  padding: 0 calc(16px + var(--list-inset, 0px)) 0 calc(var(--row-pad) + var(--list-inset, 0px));
   border-bottom: 1px solid var(--border);
 }
 /* Borderless until focused: its icon, not its box, sits on the row edge. */
@@ -179,7 +181,8 @@
 .review-project {
   min-width: 0;
   /* No disclosure: the project tile sits on --row-glyph like every list glyph. */
-  padding: 0 16px 20px var(--row-glyph);
+  padding: 0 calc(16px + var(--list-inset, 0px)) 20px
+    calc(var(--row-glyph) + var(--list-inset, 0px));
   border-bottom: 1px solid var(--border);
 }
 .review-project-heading {
@@ -393,7 +396,7 @@
   font-size: var(--text-sm);
 }
 .weekly-review > .empty-state {
-  padding-left: 16px;
+  padding-left: calc(16px + var(--list-inset, 0px));
 }
 
 @media (max-width: 760px) {

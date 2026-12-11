@@ -77,7 +77,7 @@
   justify-content: space-between;
   gap: 12px;
   height: var(--toolbar-height);
-  padding: 0 12px 0 var(--row-pad);
+  padding: 0 calc(12px + var(--list-inset, 0px)) 0 calc(var(--row-pad) + var(--list-inset, 0px));
   border-bottom: 1px solid var(--border);
 }
 .projects-count {
@@ -91,8 +91,9 @@
   grid-template-columns: minmax(0, 1fr) 112px 112px 80px 40px;
   align-items: center;
   gap: 16px;
-  /* No disclosure: the empty slot puts the project tile on --row-glyph. */
-  padding: 0 52px 0 var(--row-glyph);
+  /* No disclosure: the empty slot puts the project tile on --row-glyph. On a wide panel the
+     cells are centred within --list-max; the hairlines and hover fill stay full-bleed. */
+  padding: 0 calc(52px + var(--list-inset, 0px)) 0 calc(var(--row-glyph) + var(--list-inset, 0px));
   text-align: left;
 }
 .projects-table-head {
@@ -134,7 +135,7 @@
 .project-table-edit {
   position: absolute;
   top: 10px;
-  right: 16px;
+  right: calc(16px + var(--list-inset, 0px));
   opacity: 0;
 }
 .project-table-entry:hover .project-table-edit,
@@ -197,12 +198,13 @@
   color: var(--muted);
 }
 
-/* Project overview */
+/* Project overview: a main column (up to 880px) and a 300px rail, centred together as one
+   block within --page-max-wide (.page-column.is-wide). */
 .overview-content {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, var(--page-max)) 300px;
+  justify-content: center;
   column-gap: 48px;
-  max-width: 1180px;
   padding: 32px var(--page-pad) 56px;
 }
 .overview-header {
@@ -536,9 +538,8 @@
   line-height: var(--leading-ui);
 }
 
-/* Resources */
+/* Resources: a centred reading column (.page-column). */
 .resources-content {
-  max-width: 1180px;
   padding: 32px var(--page-pad) 48px;
 }
 .resources-toolbar {
@@ -680,7 +681,7 @@
 
 @media (max-width: 1100px) {
   .overview-content {
-    grid-template-columns: minmax(0, 1fr) 260px;
+    grid-template-columns: minmax(0, var(--page-max)) 260px;
     column-gap: 32px;
   }
 }

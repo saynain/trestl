@@ -164,6 +164,30 @@ button.activity-heatmap-day:focus-visible {
   color: var(--muted);
   font-size: var(--text-ui);
 }
+/* Compact (Home's rail): 26 weeks in 340px, a quiet --text-ui title with a muted count and an
+   optional link at the end of the header. */
+.activity-heatmap-action {
+  margin-left: auto;
+  font-size: var(--text-sm);
+}
+.activity-heatmap.is-compact {
+  --activity-cell: 10px;
+  --activity-gap: 2px;
+}
+.activity-heatmap.is-compact .activity-heatmap-header {
+  margin-bottom: 4px;
+}
+.activity-heatmap.is-compact h2 {
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
+  letter-spacing: normal;
+}
+.activity-heatmap.is-compact .activity-heatmap-calendar {
+  grid-template-columns: 22px max-content;
+}
+.activity-heatmap.is-compact .activity-heatmap-footer {
+  padding-left: 28px;
+}
 @media (max-width: 760px) {
   .activity-heatmap-footer {
     padding-left: 0;

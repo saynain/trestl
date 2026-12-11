@@ -107,6 +107,13 @@
   --page-pad: 32px;
   --page-top: 32px;
   --page-bottom: 48px;
+  /* Document pages are centred in the panel up to a maximum content width (.page-column in
+     shell.css): --page-max for one reading column, --page-max-wide for a main column with a rail.
+     Narrower panels fill with --page-pad insets. Capped list pages (Projects, Notifications)
+     centre their row content within --list-max while hairlines stay full-bleed. */
+  --page-max: 880px;
+  --page-max-wide: 1280px;
+  --list-max: 1400px;
   /* Every full-bleed list and 40px toolbar starts at --row-pad. Lists reserve a 16px disclosure
      slot (empty when there is no disclosure) so leading glyphs line up at --row-glyph on every
      screen; the key or title column starts --row-glyph-gap after a 16px glyph. */
