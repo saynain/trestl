@@ -26,20 +26,20 @@
     margin-left var(--dur-4, 260ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
     visibility 0s;
 }
+/* As tall as the panel header, so the lockup and the breadcrumb share a centre line. */
 .sidebar-header {
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 32px;
-  margin-bottom: 8px;
+  height: var(--header-height);
 }
+/* The brand lockup: the mark and wordmark at the compact size from docs/branding.md. */
 .sidebar-home {
   display: flex;
   align-items: center;
-  gap: 8px;
   flex: 1;
   min-width: 0;
-  height: 32px;
+  height: 36px;
   padding: 0 6px;
   border-radius: var(--radius);
   color: var(--text);
@@ -47,15 +47,26 @@
 .sidebar-home:hover {
   background: var(--surface-hover);
 }
-.sidebar-home .logo {
-  width: 20px;
-  height: 16px;
+.sidebar-home .brand-lockup {
+  gap: 8px;
 }
+.sidebar-home .logo {
+  width: 30px;
+  height: 24px;
+}
+.sidebar-home .brand-wordmark {
+  font-size: 21px;
+  letter-spacing: -0.65px;
+}
+/* Which installation this is, as a quiet line under the brand. */
 .sidebar-installation {
   overflow: hidden;
-  font-size: var(--text-ui);
-  font-weight: 600;
-  letter-spacing: -0.006em;
+  margin: -3px 0 10px;
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

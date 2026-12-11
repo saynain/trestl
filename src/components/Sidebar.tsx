@@ -33,7 +33,7 @@ import { openProject, readProjectHistory } from '../lib/project-picker';
 import { projectSection, workTab, type ProjectSection } from '../lib/project-sections';
 import { formatShortcut, shortcuts } from '../lib/shortcuts';
 import { FavoritesDialog } from './Favorites';
-import { Avatar, Logo, ProjectIcon } from './ui';
+import { Avatar, Brand, ProjectIcon } from './ui';
 import { post } from '../lib/api';
 import {
   SIDEBAR_WIDTH,
@@ -201,8 +201,7 @@ export default function Sidebar({
             aria-label={`${data.workspace?.name ?? 'Trestl'} home`}
             onClick={onDismiss}
           >
-            <Logo small />
-            <span className="sidebar-installation">{data.workspace?.name ?? 'Trestl'}</span>
+            <Brand small />
           </a>
           <button
             className="icon-button sm"
@@ -231,6 +230,11 @@ export default function Sidebar({
             <PanelLeftClose size={16} />
           </button>
         </div>
+        {data.workspace?.name && (
+          <div className="sidebar-installation" title={data.workspace.name}>
+            {data.workspace.name}
+          </div>
+        )}
         <nav className="main-nav" aria-label="Workspace navigation">
           {navItem('home', 'Home', Home, { title: shortcutHint('Home', shortcuts.home.keys[0]) })}
           {navItem('inbox', 'Inbox', Inbox, {
