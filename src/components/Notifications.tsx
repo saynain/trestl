@@ -69,7 +69,8 @@ export default function Notifications({ tab }: { tab: string }) {
       <div className="notifications-toolbar">
         <div className="segmented" role="group" aria-label="Notification filters">
           <button type="button" aria-pressed={!all} onClick={() => navigate('notifications')}>
-            Unread <span className="count-badge">{unread.length}</span>
+            Unread{' '}
+            <span className={`count-badge ${unread.length ? '' : 'is-zero'}`}>{unread.length}</span>
           </button>
           <button
             type="button"

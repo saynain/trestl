@@ -553,12 +553,12 @@ function HomeWorkspace({ tab, scope }: { tab: string; scope: string }) {
   });
   const emptyAction =
     section.id === 'today' && items.length ? (
-      <button className="button ghost" onClick={() => navigate('home', undefined, 'all')}>
+      <button className="button" onClick={() => navigate('home', undefined, 'all')}>
         Show all my work
       </button>
     ) : section.id === 'attention' || section.id === 'today' ? null : (
       <button
-        className="button ghost"
+        className="button"
         onClick={() =>
           root.current?.querySelector<HTMLInputElement>('.home-capture-title')?.focus()
         }
@@ -584,7 +584,15 @@ function HomeWorkspace({ tab, scope }: { tab: string; scope: string }) {
             onClick={() => navigate('home', undefined, s.id)}
           >
             {s.label}
-            <span className={s.id === 'attention' && counts.attention ? 'attention' : ''}>
+            <span
+              className={
+                s.id === 'attention' && counts.attention
+                  ? 'attention'
+                  : counts[s.id]
+                    ? ''
+                    : 'is-zero'
+              }
+            >
               {counts[s.id]}
             </span>
           </button>

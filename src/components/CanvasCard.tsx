@@ -136,6 +136,7 @@ export default function CanvasCard({
     });
   }
 
+  const collectionName = collections.find((group) => group.id === item.collectionId)?.name;
   return (
     <article ref={card} className="canvas-card" aria-label={item.title} aria-busy={busy}>
       <button
@@ -157,31 +158,36 @@ export default function CanvasCard({
         </div>
         <div className="canvas-card-label">
           <strong>{item.title}</strong>
-          <span className="canvas-card-collection">
-            <Folder size={12} />
-            {collections.find((group) => group.id === item.collectionId)?.name || 'Unsorted'}
-          </span>
-          <span>
-            Edited{' '}
-            {new Date(item.updatedAt).toLocaleDateString('en-GB', {
-              day: 'numeric',
-              month: 'short',
-              year:
-                new Date(item.updatedAt).getFullYear() === new Date().getFullYear()
-                  ? undefined
-                  : 'numeric',
-            })}
+          <span className="canvas-card-meta">
+            <span>
+              Edited{' '}
+              {new Date(item.updatedAt).toLocaleDateString('en-GB', {
+                day: 'numeric',
+                month: 'short',
+                year:
+                  new Date(item.updatedAt).getFullYear() === new Date().getFullYear()
+                    ? undefined
+                    : 'numeric',
+              })}
+            </span>
+            {collectionName && (
+              <span className="canvas-card-collection" title="Collection">
+                <Folder size={12} />
+                {collectionName}
+              </span>
+            )}
           </span>
         </div>
       </button>
       <div className="canvas-card-footer">
         <button
-          className="canvas-quick-copy"
+          className="icon-button sm"
           disabled={busy}
+          aria-label={`Copy ${item.title} as PNG`}
+          title="Copy PNG"
           onClick={() => exportImage('png', true)}
         >
           <Copy size={14} />
-          Copy PNG
         </button>
         <div className="canvas-card-menu">
           <Menu
@@ -262,7 +268,7 @@ export default function CanvasCard({
                 title="Canvas actions"
                 disabled={busy}
               >
-                <MoreHorizontal size={18} />
+                <MoreHorizontal size={16} />
               </button>
             )}
           />

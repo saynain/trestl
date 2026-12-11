@@ -110,6 +110,8 @@ type Props = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'multiple' | 'size'> 
   placeholder?: string;
   /** Leading icon for the trigger when the selected option has none of its own. */
   icon?: ReactNode;
+  /** A quiet label before the value in the trigger, e.g. "Group" for "Group: Status". */
+  prefix?: string;
 };
 
 /** A single-value picker that keeps native form values, validation and change events. */
@@ -126,6 +128,7 @@ export function Select({
   autoFocus,
   placeholder,
   icon,
+  prefix,
   ...props
 }: Props) {
   const uid = useId();
@@ -341,6 +344,7 @@ export function Select({
               </span>
             )
           : selected && <OptionIcon option={selected} fallback={icon} />}
+        {prefix && <span className="picker-prefix">{prefix}:</span>}
         <span className={`picker-value ${showPlaceholder ? 'is-placeholder' : ''}`}>
           {showPlaceholder ? placeholder : selected?.label || 'Choose…'}
         </span>

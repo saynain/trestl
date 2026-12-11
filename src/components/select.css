@@ -75,13 +75,17 @@
  * also pulls its padding and border out past the edge and keeps the chevron hidden, so the value
  * itself lines up with the container edge and never shifts on hover.
  */
-.picker-trigger:not(.select, .input, .pill) .picker-chevron {
+.picker-trigger:not(.select, .input, .pill, .toolbar) .picker-chevron {
   width: 0;
   margin-left: -6px;
 }
-.picker-trigger:not(.select, .input, .pill):is(:hover, :focus-visible, [aria-expanded='true'])
+.picker-trigger:not(.select, .input, .pill, .toolbar):is(
+    :hover,
+    :focus-visible,
+    [aria-expanded='true']
+  )
   .picker-chevron,
-.field .picker-trigger:not(.select, .input, .pill) .picker-chevron {
+.field .picker-trigger:not(.select, .input, .pill, .toolbar) .picker-chevron {
   width: 13px;
   margin-left: auto;
 }
@@ -90,6 +94,53 @@
 }
 .picker-trigger.end:not(.select, .input, .pill) .picker-chevron {
   display: none;
+}
+/*
+ * Toolbar: a ghost button that picks a value (`className="toolbar"`). 28px like the ghost buttons
+ * beside it, optional leading `icon` naming the dimension and `prefix` ("Group"), the value, and
+ * a small chevron that is always visible so it never reads as static text.
+ */
+.picker-trigger.toolbar {
+  width: auto;
+  height: var(--control);
+  min-height: var(--control);
+  gap: 6px;
+  padding: 0 6px 0 8px;
+  color: var(--text-2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.picker-trigger.toolbar:hover:not(:disabled),
+.picker-trigger.toolbar[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.picker-trigger.toolbar .picker-icon {
+  width: 15px;
+  flex-basis: 15px;
+}
+.picker-trigger.toolbar .picker-icon > svg {
+  width: 15px;
+  height: 15px;
+}
+.picker-trigger.toolbar:is(:hover, [aria-expanded='true']) .picker-icon {
+  color: var(--text);
+}
+.picker-trigger.toolbar .picker-value {
+  flex: 0 1 auto;
+}
+.picker-prefix {
+  flex-shrink: 0;
+  margin-right: -2px;
+  color: var(--muted);
+}
+.picker-trigger.toolbar .picker-chevron {
+  width: 12px;
+  height: 12px;
+  margin-left: -2px;
+}
+.picker-trigger.toolbar:is(:hover, [aria-expanded='true']) .picker-chevron {
+  color: var(--muted);
 }
 /* Pill: a 26px property chip for composers (`className="pill"`). */
 .picker-trigger.pill {
@@ -126,6 +177,15 @@
   font-size: 7.5px !important;
 }
 .picker-trigger.pill .picker-chevron {
+  display: none;
+}
+/* A pill whose value is the default shows only its icon; the value stays in the tooltip. */
+.picker-trigger.pill.icon-only {
+  justify-content: center;
+  width: 26px;
+  padding: 0;
+}
+.picker-trigger.pill.icon-only .picker-value {
   display: none;
 }
 .picker-icon {
@@ -261,5 +321,14 @@
   }
   .picker-panel:popover-open {
     animation: none;
+  }
+}
+@media (max-width: 760px) {
+  .picker-trigger.pill.icon-only {
+    width: 32px;
+  }
+  .picker-trigger.toolbar {
+    height: var(--control-lg);
+    min-height: var(--control-lg);
   }
 }

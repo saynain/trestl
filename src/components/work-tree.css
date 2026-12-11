@@ -38,10 +38,6 @@
 .tree-count svg {
   color: var(--faint);
 }
-.is-selecting .work-row-check + .tree-chevron,
-.is-selecting .work-row-check + .tree-spacer {
-  margin-left: -4px;
-}
 /* Disclosure chevrons point right and turn down when open. */
 .disclosure-chevron {
   transition: transform var(--dur-2, 150ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));

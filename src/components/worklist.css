@@ -105,6 +105,7 @@
   background: none;
   color: var(--text);
   font-size: var(--text-ui);
+  text-overflow: ellipsis;
   outline: none;
   box-shadow: none !important;
 }
@@ -118,37 +119,9 @@
   color: var(--text);
 }
 
-/* Group select: a ghost Select reading "Group: Status". */
+/* Group select: a toolbar Select reading "Group: Status". */
 .work-group-select {
   display: inline-flex;
-  align-items: center;
-  height: var(--control);
-  padding-left: 8px;
-  border-radius: var(--radius);
-  color: var(--muted);
-  font-size: var(--text-ui);
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color var(--duration-hover);
-}
-.work-group-select:hover,
-.work-group-select:has([aria-expanded='true']) {
-  background: var(--surface-hover);
-}
-.work-group-select .picker-trigger {
-  min-height: var(--control);
-  padding: 0 8px 0 4px;
-  color: var(--text-2);
-  font-weight: 500;
-}
-.work-group-select .picker-trigger:hover:not(:disabled),
-.work-group-select .picker-trigger[aria-expanded='true'] {
-  background: transparent;
-  color: var(--text);
-}
-.work-group-select .picker-chevron {
-  display: none;
 }
 
 /* Filter and display menus (menu primitive). */
@@ -198,6 +171,10 @@
 .work-menu-row .picker-trigger {
   min-height: 26px;
   color: var(--text);
+}
+/* An unset filter ("All statuses") reads quieter than one that is set. */
+.work-menu-row .picker-value.is-placeholder {
+  color: var(--muted);
 }
 .work-menu-row .picker-trigger:hover:not(:disabled),
 .work-menu-row .picker-trigger[aria-expanded='true'] {
@@ -416,8 +393,22 @@
   height: 100%;
   padding-left: calc(var(--row-pad) + var(--tree-depth, 0) * 20px);
 }
-.work-row-check {
-  margin-right: 2px;
+/*
+ * Selecting: the checkbox sits in a 24px gutter added before the row edge, and the whole list
+ * (column labels, group headers, rows) moves by the same 24px, so glyphs stay aligned with each
+ * other and nothing inside a row shifts on its own.
+ */
+.is-selecting :is(.work-columns, .work-groups) {
+  --row-pad: 40px;
+  --row-glyph: calc(var(--row-pad) + var(--row-slot));
+  --row-text: calc(var(--row-glyph) + 16px + var(--row-glyph-gap));
+}
+.work-row .work-row-check {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--row-pad) - 28px);
+  margin: auto 0;
 }
 .item-identifier {
   flex: 0 0 64px;
@@ -596,22 +587,24 @@
   gap: 8px;
   width: 100%;
   height: 32px;
-  padding-left: 28px;
+  /* The + sits on the glyph column and the label on the key column. */
+  padding-left: var(--row-glyph);
   color: var(--faint);
   font-size: var(--text-ui);
   text-align: left;
   transition: color var(--duration-hover);
 }
 .add-item-row svg {
-  width: 14px;
-  margin-left: 1px;
+  flex-shrink: 0;
+  width: 16px;
+  height: 14px;
 }
 .add-item-row:hover,
 .add-item-row:focus-visible {
   color: var(--text-2);
 }
 .work-groups > .empty-state {
-  padding: 24px 28px;
+  padding: 24px var(--row-glyph);
 }
 
 /* Footer: count and keyboard hints. */
@@ -668,6 +661,9 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.work-bulk-count.is-empty {
+  opacity: 0.6;
 }
 .work-bulk-bar > button {
   display: inline-flex;
@@ -727,6 +723,9 @@
   }
 }
 @media (max-width: 760px) {
+  .is-selecting :is(.work-columns, .work-groups) {
+    --row-pad: 32px;
+  }
   .work-view {
     --row-pad: 8px;
     /* Derived row tokens resolve where declared, so restate them with the phone padding. */

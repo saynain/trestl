@@ -4,7 +4,7 @@
  */
 .roadmap {
   --horizon-color: var(--status-progress);
-  padding: 0 32px 32px;
+  padding: 0 var(--page-pad) 32px;
 }
 .horizon-next {
   --horizon-color: var(--status-review);
@@ -22,7 +22,7 @@
   align-items: center;
   justify-content: flex-end;
   height: var(--toolbar-height);
-  margin: 0 -32px 24px;
+  margin: 0 calc(-1 * var(--page-pad)) 32px;
   padding: 0 12px 0 var(--row-pad);
   border-bottom: 1px solid var(--border);
 }
@@ -85,6 +85,33 @@
 .roadmap-review p {
   margin: 4px 0 0;
   color: var(--text-2);
+}
+/* In the tab the header already names the project, so the summary leads as the page title and
+   the eyebrow and project name stay for screen readers, presentation mode and print. */
+@media screen {
+  .roadmap:not(.is-presenting) .roadmap-heading {
+    align-items: flex-start;
+  }
+  .roadmap:not(.is-presenting) .roadmap-eyebrow,
+  .roadmap:not(.is-presenting) .roadmap-heading h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .roadmap:not(.is-presenting) .roadmap-headline {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--text-xl);
+    font-weight: 600;
+    line-height: var(--leading-xl);
+    letter-spacing: -0.01em;
+  }
+  .roadmap:not(.is-presenting) .roadmap-review {
+    padding-top: 2px;
+  }
 }
 
 /* Milestones (MilestoneList markup) */

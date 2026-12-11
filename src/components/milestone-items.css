@@ -15,6 +15,12 @@
 .milestone-progress > span:last-child {
   min-width: 28px;
 }
+/* No linked work: a faint dash that keeps the column's width so dates stay aligned. */
+.milestone-progress.is-empty {
+  min-width: 84px;
+  padding-left: 56px;
+  color: var(--faint);
+}
 .milestone-items {
   padding: 12px 20px 20px;
   font-size: var(--text-ui);
@@ -62,6 +68,9 @@
   margin-top: 12px;
   color: var(--muted);
 }
+.milestone-items > .milestone-items-empty:first-child {
+  margin-top: 0;
+}
 .milestone-linked-list details {
   border-bottom: 1px solid var(--border);
 }
@@ -71,7 +80,26 @@
   gap: 12px;
   min-height: var(--row);
   font-size: var(--text-ui);
+  list-style: none;
   cursor: pointer;
+}
+.milestone-linked-list summary::-webkit-details-marker {
+  display: none;
+}
+/* The trailing chevron says the row opens; it turns when the milestone's work is shown. */
+.milestone-chevron {
+  flex-shrink: 0;
+  color: var(--faint);
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.milestone-linked-list summary:hover .milestone-chevron {
+  color: var(--text-2);
+}
+.milestone-linked-list details[open] .milestone-chevron {
+  transform: rotate(90deg);
+}
+.milestone-date.empty {
+  color: var(--faint);
 }
 .milestone-linked-list summary strong {
   flex: 1;

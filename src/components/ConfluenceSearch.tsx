@@ -182,9 +182,6 @@ export default function ConfluenceSearch({
           </div>
         ) : !connection ? (
           <div className="confluence-search-empty">
-            <span className="confluence-empty-icon">
-              <BookOpen size={25} />
-            </span>
             <h3>Connect your documentation</h3>
             <p>
               Search Confluence with your own account, preview pages, and link the useful ones to{' '}

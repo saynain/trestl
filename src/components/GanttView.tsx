@@ -601,7 +601,7 @@ export default function GanttView({ project, items }: { project: Project; items:
                 ))}
               </div>
               <div className="gantt-days">
-                {days.map((day, i) => {
+                {days.map((day) => {
                   const weekday = new Date(day * 86400000).getUTCDay();
                   return (
                     <span
@@ -619,7 +619,8 @@ export default function GanttView({ project, items }: { project: Project; items:
                           </small>
                           {dateAt(day).slice(8).replace(/^0/, '')}
                         </>
-                      ) : dayStep > 1 || i % 7 === 0 ? (
+                      ) : dayStep > 1 || weekday === 1 ? (
+                        // Label Mondays, where the week rules fall.
                         dateAt(day).slice(8).replace(/^0/, '')
                       ) : (
                         ''

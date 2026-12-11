@@ -21,7 +21,8 @@ const labelledDelay = 900;
 const warmWindow = 400;
 const gap = 6;
 const margin = 8;
-const selector = '[title], [data-tip], .icon-button[aria-label]';
+const selector =
+  '[title], [data-tip], .icon-button[aria-label], .project-access-trigger[aria-label]';
 const namedKeys = new Set([
   'then',
   'ctrl',

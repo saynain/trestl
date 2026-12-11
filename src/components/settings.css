@@ -8,7 +8,8 @@
   grid-template-columns: 208px minmax(0, 720px);
   gap: 48px;
   align-items: start;
-  padding: 32px 32px 64px 24px;
+  /* Navigation labels, not their 8px hover boxes, sit on the page inset. */
+  padding: 32px var(--page-pad) 64px calc(var(--page-pad) - 8px);
   color: var(--text);
 }
 
@@ -223,6 +224,15 @@
 .settings-link:hover {
   text-decoration-color: currentColor;
 }
+.settings-version-latest {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+}
+.settings-version-latest .settings-link {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
 .settings-section > .settings-link {
   margin-top: 8px;
 }
@@ -243,6 +253,13 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg);
+}
+/* A form that is the page's content (Authentication) sits on the page, not in a box. */
+.settings-form.is-page {
+  padding: 24px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
 }
 .settings-rows > .settings-form {
   margin: 0 0 12px;
@@ -293,20 +310,42 @@
 .settings-learn-more {
   margin-top: 8px;
   color: var(--muted);
-  font-size: 12.5px;
-  line-height: 18px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
 }
-.settings-learn-more > summary {
-  width: max-content;
-  border-radius: var(--radius-xs);
-  cursor: pointer;
+/* The toggle's hover box overhangs so its chevron sits on the section's text edge. */
+.settings-learn-more-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--control-sm);
+  margin-left: -6px;
+  padding: 0 8px 0 4px;
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
-.settings-learn-more > summary:hover {
+.settings-learn-more-toggle:hover {
+  background: var(--surface-hover);
   color: var(--text);
 }
-.settings-learn-more > p {
+.settings-learn-more-toggle svg {
+  color: var(--faint);
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.settings-learn-more-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.settings-learn-more p {
   max-width: 600px;
-  margin-top: 4px;
+  padding: 4px 0 0 14px;
+}
+/* Helpers keep their quiet size inside dialog forms, where paragraphs are otherwise 14px. */
+.simple-form > p.settings-helper {
+  margin-top: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
 }
 .settings-form .settings-helper,
 .field .settings-helper {
@@ -353,6 +392,18 @@
 }
 .settings-empty p {
   max-width: 560px;
+}
+
+/* An empty list is one composed row inside the list's hairlines: state left, action right. */
+.settings-empty-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+  padding: 8px 0;
+  color: var(--muted);
+  font-size: var(--text-ui);
 }
 
 /* Lists in the row grammar (connections, imports, tokens, people). */
@@ -545,6 +596,9 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+.settings-count.is-zero {
+  color: var(--faint);
+}
 .people-search {
   display: flex;
   align-items: center;
@@ -652,7 +706,7 @@
   .settings-navigation {
     position: static;
     margin: 0 -16px 24px;
-    padding: 0 16px 8px;
+    padding: 0 8px 8px;
     border-bottom: 1px solid var(--border);
   }
   .settings-navigation-heading {

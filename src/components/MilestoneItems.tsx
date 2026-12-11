@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import type { Milestone } from '../../shared/types';
 import { useApp } from '../lib/context';
 import { shortDate } from '../lib/model';
@@ -10,6 +11,12 @@ export function MilestoneProgress({ milestone }: { milestone: Milestone }) {
     (item) => item.milestoneId === milestone.id && item.projectId === milestone.projectId,
   );
   const done = items.filter((item) => item.status === 'done').length;
+  if (!items.length)
+    return (
+      <span className="milestone-progress is-empty" title="No linked work items">
+        –
+      </span>
+    );
   return (
     <span className="milestone-progress" aria-label={`${done} of ${items.length} work items done`}>
       <span className="progress-track" aria-hidden="true">
@@ -29,7 +36,7 @@ export function MilestoneItems({ milestone }: { milestone: Milestone }) {
   );
   return (
     <div className="milestone-items">
-      <MilestoneProgress milestone={milestone} />
+      {items.length > 0 && <MilestoneProgress milestone={milestone} />}
       {items.length ? (
         <ul>
           {items.map((item) => (
@@ -65,7 +72,10 @@ export function MilestoneList({
           <summary>
             <strong>{milestone.title}</strong>
             <MilestoneProgress milestone={milestone} />
-            <span className="milestone-date">{shortDate(milestone.dueDate) || 'No date'}</span>
+            <span className={`milestone-date ${milestone.dueDate ? '' : 'empty'}`}>
+              {shortDate(milestone.dueDate) || 'No date'}
+            </span>
+            <ChevronRight className="milestone-chevron" size={14} aria-hidden="true" />
           </summary>
           <MilestoneItems milestone={milestone} />
           {onEdit && (

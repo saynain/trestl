@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pencil, PencilRuler, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { ArrowDownUp, Pencil, PencilRuler, Plus, Search, Trash2, Upload } from 'lucide-react';
 import type { CanvasCollection, CanvasSummary, Project, ProjectCanvas } from '../../shared/types';
 import { api, post } from '../lib/api';
 import { navigate } from '../lib/model';
@@ -164,26 +164,30 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
         }}
       />
       <div className="canvas-toolbar">
-        <div className="canvas-collection-filters" role="group" aria-label="Filter by collection">
-          {[
-            { id: 'all', name: 'All canvases' },
-            { id: 'unsorted', name: 'Unsorted' },
-            ...collections,
-          ].map((group) => (
-            <button
-              key={group.id}
-              className="button ghost"
-              aria-pressed={collectionFilter === group.id}
-              onClick={() => setCollectionFilter(group.id)}
-            >
-              {group.name}
-              <span>
-                {group.id === 'all'
+        <div className="canvas-collection-filters">
+          <div className="segmented" role="group" aria-label="Filter by collection">
+            {[
+              { id: 'all', name: 'All canvases' },
+              { id: 'unsorted', name: 'Unsorted' },
+              ...collections,
+            ].map((group) => {
+              const count =
+                group.id === 'all'
                   ? canvases.length
-                  : canvases.filter((c) => (c.collectionId || 'unsorted') === group.id).length}
-              </span>
-            </button>
-          ))}
+                  : canvases.filter((c) => (c.collectionId || 'unsorted') === group.id).length;
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  aria-pressed={collectionFilter === group.id}
+                  onClick={() => setCollectionFilter(group.id)}
+                >
+                  {group.name}
+                  <span className={count ? undefined : 'is-zero'}>{count}</span>
+                </button>
+              );
+            })}
+          </div>
           <button
             className="icon-button"
             aria-label="New collection"
@@ -225,6 +229,8 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
         </label>
         <div className="canvas-toolbar-actions">
           <Select
+            className="toolbar"
+            icon={<ArrowDownUp size={15} />}
             aria-label="Sort canvases"
             title="Sort canvases"
             value={sort}
@@ -243,9 +249,14 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
             <Upload size={15} />
             <span>{importing ? 'Importing…' : 'Import'}</span>
           </button>
-          <button className="button primary" onClick={beginCreate} disabled={importing}>
+          <button
+            className="button primary"
+            aria-label="New canvas"
+            onClick={beginCreate}
+            disabled={importing}
+          >
             <Plus size={15} />
-            New canvas
+            <span>New canvas</span>
           </button>
         </div>
       </div>
@@ -266,11 +277,11 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
         <EmptyState
           icon={<PencilRuler size={28} />}
           title="No canvases yet"
-          description="Create an architecture diagram, map a workflow, or sketch your next idea. Your canvases stay with this project."
+          description="Diagrams, workflows and sketches for this project."
           action={
             <button className="button" onClick={beginCreate}>
               <Plus size={15} />
-              Create your first canvas
+              New canvas
             </button>
           }
         />
@@ -380,7 +391,9 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
                 ))}
               </Select>
             </label>
-            <p>Saved in {project.name}. Access follows this project.</p>
+            <p className="canvas-create-note">
+              Saved in {project.name}. Access follows this project.
+            </p>
             {error && <p role="alert">{error}</p>}
             <div className="canvas-form-actions">
               <button

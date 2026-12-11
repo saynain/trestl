@@ -132,7 +132,6 @@ export default function GitIssueSearch({
           </div>
         ) : !connections.length ? (
           <div className="confluence-search-empty">
-            <GitHubIcon size={25} />
             <h3>Connect your Git account</h3>
             <p>Save a GitHub or Gitea token once to reference issues in all your projects.</p>
             <button

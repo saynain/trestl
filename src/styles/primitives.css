@@ -953,6 +953,7 @@ input[type='radio'] {
 }
 .empty-state p {
   max-width: 480px;
+  text-wrap: pretty;
   color: var(--muted);
   font-size: var(--text-ui);
   line-height: var(--leading-ui);
@@ -1018,6 +1019,10 @@ input[type='radio'] {
   font-size: var(--text-sm);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
+}
+/* A zero count recedes below real counts. */
+.count-badge.is-zero {
+  color: var(--faint);
 }
 
 @media (max-width: 760px) {

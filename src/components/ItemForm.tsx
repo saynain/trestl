@@ -349,9 +349,10 @@ export default function ItemForm({
                   value={followUpDate}
                   onChange={setFollowUpDate}
                 />
+                {/* The default (workspace) is a quiet icon; only a private item spells it out. */}
                 <Select
                   aria-label="Visibility"
-                  className="pill"
+                  className={`pill ${visibility === 'workspace' ? 'icon-only' : ''}`}
                   value={visibility}
                   onChange={(e) => setVisibility(e.target.value as Visibility)}
                 >

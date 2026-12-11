@@ -16,31 +16,29 @@
   padding: 0 12px 0 var(--row-pad);
   border-bottom: 1px solid var(--border);
 }
-/* The first ghost filter's label, not its hover box, sits on the row edge. */
-.canvas-collection-filters > .button.ghost:first-child {
-  margin-left: -9px;
-}
+/* Collections are a segmented control that scrolls sideways when there are many; the 2px
+   inset keeps the selected thumb's ring and focus rings inside the scroller. */
 .canvas-collection-filters {
   display: flex;
   align-items: center;
   flex-shrink: 1;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
+  margin-left: -2px;
+  padding: 2px;
   overflow-x: auto;
   scrollbar-width: none;
 }
 .canvas-collection-filters::-webkit-scrollbar {
   display: none;
 }
-.canvas-collection-filters .button {
-  flex-shrink: 0;
-  padding: 0 8px;
-}
-.canvas-collection-filters .button > span {
+.canvas-collection-filters > .segmented > button > span {
   color: var(--muted);
-  font-size: var(--text-sm);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
+}
+.canvas-collection-filters > .segmented > button > span.is-zero {
+  color: var(--faint);
 }
 .canvas-collection-actions {
   display: flex;
@@ -191,52 +189,60 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 10px 12px 8px;
+  /* Room on the right for the copy and menu buttons that sit over the label row. */
+  padding: 10px 64px 12px 12px;
 }
 .canvas-card-label strong {
-  margin-bottom: 2px;
+  overflow: hidden;
   color: var(--text);
   font-size: var(--text-ui);
   font-weight: 500;
   line-height: var(--leading-ui);
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.canvas-card-label span {
+.canvas-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
   color: var(--muted);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .canvas-card-collection {
   display: flex;
   align-items: center;
   gap: 4px;
-  overflow-wrap: anywhere;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .canvas-card-collection svg {
   flex-shrink: 0;
   color: var(--faint);
 }
+/* Copy and the menu sit at the right of the title row and appear with the pointer or focus. */
 .canvas-card-footer {
+  position: absolute;
+  top: calc(168px + 1px + 8px);
+  right: 8px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-top: auto;
-  padding: 2px 6px 6px;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--dur-1);
 }
-.canvas-quick-copy {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--control-sm);
-  padding: 0 6px;
-  border-radius: var(--radius);
-  color: var(--muted);
-  font-size: var(--text-sm);
+.canvas-card:is(:hover, :focus-within) .canvas-card-footer,
+.canvas-card-footer:has([aria-expanded='true']) {
+  opacity: 1;
 }
-.canvas-quick-copy:hover:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--text);
+@media (hover: none) {
+  .canvas-card-footer {
+    opacity: 1;
+  }
 }
 .canvas-card-menu {
   position: relative;
@@ -244,6 +250,9 @@
 .canvas-card-menu > .icon-button {
   width: var(--control-sm);
   height: var(--control-sm);
+}
+.canvas-card-footer .icon-button:disabled {
+  opacity: 0.45;
 }
 .canvas-card-actions {
   position: absolute;
@@ -325,6 +334,11 @@
   color: var(--text-2);
   font-size: var(--text-md);
   line-height: var(--leading-md);
+}
+.canvas-create p.canvas-create-note {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
 }
 .canvas-form-actions {
   display: flex;
@@ -659,11 +673,17 @@
     padding: 6px 8px;
   }
   .canvas-collection-filters {
-    flex: 0 1 auto;
+    flex: 1 1 100%;
   }
   .canvas-toolbar-actions {
-    flex-basis: 100%;
-    justify-content: flex-end;
+    flex: 0 0 auto;
+  }
+  .canvas-toolbar-actions .button.primary {
+    width: var(--control);
+    padding: 0;
+  }
+  .canvas-toolbar-actions .button.primary > span {
+    display: none;
   }
   .canvas-collection-actions {
     order: 1;
@@ -671,7 +691,7 @@
   .canvas-overview-search {
     flex: 1 1 96px;
     min-width: 96px;
-    margin-left: 0;
+    margin-left: -9px;
   }
   .canvas-toolbar-actions .button.ghost > span {
     display: none;

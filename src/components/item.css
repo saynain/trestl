@@ -220,7 +220,7 @@ a.item-crumb:hover {
 .item-main {
   max-width: 720px;
   margin: 0 auto;
-  padding: 28px 32px 48px;
+  padding: var(--page-top) var(--page-pad) var(--page-bottom);
 }
 .item-loading {
   display: flex;
@@ -498,7 +498,12 @@ a.item-crumb:hover {
 .item-rows {
   margin: 0 -8px;
 }
+/*
+ * Section rows bleed 8px so the hover fill reaches past the column, while glyphs and the
+ * hairlines between rows stay on the column's edges.
+ */
 .item-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -506,7 +511,7 @@ a.item-crumb:hover {
   min-width: 0;
   height: var(--row);
   padding: 0 8px;
-  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius);
   color: var(--text);
   font-size: var(--text-ui);
   line-height: var(--leading-ui);
@@ -514,8 +519,19 @@ a.item-crumb:hover {
   text-decoration: none;
   transition: background-color var(--duration-hover);
 }
-.item-rows > .item-row:last-of-type:not(:has(+ .item-add-row)) {
-  border-bottom: 0;
+.item-rows > :is(.item-row, .item-add-row) + :is(.item-row, .item-add-row)::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 8px;
+  left: 8px;
+  height: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+.item-rows > :is(.item-row, .item-add-row):is(:hover, :focus-within)::after,
+.item-rows > :is(.item-row, .item-add-row):is(:hover, :focus-within) + *::after {
+  opacity: 0;
 }
 .item-row:hover,
 .item-row:focus-within {
@@ -585,7 +601,17 @@ a.item-crumb:hover {
 .item-row:focus-within .item-row-action {
   opacity: 1;
 }
+/* A resource's remove button takes the external-link arrow's place on hover, so the arrow sits
+   on the column's right edge like the other sections' trailing metadata. */
+.item-resource-row .item-row-action {
+  position: absolute;
+  right: 4px;
+}
+.item-resource-row:is(:hover, :focus-within) .item-row-link > .item-row-icon:last-child {
+  opacity: 0;
+}
 .item-add-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1184,9 +1210,13 @@ a.item-crumb:hover {
 .item-form-properties {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   flex: 1;
   min-width: 0;
+}
+/* Slightly tighter pills so the whole row, and the attach button after it, fits one line. */
+.item-form-properties :is(.picker-trigger.pill, .date-field-trigger.is-pill):not(.icon-only) {
+  padding-inline: 6px 7px;
 }
 .item-form .form-error {
   margin-bottom: 16px;
@@ -1632,7 +1662,7 @@ label.project-member:hover {
     margin-left: 84px;
   }
   .item-main {
-    padding: 24px 24px 40px;
+    padding-inline: min(24px, var(--page-pad));
   }
 }
 @media (max-width: 760px) {
@@ -1670,18 +1700,12 @@ label.project-member:hover {
   .item-conversation {
     overflow: visible;
   }
-  .item-main {
-    padding: 20px 16px 32px;
-  }
   .item-properties {
     order: -1;
     overflow: visible;
     padding: 8px 16px 12px;
     border-bottom: 1px solid var(--border);
     border-left: 0;
-  }
-  .item-sheet-header {
-    padding-left: 12px;
   }
   .mobile-property-toggle {
     display: inline-flex;

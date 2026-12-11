@@ -72,10 +72,10 @@
 .update-history summary {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: var(--control-sm);
-  padding: 0 8px;
-  margin-left: -8px;
+  padding: 0 8px 0 4px;
+  margin-left: -6px;
   border-radius: var(--radius);
   color: var(--text-2);
   font-size: var(--text-sm);
@@ -86,16 +86,11 @@
 .update-history summary::-webkit-details-marker {
   display: none;
 }
-.update-history summary::before {
-  content: '';
-  width: 0;
-  height: 0;
-  border-top: 4px solid transparent;
-  border-bottom: 4px solid transparent;
-  border-left: 5px solid var(--faint);
-  transition: transform var(--duration-hover);
+.update-history summary > svg {
+  color: var(--faint);
+  transition: transform var(--dur-1) var(--ease-out);
 }
-.update-history[open]:not([data-closing]) summary::before {
+.update-history[open]:not([data-closing]) summary > svg {
   transform: rotate(90deg);
 }
 .update-history summary:hover {
@@ -109,8 +104,9 @@
 }
 
 /* Composer */
-.project-update-input {
-  min-height: 180px;
+/* A weekly update is a few short paragraphs; the box is sized for that. */
+.field .project-update-input {
+  min-height: 160px;
   resize: vertical;
   font-size: var(--text-md);
   line-height: var(--leading-md);
@@ -248,6 +244,12 @@
   justify-content: flex-end;
   min-width: 56px;
 }
+.review-project-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
 .review-project-body {
   padding-left: 32px;
 }
@@ -259,64 +261,69 @@
   font-size: var(--text-ui);
 }
 
-/* Evidence: a line of disclosure chips; an open group expands under the line. */
+/* Evidence: a quiet stat line. Each count is a disclosure button; open groups list under it. */
 .review-evidence {
-  margin-top: 12px;
+  margin-top: 8px;
 }
-.review-evidence-grid {
+.review-evidence-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  /* The first button's hover box overhangs so its label, not its box, aligns with the text above. */
+  margin-left: -6px;
 }
 .review-evidence-since {
+  padding: 0 6px;
   margin-right: 4px;
   color: var(--muted);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
-.review-draft {
-  margin-left: auto;
-}
-.review-evidence-group {
-  min-width: 0;
-  font-size: var(--text-sm);
-}
-.review-evidence-group summary {
+.review-evidence-stat {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   height: var(--control-sm);
-  padding: 0 8px;
-  border: 1px solid var(--border);
+  padding: 0 6px;
   border-radius: var(--radius);
-  color: var(--text-2);
-  font-weight: 500;
-  cursor: pointer;
-  list-style: none;
+  color: var(--muted);
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
-.review-evidence-group summary::-webkit-details-marker {
-  display: none;
-}
-.review-evidence-group summary:hover {
-  background: var(--surface-hover);
+.review-evidence-stat strong {
   color: var(--text);
-}
-.review-evidence-group summary strong {
-  color: var(--muted);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.review-evidence-group[open] {
-  order: 1;
-  flex-basis: 100%;
-  margin-top: 8px;
+.review-evidence-stat.danger strong {
+  color: var(--danger);
 }
-.review-evidence-group[open] summary {
-  border-color: transparent;
-  background: var(--surface-active);
-  color: var(--text);
+.review-evidence-stat.warning strong {
+  color: var(--warning);
+}
+.review-evidence-stat.is-zero,
+.review-evidence-stat.is-zero strong {
+  color: var(--faint);
+}
+.review-evidence-stat:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.review-evidence-stat:not(:disabled):hover,
+.review-evidence-stat[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text-2);
+}
+.review-evidence-group {
+  padding-top: 8px;
+  font-size: var(--text-sm);
+}
+.review-evidence-group h4 {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 .review-evidence-group ul {
   margin: 4px 0 0;
@@ -334,6 +341,7 @@
   border-bottom: 0;
 }
 .review-evidence-link {
+  padding: 0;
   display: flex;
   align-items: center;
   flex: 1;
@@ -375,11 +383,7 @@
   font-family: var(--font-mono);
   font-size: var(--text-sm);
 }
-.review-evidence-empty {
-  padding: 6px 0;
-  color: var(--muted);
-}
-.review-evidence-group .details-body > .text-button {
+.review-evidence-group > .text-button {
   margin-top: 4px;
   font-size: var(--text-sm);
 }
@@ -418,13 +422,20 @@
   .review-project-facts {
     padding-left: 32px;
   }
-  .review-project-heading > .button {
+  /* Draft is icon-only on phones so facts and actions share one line. */
+  .review-draft > span,
+  .review-owner-name {
+    display: none;
+  }
+  .review-draft {
+    width: var(--control-lg);
+    padding: 0;
+    justify-content: center;
+  }
+  .review-project-actions {
     margin-left: auto;
   }
   .review-project-body {
     padding-left: 0;
-  }
-  .review-draft {
-    margin-left: 0;
   }
 }

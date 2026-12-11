@@ -37,7 +37,8 @@
 }
 .activity-heatmap-year {
   margin-left: auto;
-  margin-right: -8px;
+  /* The trigger's hover box overhangs; its chevron lines up with the grid's right edge. */
+  margin-right: -6px;
   font-size: var(--text-sm);
 }
 .activity-heatmap-scroll {

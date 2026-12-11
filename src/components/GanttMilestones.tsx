@@ -161,11 +161,16 @@ export default function GanttMilestones({
               <i className="gantt-milestone-diamond" aria-hidden="true" />
               <span className="gantt-milestone-label">
                 {m.title}
-                <small>
-                  {preview?.id === m.id
-                    ? shortDate(m.dueDate)
-                    : `${m.progress?.done ?? 0}/${m.progress?.total ?? 0}`}
-                </small>
+                {preview?.id === m.id ? (
+                  <small>{shortDate(m.dueDate)}</small>
+                ) : (
+                  // A milestone with no items has no progress to show.
+                  !!m.progress?.total && (
+                    <small>
+                      {m.progress.done}/{m.progress.total}
+                    </small>
+                  )
+                )}
               </span>
             </button>
           ))}

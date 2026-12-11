@@ -24,7 +24,6 @@
   font-size: var(--text-ui);
   font-weight: 400;
   line-height: var(--leading-ui);
-  font-variant-numeric: tabular-nums;
   text-align: left;
   white-space: nowrap;
   transition:
@@ -43,6 +42,9 @@
 .date-field-icon {
   flex-shrink: 0;
   color: var(--muted);
+}
+.date-field-value {
+  font-variant-numeric: tabular-nums;
 }
 .date-field-value,
 .date-field-placeholder {

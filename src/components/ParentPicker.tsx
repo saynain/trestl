@@ -29,6 +29,7 @@ export function ParentSelect({
       aria-label="Parent"
       searchable
       value={value || ''}
+      placeholder="No parent"
       disabled={disabled}
       onChange={(event) => onChange(event.target.value || null)}
     >

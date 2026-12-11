@@ -29,6 +29,7 @@ export default function ProjectAccess({ project }: { project: Project }) {
             : `Workspace · ${summary}. View project members`
         }
         aria-haspopup="dialog"
+        title={isPrivate ? 'People with access' : 'Project members'}
         onClick={() => setOpen(true)}
       >
         {isPrivate ? <LockKeyhole size={12} /> : <Users size={12} />}

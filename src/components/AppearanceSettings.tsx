@@ -1,8 +1,10 @@
 import { downloadFile } from '../lib/download';
 import ThemeColorEditor from './ThemeColorEditor';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Disclosure } from './Disclosure';
 import {
   Check,
+  ChevronRight,
   Copy,
   Download,
   Monitor,
@@ -38,6 +40,7 @@ export default function AppearanceSettings() {
   const [preferences, setPreferences] = useState(() => readAppearance(data.user));
   const [draft, setDraft] = useState<{ json: string; originalId?: string } | null>(null);
   const [error, setError] = useState('');
+  const [advanced, setAdvanced] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLDivElement>(null);
   useEffect(() => watchAppearance(data.user, setPreferences), [data.user.id]);
@@ -129,15 +132,16 @@ export default function AppearanceSettings() {
               onClick={() => update({ ...preferences, mode: id })}
               className="appearance-mode"
             >
-              <span className={`appearance-scene ${id}`} aria-hidden="true">
-                <i />
-                <span>
-                  <b />
-                  <b />
-                  <b />
-                  <em />
+              {id === 'system' ? (
+                // Two whole scenes split down the middle, so frame, panel and lines change
+                // scheme at the same x.
+                <span className="appearance-scene system" aria-hidden="true">
+                  <Scene mode="light" />
+                  <Scene mode="dark" />
                 </span>
-              </span>
+              ) : (
+                <Scene mode={id} />
+              )}
               <span className="appearance-mode-label">
                 <Icon size={14} aria-hidden="true" />
                 {label}
@@ -153,10 +157,7 @@ export default function AppearanceSettings() {
         <div className="settings-section-header">
           <div>
             <h2>Themes</h2>
-            <p>
-              Choose a theme name for both modes, or a swatch for just light or dark. System follows
-              your device.
-            </p>
+            <p>Choose a theme for both modes, or a swatch for just light or dark.</p>
           </div>
           <div className="appearance-library-actions">
             <button className="button" onClick={() => edit(builtInThemes[0], true)}>
@@ -290,19 +291,29 @@ export default function AppearanceSettings() {
               </p>
             </div>
             <ThemeColorEditor json={draft.json} onChange={(json) => setDraft({ ...draft, json })} />
-            <details className="theme-advanced">
-              <summary>Advanced: edit all color roles</summary>
-              <label className="field">
-                Theme JSON
-                <textarea
-                  className="input"
-                  aria-label="Theme JSON"
-                  spellCheck={false}
-                  value={draft.json}
-                  onChange={(e) => setDraft({ ...draft, json: e.target.value })}
-                />
-              </label>
-            </details>
+            <div className="theme-advanced">
+              <button
+                type="button"
+                className="theme-advanced-toggle"
+                aria-expanded={advanced}
+                onClick={() => setAdvanced(!advanced)}
+              >
+                <ChevronRight size={14} aria-hidden="true" />
+                Advanced: edit all color roles
+              </button>
+              <Disclosure open={advanced}>
+                <label className="field">
+                  Theme JSON
+                  <textarea
+                    className="input"
+                    aria-label="Theme JSON"
+                    spellCheck={false}
+                    value={draft.json}
+                    onChange={(e) => setDraft({ ...draft, json: e.target.value })}
+                  />
+                </label>
+              </Disclosure>
+            </div>
             <div className="settings-form-actions">
               <button
                 className="button"
@@ -330,5 +341,19 @@ export default function AppearanceSettings() {
         )}
       </section>
     </div>
+  );
+}
+
+function Scene({ mode }: { mode: 'light' | 'dark' }) {
+  return (
+    <span className={`appearance-scene ${mode}`} aria-hidden="true">
+      <i />
+      <span>
+        <b />
+        <b />
+        <b />
+        <em />
+      </span>
+    </span>
   );
 }

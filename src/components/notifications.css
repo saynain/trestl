@@ -28,7 +28,7 @@
   justify-content: space-between;
   gap: 12px;
   height: var(--toolbar-height);
-  padding: 0 12px 0 16px;
+  padding: 0 12px 0 var(--row-pad);
   border-bottom: 1px solid var(--border);
 }
 .notifications-toolbar .segmented .count-badge {

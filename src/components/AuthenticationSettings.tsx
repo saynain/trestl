@@ -93,7 +93,7 @@ function HostedAuthenticationSettings() {
         {!settings ? (
           <p className="settings-loading">Loading authentication settings…</p>
         ) : (
-          <form className="settings-form" onSubmit={save}>
+          <form className="settings-form is-page" onSubmit={save}>
             <label className="field">
               Sign-in method
               <Select

@@ -82,8 +82,17 @@ export default function WorkspacePeople() {
                 ['disabled', 'Disabled', disabledCount],
               ] as const
             ).map(([value, label, count]) => (
-              <button key={value} aria-pressed={status === value} onClick={() => setStatus(value)}>
-                {label} <span className="settings-count">{count}</span>
+              <button
+                key={value}
+                aria-pressed={status === value}
+                title={
+                  value === 'disabled'
+                    ? 'Disabled people cannot sign in or receive new assignments. Their existing work and assignments remain.'
+                    : undefined
+                }
+                onClick={() => setStatus(value)}
+              >
+                {label} <span className={`settings-count ${count ? '' : 'is-zero'}`}>{count}</span>
               </button>
             ))}
           </div>
@@ -137,7 +146,14 @@ export default function WorkspacePeople() {
                   <option value="admin">Admin</option>
                 </Select>
               ) : (
-                <span className="people-role-badge">
+                <span
+                  className="people-role-badge"
+                  title={
+                    user.id === workspace?.ownerId
+                      ? 'The workspace owner cannot be disabled or given another role'
+                      : undefined
+                  }
+                >
                   {user.id === workspace?.ownerId
                     ? 'Owner'
                     : user.role === 'admin'
@@ -165,13 +181,7 @@ export default function WorkspacePeople() {
                   {user.disabledAt ? 'Enable' : 'Disable'}
                 </button>
               ) : (
-                <span className="people-protected">
-                  {user.id === workspace?.ownerId
-                    ? 'Protected'
-                    : user.id === data.user.id
-                      ? 'Your account'
-                      : ''}
-                </span>
+                <span className="people-protected" />
               )}
             </div>
           ))}
@@ -181,10 +191,6 @@ export default function WorkspacePeople() {
             </p>
           )}
         </div>
-        <p className="settings-helper">
-          Disabled people cannot sign in or receive new assignments. Their existing work and
-          assignments remain.
-        </p>
         {removingUser && (
           <Modal
             title={`Disable ${removingUser.name}?`}

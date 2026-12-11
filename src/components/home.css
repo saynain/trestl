@@ -1,7 +1,7 @@
 /* Home: today's date, the capture field, section tabs and the personal work list. */
 .home-page {
   max-width: 920px;
-  padding: 32px 32px 48px;
+  padding: var(--page-top) var(--page-pad) var(--page-bottom);
 }
 .home-heading {
   margin-bottom: 20px;
@@ -181,6 +181,11 @@
 .home-tabs button.active > span {
   color: var(--muted);
 }
+/* An empty section's 0 recedes below the real counts. */
+.home-tabs button > span.is-zero {
+  color: var(--faint);
+  opacity: 0.6;
+}
 .home-tabs button > span.attention {
   min-width: 18px;
   padding: 0 5px;
@@ -191,7 +196,10 @@
   text-align: center;
 }
 
-/* Work rows: the row grammar at 40px. Bleeds 12px so glyphs align with the column. */
+/*
+ * Work rows: the row grammar at 40px. The row bleeds 12px so its hover fill reaches past the
+ * column, while the glyph and the hairline stay on the column's edges.
+ */
 .home-work-list {
   margin: 0 -12px;
   padding: 0;
@@ -204,11 +212,22 @@
   gap: 8px;
   height: 40px;
   padding: 0 8px 0 12px;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
+  border-radius: var(--radius);
 }
-.home-work-row:last-child {
-  border-bottom: 0;
+.home-work-row + .home-work-row::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: 12px;
+  left: 12px;
+  height: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+/* The hairline steps aside around a hovered or focused row. */
+.home-work-row:is(:hover, :focus-within)::after,
+.home-work-row:is(:hover, :focus-within) + .home-work-row::after {
+  opacity: 0;
 }
 .home-work-row:hover {
   background: var(--surface);
@@ -220,10 +239,11 @@
 .home-work-row.focused:focus-within::before {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 8px;
+  bottom: 8px;
   left: 0;
   width: 2px;
+  border-radius: 0 2px 2px 0;
   background: var(--accent);
 }
 .home-item-main:focus-visible {
@@ -237,6 +257,7 @@
   width: 20px;
   height: 20px;
   margin-left: -2px;
+  padding: 0;
   border-radius: 50%;
 }
 /* The check and the status glyph share one grid cell, so the check sits centred on it. */
@@ -322,11 +343,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/*
+ * Hover actions float over the right-hand metadata instead of reserving room in every row, so
+ * a title only truncates when it really runs out of space.
+ */
 .home-row-actions {
+  position: absolute;
+  top: 0;
+  right: calc(8px + var(--control-sm) + 8px);
+  bottom: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
-  flex-shrink: 0;
+  padding-left: 8px;
+  background: inherit;
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--duration-hover);
 }
 .home-row-actions:empty {
@@ -335,6 +367,7 @@
 .home-work-row:hover .home-row-actions,
 .home-work-row:focus-within .home-row-actions {
   opacity: 1;
+  pointer-events: auto;
 }
 .home-item-priority {
   display: inline-flex;
@@ -396,6 +429,12 @@
 }
 
 @media (hover: none) {
+  /* Touch has no hover: the actions stay in the row's flow, always visible. */
+  .home-row-actions {
+    position: static;
+    padding-left: 0;
+    pointer-events: auto;
+  }
   .home-row-actions,
   .home-today-toggle {
     opacity: 1;
@@ -403,9 +442,6 @@
 }
 
 @media (max-width: 760px) {
-  .home-page {
-    padding: 20px 16px 40px;
-  }
   .home-heading {
     margin-bottom: 16px;
   }
@@ -473,5 +509,8 @@
   .home-today-toggle {
     min-width: var(--control-lg);
     height: var(--control-lg);
+  }
+  .home-row-actions {
+    right: calc(8px + var(--control-lg) + 8px);
   }
 }

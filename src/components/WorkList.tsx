@@ -1177,7 +1177,11 @@ export default function WorkList({
                       <CircleDot size={15} aria-hidden="true" />
                       Status
                     </span>
-                    <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                    <Select
+                      placeholder="All statuses"
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                    >
                       <option value="">All statuses</option>
                       {statuses.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -1192,6 +1196,7 @@ export default function WorkList({
                       Priority
                     </span>
                     <Select
+                      placeholder="All priorities"
                       value={priorityFilter}
                       onChange={(e) => setPriorityFilter(e.target.value)}
                     >
@@ -1209,6 +1214,7 @@ export default function WorkList({
                       Assignee
                     </span>
                     <Select
+                      placeholder="Anyone"
                       value={assigneeFilter}
                       onChange={(e) => setAssigneeFilter(e.target.value)}
                     >
@@ -1226,7 +1232,11 @@ export default function WorkList({
                       <Shapes size={15} aria-hidden="true" />
                       Type
                     </span>
-                    <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+                    <Select
+                      placeholder="All types"
+                      value={typeFilter}
+                      onChange={(e) => setTypeFilter(e.target.value)}
+                    >
                       <option value="">All types</option>
                       <option value="task">Task</option>
                       <option value="bug">Bug</option>
@@ -1239,7 +1249,11 @@ export default function WorkList({
                       <Tag size={15} aria-hidden="true" />
                       Tag
                     </span>
-                    <Select value={tagFilter} onChange={(e) => setTagFilter(e.target.value)}>
+                    <Select
+                      placeholder="All tags"
+                      value={tagFilter}
+                      onChange={(e) => setTagFilter(e.target.value)}
+                    >
                       <option value="">All tags</option>
                       <option value="untagged">No tags</option>
                       {tagOptions.map((group) => (
@@ -1258,6 +1272,7 @@ export default function WorkList({
                       Milestone
                     </span>
                     <Select
+                      placeholder="All milestones"
                       value={milestoneFilter}
                       onChange={(e) => setMilestoneFilter(e.target.value)}
                     >
@@ -1282,7 +1297,11 @@ export default function WorkList({
                       <GitBranch size={15} aria-hidden="true" />
                       Source
                     </span>
-                    <Select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>
+                    <Select
+                      placeholder="All sources"
+                      value={sourceFilter}
+                      onChange={(e) => setSourceFilter(e.target.value)}
+                    >
                       <option value="">All sources</option>
                       <option value="native">Native · Trestl</option>
                       <option value="gitea">Gitea</option>
@@ -1309,6 +1328,7 @@ export default function WorkList({
                       Hierarchy
                     </span>
                     <Select
+                      placeholder="All levels"
                       value={hierarchyFilter}
                       onChange={(event) => setHierarchyFilter(event.target.value)}
                     >
@@ -1402,11 +1422,13 @@ export default function WorkList({
             <BookmarkPlus size={16} />
           </button>
           {!board && (
-            <label className="work-group-select">
-              <span>Group:</span>
+            <span className="work-group-select">
               <Select
+                className="toolbar"
                 aria-label="Group by"
                 title="Group by"
+                prefix="Group"
+                icon={<Rows3 aria-hidden="true" />}
                 value={groupBy}
                 onChange={(e) => setGroupBy(e.target.value)}
               >
@@ -1416,7 +1438,7 @@ export default function WorkList({
                   </option>
                 ))}
               </Select>
-            </label>
+            </span>
           )}
           {board && (
             <button
@@ -1789,9 +1811,14 @@ export default function WorkList({
       </div>
       {selecting && !board && (
         <div className="work-bulk-bar" role="toolbar" aria-label="Selected work items">
-          <span className="work-bulk-count">{selected.size} selected</span>
+          <span className={`work-bulk-count ${selected.size ? '' : 'is-empty'}`}>
+            {selected.size} selected
+          </span>
           <span className="work-bulk-divider" aria-hidden="true" />
-          <button onClick={() => setSelected(new Set(visible.map((item) => item.id)))}>
+          <button
+            disabled={!visible.length || selected.size === visible.length}
+            onClick={() => setSelected(new Set(visible.map((item) => item.id)))}
+          >
             Select all {visible.length} matching
           </button>
           <button

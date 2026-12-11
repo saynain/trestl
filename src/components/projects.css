@@ -50,6 +50,10 @@
 .project-progress .progress-track {
   width: 48px;
 }
+.project-progress.is-empty,
+.milestone-progress.is-empty {
+  color: var(--faint);
+}
 
 /* Hover-only row actions shared by overview, milestone and resource rows. */
 .row-action {
@@ -199,7 +203,7 @@
   grid-template-columns: minmax(0, 1fr) 300px;
   column-gap: 48px;
   max-width: 1180px;
-  padding: 32px 32px 56px;
+  padding: 32px var(--page-pad) 56px;
 }
 .overview-header {
   grid-column: 1 / -1;
@@ -319,6 +323,9 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.overview-date.empty {
+  color: var(--faint);
+}
 .overview-date.overdue {
   color: var(--danger);
 }
@@ -352,6 +359,9 @@
   line-height: var(--leading-xl);
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
+}
+.work-summary strong.zero {
+  color: var(--faint);
 }
 .work-summary strong.overdue {
   color: var(--danger);
@@ -513,6 +523,10 @@
   min-width: 28px;
   text-align: right;
 }
+.subproject-row .project-progress.is-empty {
+  min-width: 68px;
+  padding-left: 40px;
+}
 .subproject-row .progress-track {
   width: 32px;
 }
@@ -525,7 +539,7 @@
 /* Resources */
 .resources-content {
   max-width: 1180px;
-  padding: 16px 32px 48px;
+  padding: 32px var(--page-pad) 48px;
 }
 .resources-toolbar {
   display: flex;
@@ -533,8 +547,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 16px;
-  min-height: 40px;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 .resources-toolbar h2 {
   display: flex;
@@ -542,32 +555,50 @@
   gap: 8px;
   font-size: var(--text-lg);
   font-weight: 600;
+  line-height: var(--leading-lg);
   letter-spacing: -0.01em;
 }
 .resource-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  align-items: center;
+  gap: 2px;
 }
+.resource-actions .button.primary {
+  margin-left: 6px;
+}
+.resource-actions .button.ghost svg {
+  color: var(--muted);
+}
+/* Rows overhang the column by 12px so the hover fill has room; hairlines stay on the column. */
 .resource-list {
   margin: 0 -12px;
   padding: 0;
   list-style: none;
 }
 .resource-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   height: 40px;
   padding: 0 8px 0 12px;
-  border-bottom: 1px solid var(--border);
-  transition: background-color var(--duration-hover);
+  border-radius: var(--radius);
 }
-.resource-row:last-child {
-  border-bottom: 0;
+.resource-row + .resource-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 12px;
+  left: 12px;
+  border-top: 1px solid var(--border);
 }
 .resource-row:hover {
   background: var(--surface);
+}
+.resource-row:hover::before,
+.resource-row:hover + .resource-row::before {
+  border-color: transparent;
 }
 .resource-icon {
   display: inline-flex;
@@ -616,32 +647,32 @@
   font-size: var(--text-sm);
   text-align: right;
 }
+/* A quiet pointer to repository imports, below the list. */
 .resource-sync-note {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 32px;
-  padding: 12px 12px 12px 16px;
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 24px;
   color: var(--muted);
-}
-.resource-sync-note > svg {
-  flex-shrink: 0;
-}
-.resource-sync-note p {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
 }
-.resource-sync-note strong {
-  color: var(--text);
-  font-size: var(--text-ui);
+.resource-sync-note > svg {
+  flex-shrink: 0;
+  color: var(--faint);
+}
+.resource-sync-note .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
   font-weight: 500;
-  line-height: var(--leading-ui);
+}
+.resource-sync-note .text-button:hover {
+  color: var(--text);
 }
 .resources-content > .empty-state {
   padding-left: 0;
@@ -679,7 +710,8 @@
 @media (max-width: 760px) {
   .projects-table-head,
   .project-table-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    /* Each row is its own grid, so the status column needs a fixed width to line up. */
+    grid-template-columns: minmax(0, 1fr) 88px;
   }
   .projects-table-head > :nth-child(n + 3),
   .project-table-row > :nth-child(n + 3) {
@@ -702,13 +734,33 @@
     gap: 12px 24px;
   }
   .resources-content {
-    padding: 12px 16px 40px;
+    padding-top: 20px;
   }
   .resource-list {
     margin: 0 -16px;
   }
   .resource-row {
     padding-left: 16px;
+  }
+  .resource-row + .resource-row::before {
+    right: 16px;
+    left: 16px;
+  }
+  /* One heading row on phones: the find actions become icon buttons. */
+  .resources-toolbar {
+    flex-wrap: nowrap;
+  }
+  .resource-actions {
+    flex-wrap: nowrap;
+  }
+  .resource-actions .button.ghost {
+    width: var(--control-lg);
+    padding: 0;
+    justify-content: center;
+  }
+  .resource-actions .button.ghost > span,
+  .resource-sync-note > svg {
+    display: none;
   }
   .resource-kind,
   .resource-row small {

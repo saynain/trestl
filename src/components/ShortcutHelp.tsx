@@ -66,8 +66,8 @@ export default function ShortcutHelp({ onClose }: { onClose: () => void }) {
         {!entries.length && <p className="shortcut-empty">No shortcuts match “{query}”.</p>}
       </div>
       <p className="shortcut-help-note">
-        Work item actions use the focused or hovered item, or the item you have open. Single-letter
-        shortcuts pause while you type. Press Escape to close a menu or dialog.
+        Item shortcuts act on the focused, hovered or open item. Letter shortcuts pause while you
+        type.
       </p>
     </Modal>
   );

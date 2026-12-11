@@ -1,6 +1,6 @@
 import { compareProjectUpdates } from '../../shared/project-updates';
-import { useState, type FormEvent } from 'react';
-import { Plus, Search, UserRound } from 'lucide-react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { ChevronRight, FilePen, ListFilter, Plus, Search, UserRound } from 'lucide-react';
 import type { Project, ProjectHealth, ProjectUpdate } from '../../shared/types';
 import { useApp } from '../lib/context';
 import { post } from '../lib/api';
@@ -19,6 +19,7 @@ import {
 import { Avatar, EmptyState, Modal, ProjectIcon } from './ui';
 import { Select } from './Select';
 import { MarkdownBody } from './MarkdownBody';
+import { Disclosure } from './Disclosure';
 import { toggleDetails } from '../lib/motion';
 import './projects.css';
 import './project-updates.css';
@@ -31,17 +32,29 @@ export function HealthBadge({ health }: { health?: ProjectHealth }) {
     </span>
   );
 }
-function UpdateBody({ update, latest = true }: { update: ProjectUpdate; latest?: boolean }) {
+function UpdateBody({
+  update,
+  latest = true,
+  knownAuthorId,
+}: {
+  update: ProjectUpdate;
+  latest?: boolean;
+  /** Someone already named on screen (the owner in a review row): their name is not repeated. */
+  knownAuthorId?: string;
+}) {
   const { data } = useApp();
   const author = data.users.find((u) => u.id === update.authorId);
+  const showAuthor = update.importedFrom || !knownAuthorId || update.authorId !== knownAuthorId;
   return (
     <>
       <div className="project-update-meta">
         <HealthBadge health={update.health} />
-        <span className="project-update-author">
-          {update.importedFrom ? <UserRound size={14} /> : <Avatar user={author} size={20} />}
-          {update.importedFrom?.authorName || author?.name || 'Former member'}
-        </span>
+        {showAuthor && (
+          <span className="project-update-author">
+            {update.importedFrom ? <UserRound size={14} /> : <Avatar user={author} size={20} />}
+            {update.importedFrom?.authorName || author?.name || 'Former member'}
+          </span>
+        )}
         {update.importedFrom && (
           <span title="Original author name from the imported project file">Imported</span>
         )}
@@ -133,8 +146,8 @@ export function UpdateComposer({
         </label>
         {initialBody && (
           <p className="project-update-note">
-            The draft lists work shared with everyone who can access this project. Add context and
-            choose the health before posting.
+            Drafted from work everyone on this project can see. Add context and set the health
+            before posting.
           </p>
         )}
         {error && (
@@ -143,10 +156,13 @@ export function UpdateComposer({
           </p>
         )}
         <div className="form-actions project-update-actions">
-          <span className="project-update-hint">
-            Markdown supported. Visible to everyone with access to this project.
+          <span
+            className="project-update-hint"
+            title="Visible to everyone with access to this project"
+          >
+            Markdown supported
           </span>
-          <button type="button" className="button ghost lg" disabled={busy} onClick={onClose}>
+          <button type="button" className="button lg" disabled={busy} onClick={onClose}>
             Cancel
           </button>
           <button className="button primary lg" disabled={busy || !body.trim()}>
@@ -192,6 +208,7 @@ export function ProjectUpdates({ project }: { project: Project }) {
       {updates.length > 1 && (
         <details className="update-history">
           <summary onClick={toggleDetails}>
+            <ChevronRight size={14} aria-hidden="true" />
             Previous updates <span className="count-badge">{updates.length - 1}</span>
           </summary>
           <div className="details-body">
@@ -238,11 +255,14 @@ export function WeeklyReview() {
           />
         </label>
         <Select
+          className="toolbar"
+          searchable={false}
+          icon={<ListFilter size={15} />}
           aria-label="Filter project health"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         >
-          <option value="all">All health statuses</option>
+          <option value="all">Any health</option>
           {Object.entries(projectHealth).map(([id, label]) => (
             <option key={id} value={id}>
               {label}
@@ -280,31 +300,46 @@ export function WeeklyReview() {
                   {parent && <small>{parent.name}</small>}
                 </button>
                 <span className="review-project-facts">
-                  <span title="Owner">
+                  <span title={`Owner: ${owner?.name || 'Unassigned'}`}>
                     <Avatar user={owner} size={20} />
-                    {owner?.name || 'Unassigned'}
+                    <span className="review-owner-name">{owner?.name || 'Unassigned'}</span>
                   </span>
                   <span title="Target date">
                     {shortDate(project.dueDate) ||
                       (project.lifecycle === 'ongoing' ? 'Ongoing' : 'No target')}
                   </span>
                 </span>
-                <button
-                  className="button sm"
-                  aria-label={`Write an update for ${project.name}`}
-                  onClick={() => setCompose({ project, body: '' })}
-                >
-                  <Plus size={14} />
-                  Update
-                </button>
+                <span className="review-project-actions">
+                  <button
+                    className="button ghost sm review-draft"
+                    title="Draft an update from the evidence below"
+                    aria-label={`Draft an update for ${project.name} from evidence`}
+                    onClick={() =>
+                      setCompose({
+                        project,
+                        body: projectEvidenceDraft(evidence, data, project.id),
+                      })
+                    }
+                  >
+                    <FilePen size={14} />
+                    <span>Draft</span>
+                  </button>
+                  <button
+                    className={`button sm ${needsUpdate(project) ? 'primary' : 'ghost'}`}
+                    aria-label={`Write an update for ${project.name}`}
+                    onClick={() => setCompose({ project, body: '' })}
+                  >
+                    <Plus size={14} />
+                    Update
+                  </button>
+                </span>
               </div>
               <div className="review-project-body">
                 {update ? (
-                  <UpdateBody update={update} />
+                  <UpdateBody update={update} knownAuthorId={project.ownerId} />
                 ) : (
                   <div className="review-no-update">
                     <HealthBadge />
-                    <span>No update yet. Add progress and next steps before the meeting.</span>
                   </div>
                 )}
                 <ReviewEvidence
@@ -312,9 +347,6 @@ export function WeeklyReview() {
                   evidence={evidence}
                   omittedRestricted={
                     projectDraftEvidence(evidence, data, project.id).omittedRestricted
-                  }
-                  onDraft={() =>
-                    setCompose({ project, body: projectEvidenceDraft(evidence, data, project.id) })
                   }
                 />
               </div>
@@ -344,138 +376,175 @@ export function WeeklyReview() {
   );
 }
 
+type EvidenceGroup = 'completed' | 'overdue' | 'upcoming' | 'blockers' | 'slips';
+
+/**
+ * A quiet stat line ("Since 1 Dec  Completed 3  Overdue 1 …"). Each count is a disclosure
+ * button; open groups list their work under the line in a fixed order, so the line itself
+ * never moves. Zero counts are faint and inert.
+ */
 function ReviewEvidence({
   project,
   evidence,
-  onDraft,
   omittedRestricted,
 }: {
   project: Project;
   evidence: ProjectReviewEvidence;
-  onDraft: () => void;
   omittedRestricted: boolean;
 }) {
   const { openItem } = useApp();
-  const itemGroup = (
-    label: string,
-    items: ProjectReviewEvidence['completed'],
-    date: 'dueDate' | 'completedAt',
-  ) => (
-    <details className="review-evidence-group">
-      <summary onClick={toggleDetails}>
-        {label}
-        <strong>{items.length}</strong>
-      </summary>
-      <div className="details-body">
-        {items.length ? (
+  const uid = useId();
+  const [open, setOpen] = useState<EvidenceGroup[]>([]);
+  const toggle = (group: EvidenceGroup) =>
+    setOpen((current) =>
+      current.includes(group) ? current.filter((g) => g !== group) : [...current, group],
+    );
+  const itemList = (items: ProjectReviewEvidence['completed'], date: 'dueDate' | 'completedAt') => (
+    <>
+      <ul>
+        {items.slice(0, 10).map((item) => (
+          <li key={item.id}>
+            <button className="review-evidence-link" onClick={() => openItem(item.id)}>
+              <code>{item.identifier}</code>
+              <span>{item.title}</span>
+              <time dateTime={item[date] || undefined}>{shortDate(item[date])}</time>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {items.length > 10 && (
+        <button className="text-button" onClick={() => navigate('project', project.id)}>
+          View project work, {items.length - 10} more
+        </button>
+      )}
+    </>
+  );
+  const groups: {
+    id: EvidenceGroup;
+    label: string;
+    count: number;
+    tone?: 'danger' | 'warning';
+    body: () => ReactNode;
+  }[] = [
+    {
+      id: 'completed',
+      label: 'Completed',
+      count: evidence.completed.length,
+      body: () => itemList(evidence.completed, 'completedAt'),
+    },
+    {
+      id: 'overdue',
+      label: 'Overdue',
+      count: evidence.overdue.length,
+      tone: 'danger',
+      body: () => itemList(evidence.overdue, 'dueDate'),
+    },
+    {
+      id: 'upcoming',
+      label: 'Next 7 days',
+      count: evidence.upcoming.length,
+      body: () => itemList(evidence.upcoming, 'dueDate'),
+    },
+    {
+      id: 'blockers',
+      label: 'Dependencies',
+      count: evidence.blockers.length,
+      body: () => (
+        <>
           <ul>
-            {items.slice(0, 10).map((item) => (
-              <li key={item.id}>
-                <button className="review-evidence-link" onClick={() => openItem(item.id)}>
-                  <code>{item.identifier}</code>
-                  <span>{item.title}</span>
-                  <time dateTime={item[date] || undefined}>{shortDate(item[date])}</time>
+            {evidence.blockers.slice(0, 10).map(({ relation, blocker, dependent, state }) => (
+              <li key={relation.id}>
+                <button className="review-evidence-link" onClick={() => openItem(dependent.id)}>
+                  <code>{dependent.identifier}</code>
+                  <span>{dependent.title}</span>
+                </button>
+                <small className="review-evidence-waits">
+                  Waits on{' '}
+                  <button className="text-button" onClick={() => openItem(blocker.id)}>
+                    {blocker.identifier}
+                  </button>
+                  {state === 'conflict' ? ', schedule conflict' : ''}
+                </small>
+              </li>
+            ))}
+          </ul>
+          {evidence.blockers.length > 10 && (
+            <button
+              className="text-button"
+              onClick={() => navigate('project', project.id, 'gantt')}
+            >
+              View timeline, {evidence.blockers.length - 10} more
+            </button>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'slips',
+      label: 'Milestone slips',
+      count: evidence.slippedMilestones.length,
+      tone: 'warning',
+      body: () => (
+        <>
+          <ul>
+            {evidence.slippedMilestones.slice(0, 10).map((milestone) => (
+              <li key={milestone.id}>
+                <button
+                  className="review-evidence-link"
+                  onClick={() => navigate('project', milestone.projectId, 'overview')}
+                >
+                  <span>{milestone.title}</span>
+                  <time dateTime={milestone.dueDate || undefined}>
+                    {shortDate(milestone.dueDate)}
+                  </time>
                 </button>
               </li>
             ))}
           </ul>
-        ) : (
-          <p className="review-evidence-empty">None recorded.</p>
-        )}
-        {items.length > 10 && (
-          <button className="text-button" onClick={() => navigate('project', project.id)}>
-            View project work, {items.length - 10} more
-          </button>
-        )}
-      </div>
-    </details>
-  );
+          {evidence.slippedMilestones.length > 10 && (
+            <button
+              className="text-button"
+              onClick={() => navigate('project', project.id, 'overview')}
+            >
+              View milestones, {evidence.slippedMilestones.length - 10} more
+            </button>
+          )}
+        </>
+      ),
+    },
+  ];
   return (
     <section className="review-evidence" aria-label={`Delivery evidence for ${project.name}`}>
-      <div className="review-evidence-grid">
+      <div className="review-evidence-line">
         <span
           className="review-evidence-since"
           title={evidence.includesSubprojects ? 'Includes subprojects' : undefined}
         >
           Since {shortDate(evidence.since)}
         </span>
-        {itemGroup('Completed', evidence.completed, 'completedAt')}
-        {itemGroup('Overdue', evidence.overdue, 'dueDate')}
-        {itemGroup('Next 7 days', evidence.upcoming, 'dueDate')}
-        <details className="review-evidence-group">
-          <summary onClick={toggleDetails}>
-            Dependencies<strong>{evidence.blockers.length}</strong>
-          </summary>
-          <div className="details-body">
-            {evidence.blockers.length ? (
-              <ul>
-                {evidence.blockers.slice(0, 10).map(({ relation, blocker, dependent, state }) => (
-                  <li key={relation.id}>
-                    <button className="review-evidence-link" onClick={() => openItem(dependent.id)}>
-                      <code>{dependent.identifier}</code>
-                      <span>{dependent.title}</span>
-                    </button>
-                    <small className="review-evidence-waits">
-                      Waits on{' '}
-                      <button className="text-button" onClick={() => openItem(blocker.id)}>
-                        {blocker.identifier}
-                      </button>
-                      {state === 'conflict' ? ', schedule conflict' : ''}
-                    </small>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="review-evidence-empty">No unresolved dependencies.</p>
-            )}
-            {evidence.blockers.length > 10 && (
-              <button
-                className="text-button"
-                onClick={() => navigate('project', project.id, 'gantt')}
-              >
-                View timeline, {evidence.blockers.length - 10} more
-              </button>
-            )}
-          </div>
-        </details>
-        <details className="review-evidence-group">
-          <summary onClick={toggleDetails}>
-            Milestone slips<strong>{evidence.slippedMilestones.length}</strong>
-          </summary>
-          <div className="details-body">
-            {evidence.slippedMilestones.length ? (
-              <ul>
-                {evidence.slippedMilestones.slice(0, 10).map((milestone) => (
-                  <li key={milestone.id}>
-                    <button
-                      className="review-evidence-link"
-                      onClick={() => navigate('project', milestone.projectId, 'overview')}
-                    >
-                      <span>{milestone.title}</span>
-                      <time dateTime={milestone.dueDate || undefined}>
-                        {shortDate(milestone.dueDate)}
-                      </time>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="review-evidence-empty">No past-due milestones.</p>
-            )}
-            {evidence.slippedMilestones.length > 10 && (
-              <button
-                className="text-button"
-                onClick={() => navigate('project', project.id, 'overview')}
-              >
-                View milestones, {evidence.slippedMilestones.length - 10} more
-              </button>
-            )}
-          </div>
-        </details>
-        <button className="button ghost sm review-draft" onClick={onDraft}>
-          Draft from evidence
-        </button>
+        {groups.map((group) => (
+          <button
+            key={group.id}
+            type="button"
+            className={`review-evidence-stat ${group.count ? (group.tone ?? '') : 'is-zero'}`}
+            aria-expanded={open.includes(group.id)}
+            aria-controls={`${uid}-${group.id}`}
+            disabled={!group.count}
+            onClick={() => toggle(group.id)}
+          >
+            {group.label}
+            <strong>{group.count}</strong>
+          </button>
+        ))}
       </div>
+      {groups.map((group) => (
+        <Disclosure key={group.id} open={open.includes(group.id)}>
+          <div className="review-evidence-group" id={`${uid}-${group.id}`}>
+            <h4>{group.label}</h4>
+            {group.body()}
+          </div>
+        </Disclosure>
+      ))}
       {omittedRestricted && (
         <p className="muted review-evidence-privacy">
           Restricted work is visible here to you but omitted from the shared update draft.

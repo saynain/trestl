@@ -261,7 +261,8 @@
   bottom: calc(100% + 4px);
   left: 0;
   z-index: 50;
-  width: 240px;
+  /* The sidebar's inner width, so it never overlaps the panel's edge. */
+  width: calc(var(--sidebar-width) - 16px);
   max-width: calc(100vw - 24px);
   padding: 4px;
   border-radius: var(--radius-md);
@@ -602,6 +603,8 @@
 @media (max-width: 760px) {
   :root {
     --page-pad: 16px;
+    --page-top: 20px;
+    --page-bottom: 40px;
   }
   .sidebar {
     position: fixed;

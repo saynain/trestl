@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, post, remove } from '../lib/api';
-import { GitBranch } from 'lucide-react';
+import { GitBranch, Plus } from 'lucide-react';
 import { useApp } from '../lib/context';
 import { Select } from './Select';
 import { GitHubIcon } from './ui';
@@ -95,16 +95,17 @@ export default function GitSettings({
             Connect a Gitea server or GitHub organization for everyone in this installation.
           </p>
         </div>
-        {admin && (
+        {admin && connections.length > 0 && !editing && (
           <button
             className="button"
             disabled={busy}
             onClick={() => {
-              setEditing(editing ? null : 'new');
+              setEditing('new');
               setError('');
             }}
           >
-            {editing ? 'Cancel' : 'Add connection'}
+            <Plus size={15} />
+            Add connection
           </button>
         )}
       </div>
@@ -211,6 +212,17 @@ export default function GitSettings({
             </>
           )}
           <div className="settings-form-actions">
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => {
+                setEditing(null);
+                setError('');
+              }}
+            >
+              Cancel
+            </button>
             <button className="button primary" disabled={busy}>
               {busy ? 'Saving…' : 'Save connection'}
             </button>
@@ -218,11 +230,26 @@ export default function GitSettings({
         </form>
       )}
       {!connections.length && !editing && (
-        <p className="settings-empty">
-          {admin
-            ? 'Add a connection to find and import Git issues.'
-            : 'An administrator can add a shared Git connection.'}
-        </p>
+        <div className="settings-list">
+          <div className="settings-empty-row">
+            <span>
+              {admin ? 'No Git connections' : 'An administrator can add a shared Git connection.'}
+            </span>
+            {admin && (
+              <button
+                className="button sm"
+                disabled={busy}
+                onClick={() => {
+                  setEditing('new');
+                  setError('');
+                }}
+              >
+                <Plus size={14} />
+                Add connection
+              </button>
+            )}
+          </div>
+        </div>
       )}
       {connections.length > 0 && (
         <div className="settings-list">

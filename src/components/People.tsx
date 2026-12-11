@@ -33,7 +33,7 @@ export default function People({ userId }: { userId?: string }) {
         </div>
         <span className="people-picker">
           <Select
-            className="end"
+            className="toolbar"
             aria-label="Person"
             searchable
             value={person.id}

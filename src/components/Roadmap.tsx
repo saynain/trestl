@@ -267,7 +267,7 @@ export default function RoadmapView({
         <div className="roadmap-review">
           <span>
             {roadmap.reviewedAt
-              ? `Reviewed ${new Date(roadmap.reviewedAt + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
+              ? `Reviewed ${new Date(roadmap.reviewedAt + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
               : 'Not reviewed yet'}
           </span>
           {roadmap.reviewNote && <p>Since last review: {roadmap.reviewNote}</p>}

@@ -64,6 +64,13 @@ function projectTree(projects: Project[], includeArchived: boolean) {
 }
 
 export function ProjectProgress({ done, total }: { done: number; total: number }) {
+  // Nothing to measure: a quiet dash instead of an empty bar and "0/0".
+  if (!total)
+    return (
+      <span className="project-progress is-empty" title="No work items yet">
+        –
+      </span>
+    );
   return (
     <span className="project-progress" title={`${done} of ${total} work items done`}>
       <span className="progress-track">
@@ -87,16 +94,17 @@ export function AllProjects() {
         <span className="projects-count">
           {rows.length} {rows.length === 1 ? 'project' : 'projects'}
         </span>
-        <button
-          className="button ghost"
-          aria-pressed={showArchived}
-          disabled={!archived && !showArchived}
-          title={archived ? `${archived} archived` : 'No archived projects'}
-          onClick={() => setShowArchived((value) => !value)}
-        >
-          <Archive size={15} />
-          Include archived
-        </button>
+        {(archived > 0 || showArchived) && (
+          <button
+            className="button ghost"
+            aria-pressed={showArchived}
+            title={`${archived} archived`}
+            onClick={() => setShowArchived((value) => !value)}
+          >
+            <Archive size={15} />
+            Include archived
+          </button>
+        )}
       </div>
       {rows.length > 0 && (
         <div className="projects-table" role="table" aria-label="Projects">
@@ -154,7 +162,11 @@ export function AllProjects() {
                     {shortDate(project.dueDate) ||
                       (project.lifecycle === 'ongoing' ? 'Ongoing' : '—')}
                   </span>
-                  <span role="cell" className="project-owner">
+                  <span
+                    role="cell"
+                    className="project-owner"
+                    title={owner ? `Owner: ${owner.name}` : 'No owner'}
+                  >
                     <Avatar user={owner} size={20} />
                   </span>
                 </button>
@@ -290,23 +302,25 @@ export function Overview({
             <dt>Lifecycle</dt>
             <dd>{project.lifecycle === 'ongoing' ? 'Ongoing' : 'Time-bound'}</dd>
           </div>
-          <div>
-            <dt>Target date</dt>
-            <dd
-              className={project.dueDate ? '' : 'empty'}
-              title={
-                project.lifecycle === 'fixed' && project.startDate
-                  ? `${shortDate(project.startDate)} → ${shortDate(project.dueDate) || 'no target'}`
-                  : undefined
-              }
-            >
-              {shortDate(project.dueDate) || 'None'}
-            </dd>
-          </div>
+          {(project.dueDate || project.lifecycle !== 'ongoing') && (
+            <div>
+              <dt>Target date</dt>
+              <dd
+                className={project.dueDate ? '' : 'empty'}
+                title={
+                  project.lifecycle === 'fixed' && project.startDate
+                    ? `${shortDate(project.startDate)} → ${shortDate(project.dueDate) || 'no target'}`
+                    : undefined
+                }
+              >
+                {shortDate(project.dueDate) || 'None'}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>Owner</dt>
-            <dd>
-              <Avatar user={owner} size={20} />
+            <dd className={owner ? '' : 'empty'}>
+              {owner && <Avatar user={owner} size={20} />}
               {owner?.name || 'Unassigned'}
             </dd>
           </div>
@@ -335,20 +349,27 @@ export function Overview({
               <ArrowRight size={14} />
             </button>
           </div>
-          <div className="work-summary">
-            <div>
-              <strong>{active.length}</strong>
-              <span>Active</span>
+          {items.length === 0 && (
+            <div className="overview-empty">
+              <p>No work items yet.</p>
             </div>
-            <div>
-              <strong className={overdue.length ? 'overdue' : ''}>{overdue.length}</strong>
-              <span>Overdue</span>
+          )}
+          {items.length > 0 && (
+            <div className="work-summary">
+              <div>
+                <strong className={active.length ? '' : 'zero'}>{active.length}</strong>
+                <span>Active</span>
+              </div>
+              <div>
+                <strong className={overdue.length ? 'overdue' : 'zero'}>{overdue.length}</strong>
+                <span>Overdue</span>
+              </div>
+              <div>
+                <strong className={done.length ? '' : 'zero'}>{done.length}</strong>
+                <span>Completed</span>
+              </div>
             </div>
-            <div>
-              <strong>{done.length}</strong>
-              <span>Completed</span>
-            </div>
-          </div>
+          )}
           {items.length > 0 && (
             <>
               <div className="status-distribution">
@@ -428,7 +449,7 @@ export function Overview({
                   <time
                     className={`overview-date${
                       !m.completed && m.dueDate && m.dueDate < today() ? ' overdue' : ''
-                    }`}
+                    }${m.dueDate ? '' : ' empty'}`}
                   >
                     {shortDate(m.dueDate) || 'No date'}
                   </time>
@@ -644,20 +665,28 @@ export function Resources({ project }: { project: Project }) {
           Resources {links.length > 0 && <span className="count-badge">{links.length}</span>}
         </h2>
         <div className="resource-actions">
-          <button className="button ghost" onClick={() => setGitIssueOpen(true)}>
+          <button
+            className="button ghost"
+            aria-label="Find Git issue"
+            title="Find Git issue"
+            onClick={() => setGitIssueOpen(true)}
+          >
             <GitBranch size={15} />
-            Find Git issue
+            <span>Find Git issue</span>
           </button>
-          <button className="button ghost" onClick={() => setConfluenceOpen(true)}>
+          <button
+            className="button ghost"
+            aria-label="Find in Confluence"
+            title="Find in Confluence"
+            onClick={() => setConfluenceOpen(true)}
+          >
             <BookOpen size={15} />
-            Find in Confluence
+            <span>Find in Confluence</span>
           </button>
-          {links.length > 0 && (
-            <button className="button primary" onClick={() => setOpen(true)}>
-              <Plus size={15} />
-              Link resource
-            </button>
-          )}
+          <button className="button primary" onClick={() => setOpen(true)}>
+            <Plus size={15} />
+            Link resource
+          </button>
         </div>
       </div>
       {links.length > 0 ? (
@@ -711,30 +740,19 @@ export function Resources({ project }: { project: Project }) {
         <EmptyState
           title="No resources linked"
           description="Link a Confluence page, repository, runbook or anything else the team needs."
-          action={
-            <button className="button" onClick={() => setOpen(true)}>
-              <Plus size={15} />
-              Link resource
-            </button>
-          }
         />
       )}
-      <div className="resource-sync-note">
-        <GitBranch size={16} aria-hidden="true" />
-        <p>
-          <strong>Bring repository issues into this project</strong>
-          <span>
-            Use a saved Git connection to import issues and keep source changes up to date.
-          </span>
-        </p>
+      <p className="resource-sync-note">
+        <GitBranch size={14} aria-hidden="true" />
+        <span>Import repository issues into this project with a saved Git connection.</span>
         <button
-          className="button ghost"
+          className="text-button"
           onClick={() => navigate('settings', undefined, 'integrations')}
         >
           Manage integrations
-          <ArrowUpRight size={14} />
+          <ArrowUpRight size={13} />
         </button>
-      </div>
+      </p>
       {gitIssueOpen && (
         <GitIssueSearch projectId={project.id} onClose={() => setGitIssueOpen(false)} />
       )}

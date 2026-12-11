@@ -4,10 +4,11 @@ import WorkspacePeople from './WorkspacePeople';
 import WorkspaceGeneral from './WorkspaceGeneral';
 import ServerVersionSettings from './ServerVersionSettings';
 import { Select } from './Select';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Check,
   CheckCircle2,
+  ChevronRight,
   Copy,
   Download,
   ExternalLink,
@@ -23,7 +24,8 @@ import {
 import { useApp } from '../lib/context';
 import { api, patch, post, remove } from '../lib/api';
 import { Avatar, GitHubIcon } from './ui';
-import { navigate } from '../lib/model';
+import { Disclosure } from './Disclosure';
+import { navigate, shortDateTime } from '../lib/model';
 import type { ItemLayout } from '../lib/preferences';
 import './settings.css';
 import GitSettings, { type GitConnection } from './GitSettings';
@@ -58,10 +60,7 @@ type AccessToken = {
 };
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : 'Something went wrong. Please try again.';
-const formatDate = (date?: string | null) =>
-  date
-    ? new Date(date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-    : 'Never';
+const formatDate = (date?: string | null) => (date ? shortDateTime(date) : 'Never');
 const rows = <T,>(result: { data: T[] } | T[]): T[] =>
   Array.isArray(result) ? result : result.data;
 
@@ -120,6 +119,15 @@ export default function Settings({
   }
   const where =
     import.meta.env.VITE_TRESTL_DESKTOP === 'true' ? 'on this computer' : 'in this browser';
+  // On phones the section links scroll sideways; keep the current one in view.
+  const navLinks = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = navLinks.current;
+    const current = list?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!list || !current || list.scrollWidth <= list.clientWidth) return;
+    const offset = current.getBoundingClientRect().left - list.getBoundingClientRect().left;
+    list.scrollLeft += offset - (list.clientWidth - current.offsetWidth) / 2;
+  }, [tab]);
   const itemLayouts = [
     { id: 'side-panel', label: 'Side panel', description: 'Open along the right edge.' },
     { id: 'centered', label: 'Centered box', description: 'Open in the middle of the screen.' },
@@ -134,7 +142,7 @@ export default function Settings({
         >
           {accountScope ? data.user.email : (data.workspace?.name ?? 'Workspace')}
         </div>
-        <div className="settings-navigation-links">
+        <div className="settings-navigation-links" ref={navLinks}>
           {tabs.map((item) => (
             <a
               key={item.id}
@@ -197,6 +205,29 @@ export default function Settings({
         {tab === 'api' && <ApiSettings mode="export" />}
         {tab === 'tokens' && <ApiSettings mode="tokens" />}
       </div>
+    </div>
+  );
+}
+
+/** A quiet disclosure for background detail that most people never need. */
+function LearnMore({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="settings-learn-more">
+      <button
+        type="button"
+        className="settings-learn-more-toggle"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        <ChevronRight size={14} aria-hidden="true" />
+        Learn more
+      </button>
+      <Disclosure open={open}>
+        <p id={id}>{children}</p>
+      </Disclosure>
     </div>
   );
 }
@@ -318,16 +349,16 @@ function Integrations({ connections }: { connections: GitConnection[] }) {
           <h2>Repository imports</h2>
           <p>Sync a repository into a project using a saved Git connection.</p>
         </div>
-        {admin && (
+        {admin && integrations.length > 0 && !adding && (
           <button
             className="button"
             onClick={() => {
-              setAdding(!adding);
+              setAdding(true);
               setError('');
             }}
           >
-            {adding ? <X size={15} /> : <Plus size={15} />}
-            {adding ? 'Cancel' : 'Add repository import'}
+            <Plus size={15} />
+            Add repository import
           </button>
         )}
       </div>
@@ -398,6 +429,9 @@ function Integrations({ connections }: { connections: GitConnection[] }) {
             <p className="settings-helper">Create a project to choose an import destination.</p>
           )}
           <div className="settings-form-actions">
+            <button type="button" className="button" onClick={() => setAdding(false)}>
+              Cancel
+            </button>
             <button
               className="button primary"
               disabled={!!busy || !data.projects.length || !connections.length}
@@ -414,12 +448,25 @@ function Integrations({ connections }: { connections: GitConnection[] }) {
           Loading connections…
         </div>
       )}
-      {!loading && !error && !integrations.length && (
-        <div className="settings-empty">
-          <p title="Import repository issues while keeping planning, deadlines, and internal discussion in your workspace.">
-            No repository imports yet.
-          </p>
-          {!admin && <p>Ask an administrator to connect a repository.</p>}
+      {!loading && !error && !integrations.length && !adding && (
+        <div className="settings-list">
+          <div className="settings-empty-row">
+            <span title="Import repository issues while keeping planning, deadlines, and internal discussion in your workspace.">
+              {admin ? 'No repository imports' : 'Ask an administrator to connect a repository.'}
+            </span>
+            {admin && (
+              <button
+                className="button sm"
+                onClick={() => {
+                  setAdding(true);
+                  setError('');
+                }}
+              >
+                <Plus size={14} />
+                Add repository import
+              </button>
+            )}
+          </div>
         </div>
       )}
       {integrations.length > 0 && (
@@ -492,13 +539,10 @@ function Integrations({ connections }: { connections: GitConnection[] }) {
           ))}
         </div>
       )}
-      <details className="settings-learn-more">
-        <summary>Learn more</summary>
-        <p>
-          Sync brings repository changes into Trestl. It does not post comments or modify the source
-          repository.
-        </p>
-      </details>
+      <LearnMore>
+        Sync brings repository changes into Trestl. It does not post comments or modify the source
+        repository.
+      </LearnMore>
     </section>
   );
 }
@@ -603,10 +647,12 @@ function ApiSettings({ mode = 'both' }: { mode?: 'tokens' | 'export' | 'both' })
                 permissions.
               </p>
             </div>
-            <button className="button primary" onClick={() => setAdding(!adding)}>
-              {adding ? <X size={15} /> : <Plus size={15} />}
-              {adding ? 'Cancel' : 'Create token'}
-            </button>
+            {!adding && (
+              <button className="button primary" onClick={() => setAdding(true)}>
+                <Plus size={15} />
+                Create token
+              </button>
+            )}
           </header>
           <section className="settings-section">
             {error && (
@@ -667,6 +713,9 @@ function ApiSettings({ mode = 'both' }: { mode?: 'tokens' | 'export' | 'both' })
                   </span>
                 </label>
                 <div className="settings-form-actions">
+                  <button type="button" className="button" onClick={() => setAdding(false)}>
+                    Cancel
+                  </button>
                   <button className="button primary" disabled={!!busy}>
                     {busy === 'create' && <Loader2 className="settings-spin" size={14} />}Create
                     token
@@ -680,10 +729,13 @@ function ApiSettings({ mode = 'both' }: { mode?: 'tokens' | 'export' | 'both' })
                 Loading tokens…
               </div>
             ) : !error && !tokens.length ? (
-              <div className="settings-empty">
-                <strong>No API tokens yet</strong>
-                <p>Create a personal token when you’re ready to connect another tool.</p>
-              </div>
+              !adding && (
+                <div className="settings-list">
+                  <div className="settings-empty-row">
+                    <span>No API tokens yet</span>
+                  </div>
+                </div>
+              )
             ) : (
               <div className="settings-list settings-token-list">
                 <div className="settings-list-columns" aria-hidden="true">
@@ -772,10 +824,10 @@ function ApiSettings({ mode = 'both' }: { mode?: 'tokens' | 'export' | 'both' })
             <div className="settings-rows">
               <div className="settings-row">
                 <div className="settings-row-label">
-                  <strong>Export data</strong>
+                  <strong>Everything you can access</strong>
                   <span>
-                    Includes accessible projects, work items, discussion, and supporting records.
-                    Credentials and API tokens are excluded.
+                    Projects, work items, discussion and supporting records. Credentials and API
+                    tokens are excluded.
                   </span>
                 </div>
                 <button className="button" disabled={!!busy} onClick={() => void download()}>
@@ -856,11 +908,9 @@ function AccountSettings({
       <header className="settings-page-header">
         <div>
           <h1>Profile</h1>
-          <p>
-            {data.authMode !== 'local'
-              ? 'Your name and email are managed by your organization’s sign-in provider.'
-              : 'Your profile in this installation.'}
-          </p>
+          {data.authMode !== 'local' && (
+            <p>Your name and email are managed by your organization’s sign-in provider.</p>
+          )}
         </div>
       </header>
       <section className="settings-section">
@@ -1083,10 +1133,10 @@ function DocumentationSettings() {
             Search documentation from any project with your own account.
           </p>
         </div>
-        {!loading && !editing && (
+        {!loading && !editing && connection && (
           <button className="button" onClick={beginEdit}>
             <Link2 size={15} />
-            {connection ? 'Update connection' : 'Connect Confluence'}
+            Update connection
           </button>
         )}
       </div>
@@ -1185,10 +1235,16 @@ function DocumentationSettings() {
         </form>
       )}
       {!loading && !error && !connection && !editing && (
-        <div className="settings-empty">
-          <p title="Connect your own Confluence account to search pages. You can always paste a documentation link directly into Resources.">
-            Not connected.
-          </p>
+        <div className="settings-list">
+          <div className="settings-empty-row">
+            <span title="Connect your own Confluence account to search pages. You can always paste a documentation link directly into Resources.">
+              Not connected
+            </span>
+            <button className="button sm" onClick={beginEdit}>
+              <Link2 size={14} />
+              Connect Confluence
+            </button>
+          </div>
         </div>
       )}
       {!loading && connection && !editing && (
@@ -1243,15 +1299,12 @@ function DocumentationSettings() {
           </div>
         </div>
       )}
-      <details className="settings-learn-more">
-        <summary>Learn more</summary>
-        <p>
-          Pages stay in Confluence as the source of truth. Search results show pages your account
-          can access. Sharing a page link in a workspace project makes its title and URL visible to
-          people who can access that project. Opening a linked page uses your browser's Confluence
-          session. It never shares your saved API token.
-        </p>
-      </details>
+      <LearnMore>
+        Pages stay in Confluence as the source of truth. Search results show pages your account can
+        access. Sharing a page link in a workspace project makes its title and URL visible to people
+        who can access that project. Opening a linked page uses your browser's Confluence session.
+        It never shares your saved API token.
+      </LearnMore>
     </section>
   );
 }

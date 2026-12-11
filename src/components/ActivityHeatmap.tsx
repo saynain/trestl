@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState, type CSSProperties } from 'react';
 import type { ActivityHeatmap as HeatmapData } from '../../shared/types';
+import { CalendarDays } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../lib/context';
 import {
@@ -87,7 +88,8 @@ export default function ActivityHeatmap({
         )}
         <span className="activity-heatmap-year">
           <Select
-            className="end"
+            className="toolbar"
+            icon={<CalendarDays size={15} />}
             aria-label="Year"
             value={String(year)}
             onChange={(event) => setYear(Number(event.target.value))}
@@ -204,7 +206,7 @@ export default function ActivityHeatmap({
               {selected?.key === key
                 ? activityDayLabel(selected.day)
                 : result.data.total
-                  ? 'Select a day to see its activity count.'
+                  ? ''
                   : 'No visible activity in this year yet.'}
             </p>
             <div
