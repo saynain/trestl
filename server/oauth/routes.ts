@@ -402,6 +402,19 @@ export function registerOAuth(app: FastifyInstance, ctx: AppContext, options: OA
     // Discovery documents are public and the same for everyone: cacheable, and limited
     // apart from the app-wide 300 a minute per address so a busy client still finds them.
     const discovery = { config: { rateLimit: { max: 3000, timeWindow: '1 minute' } } };
+    // The other public routes have limits of their own too, per address: behind a sign-in
+    // proxy that address is the proxy's, shared by everyone, so none of them may draw on
+    // the app-wide 300 a minute that signed-in traffic uses. Apps refresh a token about
+    // once an hour per connection; sign-ins come in bursts when several people connect.
+    const preflight = { config: { rateLimit: { max: 300, timeWindow: '1 minute' } } };
+    const tokenRoute = {
+      bodyLimit: 16 * 1024,
+      config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
+    };
+    const revokeRoute = {
+      bodyLimit: 16 * 1024,
+      config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+    };
     const cacheable = (reply: FastifyReply) => reply.header('Cache-Control', 'public, max-age=300');
     const protectedResource = async (_request: FastifyRequest, reply: FastifyReply) => {
       cors(reply);
@@ -453,7 +466,7 @@ export function registerOAuth(app: FastifyInstance, ctx: AppContext, options: OA
     for (const path of publicPaths)
       scope.options(
         path,
-        path.startsWith('/.well-known/') ? discovery : {},
+        path.startsWith('/.well-known/') ? discovery : preflight,
         async (_request, reply) => cors(reply).code(204).send(),
       );
     scope.get(publicPaths[0], discovery, protectedResource);
@@ -502,7 +515,7 @@ export function registerOAuth(app: FastifyInstance, ctx: AppContext, options: OA
       },
     );
 
-    scope.post('/oauth/token', { bodyLimit: 16 * 1024 }, async (request, reply) => {
+    scope.post('/oauth/token', tokenRoute, async (request, reply) => {
       cors(reply);
       const origin = await issuer();
       if (!origin) return notFound(reply);
@@ -569,7 +582,7 @@ export function registerOAuth(app: FastifyInstance, ctx: AppContext, options: OA
       }
     });
 
-    scope.post('/oauth/revoke', { bodyLimit: 16 * 1024 }, async (request, reply) => {
+    scope.post('/oauth/revoke', revokeRoute, async (request, reply) => {
       cors(reply);
       if (!(await issuer())) return notFound(reply);
       const params = readParams(request.body);
