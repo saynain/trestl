@@ -32,7 +32,14 @@ import { filterRoadmapReferences, roadmapUpdate, validateRoadmapReferences } fro
 import Fastify, { type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import { registerDesktopGateway } from './desktop-gateway.ts';
-import rateLimit from '@fastify/rate-limit';
+import { registerMcp, signInFreePath } from './mcp/protocol.ts';
+import { oauthApiRoutes } from './mcp/tools.ts';
+import { resolveBearer } from './bearer.ts';
+import { actsThrough, viaFields, viaFor, viaOf } from './attribution.ts';
+import { registerOAuth } from './oauth/routes.ts';
+import { revokeUserGrants } from './oauth/grants.ts';
+import type { FetchOptions } from './oauth/clients.ts';
+import rateLimit, { normalizeIP } from '@fastify/rate-limit';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { z } from 'zod';
 import { openDatabase, makeStore, type Store, type Database } from './db.ts';
@@ -274,7 +281,12 @@ export async function createApp(
     githubFetch?: typeof fetch;
     proxyAuth?: ProxyAuthConfig | null;
     desktopToken?: string;
+    /** Desktop only: show a pending CLI sign-in in the app window, where it is approved. */
+    /** Desktop: a CLI asked to sign in; show the window (it asks for the code). */
+    onDesktopCliLogin?: () => void;
     imageStorageLimitBytes?: number;
+    /** Tests only: replace DNS and HTTPS for OAuth client metadata documents. */
+    oauthClientMetadata?: FetchOptions;
   } = {},
 ) {
   const environmentProxy =
@@ -333,7 +345,20 @@ export async function createApp(
     options: { maxPayload: 8 * 1024 * 1024, perMessageDeflate: false },
   });
   if (options.desktopToken) registerDesktopGateway(app, options.desktopToken);
-  await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
+  // 300 a minute per address for every route without a limit of its own. Behind a sign-in
+  // proxy everyone shares the proxy's address, so requests to the paths it lets through
+  // without sign-in count in buckets of their own and cannot use up signed-in traffic's:
+  // the icons (3000 a minute), and anything else on the MCP and OAuth paths that has no
+  // route limit, such as a GET that reaches the static files (300 a minute).
+  const bucketOf = (request: FastifyRequest) => signInFreePath(request.url);
+  await app.register(rateLimit, {
+    max: (request) => (bucketOf(request) === 'icon' ? 3000 : 300),
+    timeWindow: '1 minute',
+    keyGenerator: (request) => {
+      const bucket = bucketOf(request);
+      return bucket ? `${normalizeIP(request.ip)} ${bucket}` : normalizeIP(request.ip);
+    },
+  });
   app.addHook('onClose', async () => db.close());
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof z.ZodError)
@@ -589,6 +614,7 @@ export async function createApp(
     );
     reply.setCookie('trestl_session', secret, cookieOptions);
   };
+  const oauthRoutes = new Set(oauthApiRoutes);
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api/')) return;
     const route = request.url.split('?')[0];
@@ -630,17 +656,21 @@ export async function createApp(
         fail(403, 'Cross-site requests are not allowed');
     }
     if (bearer) {
-      const token = (
-        await db.query<{ user_id: string; scope: string; workspace_id: string }>(
-          'SELECT user_id,scope,workspace_id FROM tokens WHERE hash=$1',
-          [hash(bearer)],
-        )
-      ).rows[0];
-      if (token && site && token.workspace_id === site.workspaceId) {
-        request.user = await workspaceUser(store, token.user_id, token.workspace_id);
+      const token = await resolveBearer({ db, store }, request);
+      if (token && site) {
+        request.user = await workspaceUser(store, token.userId, site.workspaceId);
         request.tokenScope = token.scope;
+        // Changes this request makes say which app or token made them.
+        if (request.user) actsThrough(request.user, viaOf(token));
       }
       if (!request.user) fail(401, 'Invalid API token');
+      // An OAuth connection reaches only the routes the MCP tools call, matched on the
+      // registered route pattern (never the raw URL). Personal API tokens are not limited.
+      if (
+        token?.kind === 'oauth' &&
+        !oauthRoutes.has(`${request.method} ${request.routeOptions.url ?? ''}`)
+      )
+        fail(403, 'An app connection can use only the Trestl MCP tools');
     } else if (proxyAuth) {
       const recovery =
         request.cookies.trestl_session &&
@@ -815,8 +845,18 @@ export async function createApp(
   registerCliDeviceEndpoints(
     app,
     db,
-    () => process.env.APP_ORIGIN || `http://localhost:${process.env.PORT ?? 4317}`,
+    // The desktop gateway admits only its own loopback host, so it is safe to echo.
+    (request) =>
+      options.desktopToken
+        ? `http://${request.headers.host}`
+        : process.env.APP_ORIGIN || `http://localhost:${process.env.PORT ?? 4317}`,
+    options.desktopToken ? { onPending: options.onDesktopCliLogin ?? (() => {}) } : undefined,
   );
+  registerMcp(app, ctx, { desktop: !!options.desktopToken });
+  registerOAuth(app, ctx, {
+    desktop: !!options.desktopToken,
+    clientMetadata: options.oauthClientMetadata,
+  });
 
   app.post('/api/v1/auth/logout', async (request, reply) => {
     if (request.cookies.trestl_session)
@@ -1509,6 +1549,7 @@ export async function createApp(
         completedAt: input.status === 'done' ? stamp : null,
         position: Date.now(),
         ...input,
+        ...(viaFor(u) ? { createdVia: viaFor(u) } : {}),
       };
       await validateItem(s, u, item);
       const result = await s.put('items', item);
@@ -1611,6 +1652,7 @@ export async function createApp(
         id: id(),
         itemId: item.id,
         userId: u.id,
+        ...viaFields(u),
         kind: 'event',
         body: event ?? changes.join(' · '),
         createdAt: now(),
@@ -1644,6 +1686,7 @@ export async function createApp(
             id: id(),
             itemId: item.id,
             userId: u.id,
+            ...viaFields(u),
             kind: 'event',
             body: `Cancelled untouched recurring follow-up ${next.identifier}`,
             createdAt: now(),
@@ -1676,7 +1719,13 @@ export async function createApp(
           input.followUpDate !== undefined
             ? day(item.followUpDate)
             : (storedAnchor?.followUpDay ?? day(item.followUpDate));
-        const { source: _source, externalUrl: _externalUrl, ...nativeItem } = item;
+        // The follow-up is made by Trestl, not by the app that completed this item.
+        const {
+          source: _source,
+          externalUrl: _externalUrl,
+          createdVia: _createdVia,
+          ...nativeItem
+        } = item;
         const next = {
           ...nativeItem,
           creationActorId: null,
@@ -1707,6 +1756,7 @@ export async function createApp(
           id: id(),
           itemId: item.id,
           userId: u.id,
+          ...viaFields(u),
           kind: 'event',
           body: `Created recurring follow-up ${next.identifier}`,
           createdAt: now(),
@@ -1835,6 +1885,7 @@ export async function createApp(
       id: id(),
       itemId: item.id,
       userId: u.id,
+      ...viaFields(u),
       kind: 'comment',
       body,
       createdAt: now(),
@@ -2356,6 +2407,7 @@ export async function createApp(
       await s.put('users', account);
       if (disabled) {
         await tx.query('DELETE FROM tokens WHERE user_id=$1', [target.id]);
+        await revokeUserGrants(tx, target.id);
         await tx.query('DELETE FROM sessions WHERE user_id=$1', [target.id]);
       }
       return { ok: true };

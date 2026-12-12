@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import fastifyStatic from '@fastify/static';
 import { createApp } from '../server/app.ts';
+import { serverOnlyPath } from '../server/mcp/protocol.ts';
 
 async function main() {
   // The shell supplies paths over stdin, never argv, and keeps the pipe open for its lifetime.
@@ -101,14 +102,20 @@ async function main() {
     process.env.SECURE_COOKIES = 'false';
     process.env.NODE_ENV = 'production';
     const token = randomBytes(32).toString('hex');
+    // The first stdout line is the launch URL; later lines ask the shell to show the window.
+    let announced = false;
     app = await createApp({
       dataDir: resolve(dataDir, 'database'),
       proxyAuth: null,
       desktopToken: token,
+      // No code: the person types the one their terminal shows (server/cli-login.ts).
+      onDesktopCliLogin: () => {
+        if (announced && !stopping) process.stdout.write(JSON.stringify({ cliLogin: true }) + '\n');
+      },
     });
     await app.register(fastifyStatic, { root: resolve(config.resources, 'web'), prefix: '/' });
     app.setNotFoundHandler((request, reply) =>
-      request.url.startsWith('/api/')
+      serverOnlyPath(request.url)
         ? reply.code(404).send({ message: 'Endpoint not found' })
         : reply.sendFile('index.html'),
     );
@@ -138,6 +145,7 @@ async function main() {
     process.stdout.write(
       JSON.stringify({ url: `${origin}/__desktop/launch?token=${token}` }) + '\n',
     );
+    announced = true;
   } catch (error) {
     initializing = false;
     console.error(error instanceof Error ? error.message : 'Desktop service failed');

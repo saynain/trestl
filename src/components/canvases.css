@@ -254,49 +254,6 @@
 .canvas-card-footer .icon-button:disabled {
   opacity: 0.45;
 }
-.canvas-card-actions {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 5;
-  width: 210px;
-  padding: 4px;
-  border-radius: var(--radius-md);
-  background: var(--bg);
-  box-shadow: var(--shadow-pop);
-  animation: pop-in var(--duration-pop) var(--ease);
-}
-.canvas-card-actions button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: var(--row-menu);
-  padding: 0 8px;
-  border-radius: 5px;
-  color: var(--text);
-  font-size: var(--text-ui);
-  text-align: left;
-}
-.canvas-card-actions button svg {
-  width: 15px;
-  height: 15px;
-  color: var(--muted);
-}
-.canvas-card-actions button:hover,
-.canvas-card-actions button:focus-visible {
-  background: var(--surface-hover);
-  outline: none;
-}
-.canvas-card-actions hr {
-  margin: 4px 0;
-  border: 0;
-  border-top: 1px solid var(--border);
-}
-.canvas-card-actions .canvas-action-danger,
-.canvas-card-actions .canvas-action-danger svg {
-  color: var(--danger);
-}
 .canvas-card-feedback {
   margin: 0;
   padding: 0 12px 10px;
@@ -407,6 +364,7 @@
   position: relative;
   flex-shrink: 1;
   min-width: 0;
+  margin-right: 6px;
 }
 .canvas-switcher-trigger {
   display: flex;
@@ -446,9 +404,6 @@
   font-size: var(--text-ui);
   transform: translateY(-50%);
   pointer-events: none;
-}
-.canvas-switcher {
-  margin-right: 6px;
 }
 .canvas-switcher-panel {
   position: absolute;

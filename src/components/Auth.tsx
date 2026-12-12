@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, LoaderCircle } from 'lucide-react';
 import { post } from '../lib/api';
+import { providerReturnTo, providerStartUrl } from '../lib/sign-in';
 import { Brand } from './ui';
 import './auth.css';
 export default function Auth({
@@ -22,6 +23,7 @@ export default function Auth({
 }) {
   const [siteName, setSiteName] = useState('');
   const [recovery, setRecovery] = useState(false);
+  const consentReturn = providerReturnTo(window.location.pathname, window.location.search);
   const creating = setup;
   const [name, setName] = useState('');
   const [email, setEmail] = useState(defaultEmail);
@@ -56,17 +58,27 @@ export default function Auth({
           </div>
           <h1>Sign in to {installationName || 'Trestl'}</h1>
           <p>Use your organization’s sign-in to access this installation.</p>
-          <a
-            className="button primary auth-submit"
-            href={
-              proxy || mode === 'proxy'
-                ? `/oauth2/start?rd=${encodeURIComponent(window.location.pathname + window.location.search)}`
-                : `/api/v1/auth/provider/start${window.location.pathname === '/cli-login' ? `?cli_code=${encodeURIComponent(new URLSearchParams(window.location.search).get('code') ?? '')}` : ''}`
-            }
-          >
-            {mode === 'google' ? 'Continue with Google' : 'Continue to sign in'}
-            <ArrowRight size={15} aria-hidden="true" />
-          </a>
+          {!(proxy || mode === 'proxy') && consentReturn ? (
+            <form className="auth-provider-form" method="post" action="/api/v1/auth/provider/start">
+              <input type="hidden" name="return_to" value={consentReturn} />
+              <button className="button primary auth-submit">
+                {mode === 'google' ? 'Continue with Google' : 'Continue to sign in'}
+                <ArrowRight size={15} aria-hidden="true" />
+              </button>
+            </form>
+          ) : (
+            <a
+              className="button primary auth-submit"
+              href={
+                proxy || mode === 'proxy'
+                  ? `/oauth2/start?rd=${encodeURIComponent(window.location.pathname + window.location.search)}`
+                  : providerStartUrl(window.location.pathname, window.location.search)
+              }
+            >
+              {mode === 'google' ? 'Continue with Google' : 'Continue to sign in'}
+              <ArrowRight size={15} aria-hidden="true" />
+            </a>
+          )}
           <button className="auth-secondary" onClick={() => setRecovery(true)}>
             Administrator recovery login
           </button>

@@ -145,6 +145,8 @@ export interface Route {
 }
 export function readRoute(): Route {
   if (window.location.pathname === '/cli-login') return { page: 'cli-login', tab: 'list' };
+  if (window.location.pathname === '/oauth/authorize')
+    return { page: 'oauth-authorize', tab: 'list' };
   const [path, search] = window.location.hash.replace(/^#\/?/, '').split('?');
   const [page, id] = path.split('/');
   const query = new URLSearchParams(search || '');

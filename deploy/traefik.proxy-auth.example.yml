@@ -16,6 +16,49 @@ http:
       tls: {}
       middlewares: [trestl-strip-identity]
       service: trestl-token-gateway
+    trestl-mcp-oauth:
+      # OAuth for MCP clients (docs/mcp.md): discovery, registration, token and revocation
+      # endpoints are called by apps, not browsers, so they bypass browser sign-in.
+      # /oauth/authorize is the consent page and stays behind sign-in (trestl-browser).
+      rule: >-
+        Host(`{{ env "TRESTL_PUBLIC_HOST" }}`) && (Path(`/.well-known/oauth-protected-resource`)
+        || PathPrefix(`/.well-known/oauth-protected-resource/`)
+        || Path(`/.well-known/oauth-authorization-server`)
+        || Path(`/.well-known/openid-configuration`) || Path(`/oauth/register`)
+        || Path(`/oauth/token`) || Path(`/oauth/revoke`))
+      priority: 240
+      entryPoints: [websecure]
+      tls: {}
+      middlewares: [trestl-strip-identity]
+      service: trestl
+    trestl-icons:
+      # AI apps fetch a connector's icon without signing in. Behind sign-in they would get the
+      # login page instead of Trestl's mark. These files are public in every installation.
+      rule: >-
+        Host(`{{ env "TRESTL_PUBLIC_HOST" }}`) && (Path(`/favicon.ico`) || Path(`/favicon.png`)
+        || Path(`/favicon.svg`) || Path(`/apple-touch-icon.png`))
+      priority: 235
+      entryPoints: [websecure]
+      tls: {}
+      middlewares: [trestl-strip-identity]
+      service: trestl
+    trestl-mcp-token:
+      # Like trestl-api-token: an unknown, revoked or expired token gets 401 at the gateway.
+      rule: 'Host(`{{ env "TRESTL_PUBLIC_HOST" }}`) && Path(`/mcp`) && HeaderRegexp(`Authorization`, `(?i)^Bearer .+$`)'
+      priority: 230
+      entryPoints: [websecure]
+      tls: {}
+      middlewares: [trestl-token-only, trestl-validate-token]
+      service: trestl
+    trestl-mcp:
+      # Without a token, /mcp answers 401 with the WWW-Authenticate challenge that starts
+      # OAuth sign-in. It never accepts a cookie or a forwarded identity.
+      rule: 'Host(`{{ env "TRESTL_PUBLIC_HOST" }}`) && Path(`/mcp`)'
+      priority: 220
+      entryPoints: [websecure]
+      tls: {}
+      middlewares: [trestl-token-only]
+      service: trestl
     trestl-api-token:
       # Header presence selects a validation path, never grants access itself.
       rule: 'Host(`{{ env "TRESTL_PUBLIC_HOST" }}`) && PathPrefix(`/api/v1/`) && HeaderRegexp(`Authorization`, `(?i)^Bearer .+$`)'

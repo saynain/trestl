@@ -186,7 +186,7 @@ export function PriorityIcon({ priority }: { priority: Priority }) {
     </span>
   );
 }
-export type TagSize = 'sm' | 'md';
+type TagSize = 'sm' | 'md';
 /**
  * A tag: a pill with a dot in the tag's colour (stable per name, see `tagColor`). `sm` (20px) in
  * rows and board cards, `md` (22px) in the item sheet rail and dialogs. With `onRemove`, a remove

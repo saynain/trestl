@@ -44,6 +44,41 @@ browser, and native download dialogs are supported. Closing the application
 also stops the local database process. Launching a second copy focuses the
 existing window.
 
+## Connect the CLI and agents
+
+Coding agents, the CLI and scripts on this computer can use your desktop workspace
+while Trestl is open. Install the [Trestl CLI](https://trestl.dev/docs/integrations/cli/)
+(Node.js 22.9+), then sign in:
+
+```sh
+trestl login --desktop --profile desktop
+```
+
+The Trestl window comes forward and asks for the code your terminal shows. Type it, check
+the request, and click **Approve CLI access**. The window never fills in the code itself, so
+a program you did not start cannot be approved with one click; the name it shows is the one
+the program asking chose. Then add Trestl to your agent as an MCP server:
+
+```sh
+claude mcp add trestl -- trestl mcp --profile desktop
+codex mcp add trestl -- trestl mcp --profile desktop
+```
+
+Agents can then find ready work, claim it, hand it off for review and update items,
+as you. **Connect** (the plug button at the bottom of the sidebar) shows these commands
+for each app. See [Trestl for AI clients](mcp.md).
+
+Clients without the CLI can use the local API at `http://127.0.0.1:<port>/api/v1` and
+MCP at `http://127.0.0.1:<port>/mcp`, with a personal API token from
+**Account settings → API tokens** sent as `Authorization: Bearer <token>`. The Raycast
+extension accepts the same URL and token. The port is in the `port` file in the data
+folder. It stays the same across restarts unless another program has taken it; CLI
+desktop profiles follow it automatically, while other clients need the new address.
+
+Local access works only on this computer and only while Trestl is open. Tokens follow
+your account's permissions. Revoke one in **Account settings → API tokens**; `trestl
+logout` only removes the CLI's saved copy.
+
 ## Updates
 
 To see the installed version, choose **Trestl → About Trestl**. The footer of
@@ -265,8 +300,17 @@ no native filesystem or shell IPC capabilities. Its only additional update
 permission is to acknowledge save readiness. Update installation commands are
 restricted to the separate bundled update window, whose navigation is locked to
 local app content. Arbitrary web pages cannot use the local
-API. The regular CLI/Raycast clients cannot connect to this private desktop
-service; use a hosted installation for those clients.
+API.
+
+Local tools (the CLI, MCP clients and scripts) reach only the token-authenticated API
+(`/api/v1`, including MCP) and the CLI sign-in endpoints, on the loopback host, without
+the window's cookie. Every API request needs a valid personal API token. Requests with a
+browser `Origin` or `Sec-Fetch-Site` header are refused, and the service grants no CORS,
+so a web page cannot act as a local tool. A CLI sign-in is approved only in the app
+window: the service asks the native shell, over the same private pipe, to bring the
+window forward with the request. Other accounts on a shared computer can reach the
+loopback port, but nothing on it without a token. The CLI sends a desktop profile's token
+only to the port recorded by the running service, never to a stale one.
 
 The service reuses its last local port to preserve webview preferences, or chooses
 a free one if it is occupied. A changed port can reset appearance/view preferences

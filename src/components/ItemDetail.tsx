@@ -40,8 +40,10 @@ import type {
   Project,
   Status,
   Visibility,
+  Via as ViaRecord,
   WorkItem,
 } from '../../shared/types';
+import { viaText, viaTitle } from '../../shared/via';
 import { ApiError, api, patch, post, remove } from '../lib/api';
 import { useApp } from '../lib/context';
 import {
@@ -284,6 +286,18 @@ function activityText(body: string, data: Bootstrap) {
       return `changed ${field} to ${readable || value}`;
     })
     .join(', ');
+}
+
+/** "via Claude Code" after the author of a change made through an app or token, then a space. */
+function Via({ via }: { via?: ViaRecord }) {
+  if (!via) return null;
+  return (
+    <>
+      <span className="item-via" title={viaTitle(via)}>
+        {viaText(via)}
+      </span>{' '}
+    </>
+  );
 }
 
 function ActivityIcon({ body }: { body: string }) {
@@ -1365,6 +1379,7 @@ export default function ItemDetail({
                       <strong>
                         {item.importedFrom?.authorName || creator?.name || 'A member'}
                       </strong>{' '}
+                      <Via via={item.createdVia} />
                       created this work item{item.importedFrom && ' (imported)'}
                     </span>
                     <time title={fullDateTime(item.createdAt)} dateTime={item.createdAt}>
@@ -1386,6 +1401,7 @@ export default function ItemDetail({
                           <strong>
                             {entry.importedFrom?.authorName || user?.name || 'A member'}
                           </strong>{' '}
+                          <Via via={entry.via} />
                           {activityText(entry.body, data)}
                           {entry.importedFrom && ' (imported)'}
                         </span>
@@ -1420,6 +1436,11 @@ export default function ItemDetail({
                                 user?.name ||
                                 'A member'}
                             </strong>
+                            {entry.via && (
+                              <span className="item-via" title={viaTitle(entry.via)}>
+                                {viaText(entry.via)}
+                              </span>
+                            )}
                             {entry.importedFrom ? (
                               <span className="item-comment-origin">Imported</span>
                             ) : entry.source ? (

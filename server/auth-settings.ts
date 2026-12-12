@@ -1,5 +1,5 @@
-import { randomBytes, createHash } from 'node:crypto';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import { createHash } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import * as oidc from 'openid-client';
 import { z } from 'zod';
 import type { AppContext } from './context.ts';
@@ -10,8 +10,8 @@ import { addMembership, workspaceUser } from './workspaces.ts';
 import { encryptToken, decryptToken } from './integration-provider.ts';
 import type { ProxyAuthConfig } from './proxy-auth.ts';
 
-export type AuthMode = 'local' | 'google' | 'oidc' | 'proxy';
-export interface AuthSettings {
+type AuthMode = 'local' | 'google' | 'oidc' | 'proxy';
+interface AuthSettings {
   id: 'authentication';
   revision: string;
   mode: AuthMode;
@@ -36,7 +36,7 @@ const key = () => {
     );
   return value;
 };
-export function publicAuth(s: AuthSettings | null) {
+function publicAuth(s: AuthSettings | null) {
   if (!s)
     return {
       mode: 'local',
@@ -55,7 +55,24 @@ export function publicAuth(s: AuthSettings | null) {
     proxySecretConfigured: !!encryptedProxySecret,
   };
 }
-export function validServerUrl(value: string) {
+/**
+ * The longest consent page address sign-in returns to: the same bound the consent page's own
+ * query has (`/api/v1/oauth/authorize-request`). The address is kept on the server with the
+ * sign-in state, never in a cookie; only the state travels in one.
+ */
+const maxConsentReturn = 16384;
+/** After provider sign-in, only the OAuth consent page may be returned to (no open redirect). */
+export function consentReturn(value: string) {
+  if (
+    value.length > maxConsentReturn ||
+    !value.startsWith('/oauth/authorize?') ||
+    /[\\\s]/.test(value)
+  )
+    return false;
+  const url = new URL(value, 'https://trestl.invalid');
+  return url.origin === 'https://trestl.invalid' && url.pathname === '/oauth/authorize';
+}
+function validServerUrl(value: string) {
   const u = new URL(value);
   if (
     u.username ||
@@ -198,7 +215,16 @@ export function registerAuthSettings(
     });
     return publicAuth(next);
   });
-  app.get('/api/v1/auth/provider/start', async (request, reply) => {
+  /**
+   * Starts Google or OIDC sign-in. GET takes `cli_code` or `return_to` in the query; the
+   * sign-in page POSTs `return_to` as a form instead, because a long consent address,
+   * percent-encoded once more into a query, can pass Node's 16 KB limit on request headers.
+   */
+  const startProvider = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    params: URLSearchParams,
+  ) => {
     const settings = await authSettings(ctx.store);
     if (!settings || !['google', 'oidc'].includes(settings.mode))
       ctx.fail(400, 'External sign-in is not configured');
@@ -206,9 +232,11 @@ export function registerAuthSettings(
       "DELETE FROM entities WHERE collection='signInStates' AND (data->>'expiresAt')::bigint < $1",
       [Date.now()],
     );
-    const cliCode = new URL(request.url, settings.origin).searchParams.get('cli_code');
+    const cliCode = params.get('cli_code');
     if (cliCode !== null && !/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(cliCode))
       ctx.fail(400, 'Invalid CLI sign-in code.');
+    const returnTo = params.get('return_to');
+    if (returnTo !== null && !consentReturn(returnTo)) ctx.fail(400, 'Invalid return address.');
     const config = await configuration(settings);
     const state = oidc.randomState(),
       verifier = oidc.randomPKCECodeVerifier(),
@@ -221,6 +249,7 @@ export function registerAuthSettings(
       expiresAt: Date.now() + 600000,
       linkUserId: request.user?.id,
       cliCode,
+      returnTo,
     });
     reply.setCookie('trestl_signin', state, {
       path: '/api/v1/auth/provider',
@@ -237,7 +266,25 @@ export function registerAuthSettings(
       code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
       code_challenge_method: 'S256',
     });
-    return reply.redirect(url.href);
+    // 303 after the form POST, so the browser follows with a GET.
+    return reply.redirect(url.href, request.method === 'POST' ? 303 : 302);
+  };
+  app.get('/api/v1/auth/provider/start', (request, reply) =>
+    startProvider(request, reply, new URL(request.url, 'http://trestl.invalid').searchParams),
+  );
+  app.register(async (scope) => {
+    scope.addContentTypeParser(
+      'application/x-www-form-urlencoded',
+      { parseAs: 'string', bodyLimit: 64 * 1024 },
+      (_request, body, done) => done(null, new URLSearchParams(body as string)),
+    );
+    scope.post('/api/v1/auth/provider/start', (request, reply) =>
+      startProvider(
+        request,
+        reply,
+        request.body instanceof URLSearchParams ? request.body : new URLSearchParams(),
+      ),
+    );
   });
   app.get('/api/v1/auth/provider/callback', async (request, reply) => {
     const settings = await authSettings(ctx.store);
@@ -255,6 +302,7 @@ export function registerAuthSettings(
           expiresAt: number;
           linkUserId?: string;
           cliCode?: string;
+          returnTo?: string | null;
         };
       }>("DELETE FROM entities WHERE collection='signInStates' AND id=$1 RETURNING data", [
         hash(state),
@@ -336,7 +384,9 @@ export function registerAuthSettings(
     return reply.redirect(
       stored.cliCode && /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(stored.cliCode)
         ? `/cli-login?code=${stored.cliCode}`
-        : '/',
+        : stored.returnTo && consentReturn(stored.returnTo)
+          ? stored.returnTo
+          : '/',
     );
   });
 }

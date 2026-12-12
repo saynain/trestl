@@ -79,6 +79,28 @@ fn external(url: &tauri::Url) {
     }
 }
 
+/// A CLI on this computer asked to sign in. The line carries no code: the main window asks
+/// the person to type the code their terminal shows, so a program cannot get a one-click
+/// approval. The service already limits how often it asks.
+fn is_cli_login(line: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(line)
+        .ok()
+        .and_then(|value| value.get("cliLogin").and_then(|flag| flag.as_bool()))
+        == Some(true)
+}
+
+fn show_cli_login(app: &tauri::AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+            let _ = window.eval("window.dispatchEvent(new CustomEvent('trestl:cli-login'))");
+        }
+    });
+}
+
 fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let data = app.path().app_data_dir()?;
     std::fs::create_dir_all(&data)?;
@@ -141,13 +163,25 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         serde_json::json!({"dataDir": data, "resources": resources})
     )?;
     let (tx, rx) = mpsc::channel();
+    let shell = app.handle().clone();
     std::thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
         let mut line = String::new();
         let result = reader.read_line(&mut line).map(|_| line);
         let _ = tx.send(result);
-        // Drain stdout without logging the launch credential.
-        let _ = std::io::copy(&mut reader, &mut std::io::sink());
+        // Later lines only ask to show a CLI sign-in. Never log stdout: the launch line
+        // above carries a credential.
+        loop {
+            let mut next = Vec::new();
+            match reader.read_until(b'\n', &mut next) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    if is_cli_login(&next) {
+                        show_cli_login(&shell);
+                    }
+                }
+            }
+        }
     });
     let line = rx.recv_timeout(Duration::from_secs(90))??;
     let ready: serde_json::Value = serde_json::from_str(&line)?;

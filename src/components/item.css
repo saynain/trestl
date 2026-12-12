@@ -10,6 +10,7 @@
   align-items: stretch;
   padding: 0;
   background: color-mix(in srgb, var(--scrim) 45%, transparent);
+  animation-duration: var(--dur-4);
 }
 .modal-panel.item-detail-modal {
   display: grid;
@@ -38,9 +39,6 @@
     opacity: 0;
     transform: translateX(24px);
   }
-}
-.modal-overlay:has(> .item-detail-modal) {
-  animation-duration: var(--dur-4);
 }
 :root .modal-overlay[data-exit]:has(> .item-detail-modal) {
   animation-duration: var(--dur-2) !important;
@@ -76,14 +74,6 @@
 }
 
 /* ── Item page (open items as a page) ─────────────────────────────────────── */
-.item-page {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
-  height: 100%;
-  min-height: 0;
-  outline: none;
-}
 /* A document page. The 720px reading column and the 300px properties rail are centred together
    as one block: the rail moves in by the spare width's right half and the column sits against
    it, so the left half still scrolls the conversation. A panel narrower than the block is filled.
@@ -92,6 +82,12 @@
 .item-page {
   --item-side: max(0px, (100% - 720px - 300px) / 2);
   --item-text-inset: var(--page-pad);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  outline: none;
 }
 .item-page .item-sheet-header {
   height: auto;
@@ -787,6 +783,11 @@ a.item-crumb:hover {
   padding: 6px 10px;
   border-radius: var(--radius-md);
   background: var(--accent-soft);
+}
+/* "via Claude Code": the app or token a change came through. Quiet, like the time beside it. */
+.item-comment-content > header .item-via {
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 .item-comment-origin {
   display: inline-flex;
@@ -1566,15 +1567,6 @@ label.project-member:hover {
 }
 .confluence-search-empty .button {
   margin-top: 4px;
-}
-.confluence-empty-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--muted);
 }
 .confluence-search-count {
   padding: 16px 0 8px;

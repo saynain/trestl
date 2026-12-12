@@ -8,6 +8,7 @@ import type {
   WorkItem,
 } from '../shared/types.ts';
 import type { Store } from './db.ts';
+import { viaFields } from './attribution.ts';
 import { workspaceOf, workspaceUser } from './workspaces.ts';
 
 export async function addMentionRelations(
@@ -45,6 +46,7 @@ export async function addMentionRelations(
           actorId: user.id,
           itemId: item.id,
           activityId,
+          ...viaFields(user),
           kind: 'mention',
           createdAt: new Date().toISOString(),
           readAt: null,

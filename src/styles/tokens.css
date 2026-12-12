@@ -127,10 +127,8 @@
   --row-glyph-gap: 8px;
   --row-text: calc(var(--row-glyph) + 16px + var(--row-glyph-gap));
 
-  /* Motion. Enter and respond with --ease-out; move across the screen with --ease-in-out.
-     Exits are faster than enters and use the same curve. */
+  /* Motion. Enter and respond with --ease-out; exits are faster and use the same curve. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-1: 100ms; /* press, tooltips, exits */
   --dur-2: 150ms; /* menus, popovers, segmented thumb */
   --dur-3: 200ms; /* dialogs, command palette */

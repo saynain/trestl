@@ -1,16 +1,20 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { makeStore, type Database } from './db.ts';
 import type { AppContext } from './context.ts';
 import { installation } from './installation.ts';
 import { workspaceUser } from './workspaces.ts';
+import { oauthAllowed, resourceOf } from './oauth/config.ts';
+import { accessTokenPattern, resolveAccessToken } from './oauth/grants.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const challenge = (value: string) => createHash('sha256').update(value).digest('base64url');
 const codeSchema = z.string().regex(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
 const deviceSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const lifetime = 10 * 60_000;
+/** The desktop window comes forward for a new CLI sign-in at most this often. */
+const desktopShowIntervalMs = 5000;
 const interval = 5;
 type Pending = {
   device_hash: string;
@@ -34,8 +38,16 @@ export async function initializeCliLogin(db: Database) {
 export function registerCliDeviceEndpoints(
   app: FastifyInstance,
   db: Database,
-  origin: () => string,
+  origin: (request: FastifyRequest) => string,
+  /**
+   * Desktop: approval happens in the app window, which onPending brings forward. The window
+   * is never told the code: the person types the code their terminal shows, so a request
+   * another program on this computer started cannot be approved with one click.
+   */
+  desktop?: { onPending: () => void },
 ) {
+  // Bring the window forward at most once every few seconds, however many requests arrive.
+  let lastShown = 0;
   app.post(
     '/cli-auth/device',
     { bodyLimit: 4096, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
@@ -48,7 +60,7 @@ export function registerCliDeviceEndpoints(
         })
         .strict()
         .parse(request.body);
-      const url = new URL(origin());
+      const url = new URL(origin(request));
       if (
         url.protocol !== 'https:' &&
         !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
@@ -86,10 +98,16 @@ export function registerCliDeviceEndpoints(
         );
       });
       reply.header('Cache-Control', 'no-store');
+      if (desktop && Date.now() - lastShown >= desktopShowIntervalMs) {
+        lastShown = Date.now();
+        desktop.onPending();
+      }
       return {
         deviceCode,
         userCode,
         verificationUri: `${url.origin}/cli-login?code=${userCode}`,
+        // Newer CLIs skip opening a browser, which cannot reach the desktop app.
+        ...(desktop ? { approveIn: 'desktop' } : {}),
         expiresIn: lifetime / 1000,
         interval,
       };
@@ -180,8 +198,23 @@ export function registerCliApproval(app: FastifyInstance, ctx: AppContext) {
   });
 }
 
-/** No cookie fallback. A malformed, unknown, revoked or disabled token fails closed. */
-export async function validGatewayToken(db: Database, authorization?: string): Promise<boolean> {
+/**
+ * No cookie fallback. A malformed, unknown, revoked or disabled token fails closed.
+ * OAuth access tokens are accepted when the gateway knows the public origin (their audience).
+ */
+export async function validGatewayToken(
+  db: Database,
+  authorization?: string,
+  origin?: string,
+): Promise<boolean> {
+  const oauth = authorization?.match(/^Bearer (oat_[A-Za-z0-9_-]{43})$/i)?.[1];
+  if (oauth) {
+    if (!oauthAllowed(origin ?? null, false) || !accessTokenPattern.test(oauth)) return false;
+    const owner = await resolveAccessToken(db, oauth, resourceOf(new URL(origin!).origin));
+    if (!owner) return false;
+    const user = await workspaceUser(makeStore(db), owner.userId, owner.workspaceId);
+    return !!user && !user.disabledAt;
+  }
   const token = authorization?.match(/^Bearer (ep_[A-Za-z0-9_-]{43})$/i)?.[1];
   if (!token) return false;
   const row = (

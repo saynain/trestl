@@ -24,7 +24,7 @@ import { toggleDetails } from '../lib/motion';
 import './projects.css';
 import './project-updates.css';
 
-export function HealthBadge({ health }: { health?: ProjectHealth }) {
+function HealthBadge({ health }: { health?: ProjectHealth }) {
   return (
     <span className={`project-health ${health || 'unknown'}`}>
       <span className="project-health-dot" aria-hidden="true" />
@@ -71,7 +71,7 @@ function UpdateBody({
     </>
   );
 }
-export function UpdateComposer({
+function UpdateComposer({
   project,
   onClose,
   initialBody = '',

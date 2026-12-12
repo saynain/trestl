@@ -550,15 +550,13 @@ button.gantt-milestone.is-dragging .gantt-milestone-label {
   gap: 8px;
   min-width: 0;
   height: 100%;
+  padding: 0;
   color: var(--text);
   text-align: left;
 }
 /* Item rows have no disclosure: the empty slot puts the glyph on --row-glyph. */
 .gantt-item-row > .gantt-label {
   padding-left: var(--row-glyph);
-}
-.gantt-item-name {
-  padding: 0;
 }
 .gantt-key {
   flex-shrink: 0;

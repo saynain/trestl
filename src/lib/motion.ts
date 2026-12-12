@@ -6,11 +6,8 @@
  */
 
 export const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
-export const EASE_IN_OUT = 'cubic-bezier(0.65, 0, 0.35, 1)';
-export const DUR_1 = 100;
 export const DUR_2 = 150;
 export const DUR_3 = 200;
-export const DUR_4 = 260;
 
 export function reducedMotion() {
   return (

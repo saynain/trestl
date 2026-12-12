@@ -109,15 +109,6 @@
   color: var(--muted);
   font-size: var(--text-sm);
 }
-.sidebar-shortcuts > kbd {
-  margin-left: auto;
-}
-.picker-shortcut {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  font-family: inherit;
-}
 @media (max-width: 760px) {
   .shortcut-help-sections {
     columns: 1;

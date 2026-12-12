@@ -16,6 +16,7 @@ import {
   LogOut,
   Map as MapIcon,
   PanelLeftClose,
+  Plug,
   Plus,
   Search,
   Settings,
@@ -57,7 +58,7 @@ const projectSections: {
 type AppData = ReturnType<typeof useApp>['data'];
 
 /** The project the sidebar shows: the one on screen, else the most recently opened. */
-export function sidebarProject(data: AppData, route: Route): Project | undefined {
+function sidebarProject(data: AppData, route: Route): Project | undefined {
   const accessible = (id?: string | null) =>
     id ? data.projects.find((p) => p.id === id && p.status !== 'archived') : undefined;
   if (route.page === 'project') {
@@ -429,6 +430,16 @@ export default function Sidebar({
                   className="menu-item"
                   onClick={() => {
                     setAccountMenu(false);
+                    go('connect');
+                  }}
+                >
+                  <Plug size={15} />
+                  Connect apps
+                </button>
+                <button
+                  className="menu-item"
+                  onClick={() => {
+                    setAccountMenu(false);
                     onDismiss();
                     onShortcuts();
                   }}
@@ -458,6 +469,15 @@ export default function Sidebar({
               <span className="sidebar-user-name">{data.user.name}</span>
             </button>
           </div>
+          <button
+            className={`icon-button sidebar-admin ${route.page === 'connect' ? 'active' : ''}`}
+            aria-label="Connect apps"
+            aria-current={route.page === 'connect' ? 'page' : undefined}
+            title="Connect apps"
+            onClick={() => go('connect')}
+          >
+            <Plug size={16} />
+          </button>
           <button
             className={`icon-button sidebar-admin ${route.page === 'settings' ? 'active' : ''}`}
             aria-label="Administration"

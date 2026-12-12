@@ -82,6 +82,14 @@
 .auth-card form .auth-submit {
   margin-top: 8px;
 }
+/* The sign-in button on the consent page is a form (it posts the address to come back to). */
+.auth-card form.auth-provider-form {
+  display: block;
+  margin-top: 0;
+}
+.auth-card .auth-provider-form .auth-submit {
+  margin-top: 24px;
+}
 .auth-submit + .auth-submit {
   margin-top: 8px;
 }

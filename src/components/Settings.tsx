@@ -810,6 +810,17 @@ function ApiSettings({ mode = 'both' }: { mode?: 'tokens' | 'export' | 'both' })
               Open API specification <ExternalLink size={12} aria-hidden="true" />
             </a>
           </section>
+          <section className="settings-section">
+            <h2>Connecting apps</h2>
+            <p>
+              Connect shows how to add Trestl to Claude, ChatGPT and coding tools. An app that takes
+              a token instead sends it as <code>Authorization: Bearer &lt;token&gt;</code> to{' '}
+              <code>{window.location.origin}/mcp</code>.
+            </p>
+            <a className="settings-link" href="#/connect">
+              Connect an app
+            </a>
+          </section>
         </>
       )}
       {mode !== 'tokens' && (

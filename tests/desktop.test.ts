@@ -80,3 +80,82 @@ test('desktop gateway protects assets and APIs, rejects foreign hosts/origins, a
     400,
   );
 });
+
+test('desktop gateway admits local tools with a token, never browsers or foreign hosts', async (t) => {
+  const token = randomBytes(32).toString('hex');
+  const app = Fastify();
+  await app.register(cookie);
+  registerDesktopGateway(app, token);
+  app.get('/', async () => 'Trestl');
+  app.get('/api/v1/items', async () => ({ data: [] }));
+  app.post('/mcp', async () => ({ jsonrpc: '2.0', id: 1, result: {} }));
+  app.post('/cli-auth/device', async () => ({ started: true }));
+  app.post('/cli-auth/token', async () => ({ error: 'authorization_pending' }));
+  app.get('/cli-auth/device', async () => ({ wrong: true }));
+  app.get('/cli-login', async () => 'Single-page app');
+  app.put('/api/v1/admin/authentication', async () => ({ changed: true }));
+  const origin = await app.listen({ host: '127.0.0.1', port: 0 });
+  t.after(() => app.close());
+  const { host, port } = new URL(origin);
+  const bearer = { authorization: 'Bearer ep_local-tool-token' };
+  const send = (method: 'GET' | 'POST' | 'PUT', url: string, headers: Record<string, string>) =>
+    app.inject({
+      method,
+      url,
+      headers: { host, ...headers },
+      ...(method === 'GET' ? {} : { payload: {} }),
+    });
+
+  // CLI, MCP clients and scripts: loopback host, a bearer token, no browser headers.
+  assert.equal((await send('GET', '/api/v1/items', bearer)).statusCode, 200);
+  assert.equal((await send('POST', '/mcp', bearer)).statusCode, 200);
+  assert.equal(
+    (await send('GET', '/api/v1/items', { ...bearer, host: `localhost:${port}` })).statusCode,
+    200,
+  );
+  assert.equal((await send('POST', '/cli-auth/device', {})).statusCode, 200);
+  assert.equal((await send('POST', '/cli-auth/token', {})).statusCode, 200);
+  assert.equal(
+    (await send('PUT', '/api/v1/admin/authentication', bearer)).statusCode,
+    400,
+    'tokens cannot switch a desktop installation to external sign-in',
+  );
+
+  // Everything else still needs the window's cookie.
+  for (const [method, url, headers] of [
+    ['GET', '/api/v1/items', {}],
+    ['GET', '/api/v1/items', { authorization: 'Basic abc' }],
+    ['GET', '/', bearer],
+    ['GET', '/cli-auth/device', {}],
+    ['GET', '/api/v1/items', { ...bearer, host: 'evil.test' }],
+    ['GET', '/api/v1/items', { ...bearer, host: `127.0.0.1:${Number(port) + 1}` }],
+    ['GET', '/api/v1/items', { ...bearer, origin: 'https://evil.test' }],
+    ['GET', '/api/v1/items', { ...bearer, origin }],
+    ['GET', '/api/v1/items', { ...bearer, 'sec-fetch-site': 'same-site' }],
+    ['POST', '/mcp', { ...bearer, origin: `http://localhost:${port}` }],
+    ['POST', '/cli-auth/device', { origin: 'https://evil.test' }],
+    ['POST', '/cli-auth/device', { 'sec-fetch-site': 'cross-site' }],
+    ['POST', '/cli-auth/token', { host: 'evil.test' }],
+  ] as const)
+    assert.equal(
+      (await send(method, url, headers)).statusCode,
+      403,
+      `${method} ${url} ${JSON.stringify(headers)}`,
+    );
+
+  // A browser that opens the CLI sign-in link is sent back to the app window.
+  const page = await send('GET', '/cli-login?code=ABCD-EFGH', { 'sec-fetch-site': 'none' });
+  assert.equal(page.statusCode, 200);
+  assert.match(page.headers['content-type'] as string, /text\/html/);
+  assert.match(page.body, /Approve it there/);
+  assert.equal(
+    (await send('GET', '/cli-login?code=ABCD-EFGH', { 'sec-fetch-site': 'cross-site' })).statusCode,
+    403,
+  );
+  const launch = await send('GET', `/__desktop/launch?token=${token}`, {});
+  const session = `${launch.cookies[0].name}=${launch.cookies[0].value}`;
+  assert.equal(
+    (await send('GET', '/cli-login?code=ABCD-EFGH', { cookie: session })).body,
+    'Single-page app',
+  );
+});

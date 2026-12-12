@@ -10,6 +10,18 @@ const importedFrom = {
   required: ['authorName'],
 };
 const nullableString = { type: ['string', 'null'] };
+const via = {
+  type: 'object',
+  readOnly: true,
+  description:
+    'The app or personal API token the change came through, recorded when it was made. Absent for changes made in the web app. Never a token: for an app, its name and the first 8 characters of the connection ID; for a token, its name.',
+  required: ['kind', 'name'],
+  properties: {
+    kind: { type: 'string', enum: ['app', 'token'] },
+    name: string,
+    connectionId: { ...string, description: 'App connections only' },
+  },
+};
 const date = { type: ['string', 'null'], format: 'date' };
 const uuid = { type: 'string', format: 'uuid' };
 const visibility = { type: 'string', enum: ['workspace', 'private'] };
@@ -174,6 +186,7 @@ const schemas: Record<string, unknown> = {
       position: { type: 'number' },
       externalUrl: nullableString,
       source: { $ref: '#/components/schemas/IssueSource', readOnly: true },
+      createdVia: via,
     },
   },
   Activity: {
@@ -191,6 +204,7 @@ const schemas: Record<string, unknown> = {
           'Present only for imported repository comments; body contains the original Markdown.',
         properties: { provider: { type: 'string', enum: ['github', 'gitea'] }, author: string },
       },
+      via,
       body: string,
       createdAt: string,
     },
@@ -337,6 +351,7 @@ schemas.MentionNotification = {
     actorId: uuid,
     itemId: uuid,
     activityId: { ...uuid, nullable: true },
+    via,
     kind: { type: 'string', enum: ['mention'] },
     createdAt: { type: 'string', format: 'date-time' },
     readAt: { type: 'string', format: 'date-time', nullable: true },
@@ -1656,7 +1671,7 @@ export const openapi = {
     title: 'Trestl API',
     version: '0.4.0',
     description:
-      'Repository-independent project planning. Authenticate with a browser session or a scoped personal token. Core collection responses use data arrays; /integrations returns a direct array; item pagination uses opaque cursor values returned as nextCursor. Private project access is inherited by descendants. All dates are ISO YYYY-MM-DD and timestamps are UTC ISO 8601. The bootstrap endpoint is intended for small self-hosted workspaces. Repository imports require an admin account. Git and Confluence connections use individual credentials and explicit allowed origins. Work mutations never post to external providers; GitHub App authorization and refresh exchange credentials with GitHub.',
+      'Repository-independent project planning. Authenticate with a browser session or a scoped personal token. Core collection responses use data arrays; /integrations returns a direct array; item pagination uses opaque cursor values returned as nextCursor. Private project access is inherited by descendants. All dates are ISO YYYY-MM-DD and timestamps are UTC ISO 8601. The bootstrap endpoint is intended for small self-hosted workspaces. Repository imports require an admin account. Git and Confluence connections use individual credentials and explicit allowed origins. Work mutations never post to external providers; GitHub App authorization and refresh exchange credentials with GitHub. Changes made with a personal token or through an app connection record it as via on the activity entry, notification or created work item. Agents use the Model Context Protocol endpoint, which is not part of this API: the address is /mcp at the installation origin (see docs/mcp.md). Without a token the answer is 401 with a WWW-Authenticate challenge; a token that is not valid adds error="invalid_token".',
   },
   servers: [{ url: '/api/v1' }],
   components: {

@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
 import { migrateItemIdentifiers } from './item-identifiers.ts';
+import { connectionDays } from './oauth/lifetime.ts';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
@@ -125,6 +126,38 @@ export async function openDatabase(
   await db.query(
     `CREATE TABLE IF NOT EXISTS tokens (id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL, scope TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL)`,
   );
+  // OAuth for MCP clients (server/oauth): registered apps, one-use codes, grants and their tokens.
+  await db.query(`CREATE TABLE IF NOT EXISTS oauth_clients (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, client_uri TEXT, logo_uri TEXT,
+    redirect_uris JSONB NOT NULL, grant_types JSONB NOT NULL, scope TEXT,
+    created_at TIMESTAMPTZ NOT NULL, last_used_at TIMESTAMPTZ)`);
+  await db.query(`CREATE TABLE IF NOT EXISTS oauth_grants (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
+    client_id TEXT NOT NULL, client_name TEXT NOT NULL, client_uri TEXT,
+    redirect_host TEXT NOT NULL, scope TEXT NOT NULL CHECK (scope IN ('read','write')),
+    resource TEXT NOT NULL, offline BOOLEAN NOT NULL, created_at TIMESTAMPTZ NOT NULL,
+    last_used_at TIMESTAMPTZ, revoked_at TIMESTAMPTZ)`);
+  await db.query('CREATE INDEX IF NOT EXISTS oauth_grants_user ON oauth_grants(user_id)');
+  // Every connection ends a fixed time after approval (OAUTH_CONNECTION_DAYS). Connections
+  // made before this column existed end that long after they were made.
+  await db.query('ALTER TABLE oauth_grants ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ');
+  await db.query(
+    'UPDATE oauth_grants SET expires_at = created_at + make_interval(days => $1::integer) WHERE expires_at IS NULL',
+    [connectionDays()],
+  );
+  await db.query(`CREATE TABLE IF NOT EXISTS oauth_codes (
+    hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL,
+    code_challenge TEXT NOT NULL, user_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
+    scope TEXT NOT NULL, resource TEXT NOT NULL, offline BOOLEAN NOT NULL,
+    client_name TEXT NOT NULL, client_uri TEXT, expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ, grant_id TEXT)`);
+  await db.query(`CREATE TABLE IF NOT EXISTS oauth_tokens (
+    hash TEXT PRIMARY KEY, grant_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('access','refresh')),
+    scope TEXT NOT NULL CHECK (scope IN ('read','write')),
+    expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL,
+    rotated_at TIMESTAMPTZ, successor TEXT)`);
+  await db.query('CREATE INDEX IF NOT EXISTS oauth_tokens_grant ON oauth_tokens(grant_id)');
   await migrateItemIdentifiers(db);
   return db;
 }

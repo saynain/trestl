@@ -12,7 +12,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Diamond,
   Maximize2,
   Plus,
   Search,
