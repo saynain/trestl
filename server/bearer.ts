@@ -11,7 +11,7 @@ import { installation } from './installation.ts';
 import { configuredOrigin, oauthAllowed, resourceOf } from './oauth/config.ts';
 import { accessTokenPattern, resolveAccessToken } from './oauth/grants.ts';
 
-export type BearerScope = 'read' | 'write' | 'admin';
+type BearerScope = 'read' | 'write' | 'admin';
 export interface Bearer {
   userId: string;
   scope: BearerScope;

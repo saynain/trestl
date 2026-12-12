@@ -73,7 +73,7 @@ function projectTree(projects: Project[], includeArchived: boolean) {
   });
 }
 
-export function ProjectProgress({ done, total }: { done: number; total: number }) {
+function ProjectProgress({ done, total }: { done: number; total: number }) {
   // Nothing to measure: a quiet dash instead of an empty bar and "0/0".
   if (!total)
     return (

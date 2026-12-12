@@ -5,7 +5,7 @@
  * its `--help`; docs/mcp.md lists the sources.
  */
 
-export type Reach = 'public' | 'private' | 'loopback';
+type Reach = 'public' | 'private' | 'loopback';
 
 /** `GET /api/v1/mcp/info`. */
 export interface McpInfo {
@@ -30,11 +30,10 @@ export type ConnectClient =
   | 'opencode'
   | 'any'
   | 'cli';
-export type ConnectTab =
-  'claude' | 'chatgpt' | 'claude-code' | 'codex' | 'cursor' | 'other' | 'cli';
+type ConnectTab = 'claude' | 'chatgpt' | 'claude-code' | 'codex' | 'cursor' | 'other' | 'cli';
 export type OtherClient = 'vscode' | 'grok' | 'opencode' | 'any';
 /** Apps that connect from their vendor's servers, not from this computer. */
-export type HostedClient = 'claude' | 'chatgpt' | 'grok';
+type HostedClient = 'claude' | 'chatgpt' | 'grok';
 
 export const connectTabs: { id: ConnectTab; label: string }[] = [
   { id: 'claude', label: 'Claude' },
@@ -65,46 +64,14 @@ export const clientNames: Record<ConnectClient, string> = {
   cli: 'Trestl CLI',
 };
 const clients = Object.keys(clientNames) as ConnectClient[];
-export const isConnectClient = (value: unknown): value is ConnectClient =>
+const isConnectClient = (value: unknown): value is ConnectClient =>
   typeof value === 'string' && (clients as string[]).includes(value);
 const isOther = (client: ConnectClient): client is OtherClient =>
   otherClients.some((other) => other.id === client);
 export const tabOf = (client: ConnectClient): ConnectTab =>
   isOther(client) ? 'other' : (client as ConnectTab);
-export const isHosted = (client: ConnectClient): client is HostedClient =>
+const isHosted = (client: ConnectClient): client is HostedClient =>
   client === 'claude' || client === 'chatgpt' || client === 'grok';
-
-/** Hosts that answer only on this computer, and hosts on a private network. */
-export function classifyHost(hostname: string): Reach {
-  const host = hostname
-    .toLowerCase()
-    .replace(/^\[|\]$/g, '')
-    .replace(/\.$/, '');
-  if (host === 'localhost' || host.endsWith('.localhost') || host === '::1') return 'loopback';
-  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    if (a === 127) return 'loopback';
-    if (
-      a === 10 ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      a === 0
-    )
-      return 'private';
-    return 'public';
-  }
-  if (host.includes(':')) {
-    // IPv6: unique-local fc00::/7 and link-local fe80::/10.
-    if (/^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host)) return 'private';
-    if (host.startsWith('::ffff:')) return classifyHost(host.slice(7));
-    return 'public';
-  }
-  if (!host.includes('.') || host.endsWith('.local')) return 'private';
-  return 'public';
-}
 
 /**
  * Why the page has no connection details. Every Trestl server with MCP has the info route, so this
@@ -160,7 +127,7 @@ export function connectorName(installationName?: string | null) {
 
 const stdio = { command: 'trestl', args: ['mcp'] };
 
-export type HostedProblem = 'desktop' | 'no-oauth' | 'not-public' | 'port';
+type HostedProblem = 'desktop' | 'no-oauth' | 'not-public' | 'port';
 /**
  * Claude, ChatGPT and Grok connect from their own servers: they need a public HTTPS address and
  * OAuth. Claude also connects only on port 443.
@@ -173,7 +140,7 @@ export function hostedProblem(info: McpInfo, client: HostedClient): HostedProble
   return null;
 }
 
-export interface GuideSection {
+interface GuideSection {
   title: string;
   lines: string[];
   note?: string;
@@ -214,7 +181,7 @@ export interface Guide {
   docs?: string;
 }
 
-export interface GuideOptions {
+interface GuideOptions {
   /** The CLI release that matches this server, for the install commands. */
   cliVersion: string;
   /** The installation's name, for the connector name in Claude. */
@@ -727,7 +694,7 @@ export function connectGuide(client: ConnectClient, info: McpInfo, options: Guid
 
 /* ---- What you can ask ------------------------------------------------------------------------ */
 
-export interface ConnectRequest {
+interface ConnectRequest {
   id: string;
   prompt: string;
 }
@@ -762,7 +729,7 @@ export function connectRequests(client: ConnectClient, project?: string | null):
   return requests;
 }
 
-export interface RequestActions {
+interface RequestActions {
   /** Opens a hosted app with the request filled in. */
   tryIn?: { label: string; href: string };
   /** A terminal command that starts the agent with the request. */

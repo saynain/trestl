@@ -4,7 +4,7 @@ import { AlertCircle, CircleCheck, Info, X } from 'lucide-react';
 import type { ToastAction } from '../lib/context';
 import './toast.css';
 
-export type ToastKind = 'success' | 'error';
+type ToastKind = 'success' | 'error';
 
 const duration = 4000;
 const errorDuration = 6000;

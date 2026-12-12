@@ -99,14 +99,14 @@ export function openProject(data: Bootstrap, projectId: string) {
   );
 }
 
-export interface ProjectPickerEntry {
+interface ProjectPickerEntry {
   project: Project;
   /** Ancestor names, outermost first, so similar child names stay distinguishable. */
   path: string[];
   /** Private itself or inside a private parent. */
   restricted: boolean;
 }
-export interface ProjectPickerSection {
+interface ProjectPickerSection {
   id: 'recent' | 'favorites' | 'all' | 'matches';
   label: string;
   entries: ProjectPickerEntry[];

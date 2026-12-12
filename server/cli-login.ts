@@ -14,7 +14,7 @@ const codeSchema = z.string().regex(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
 const deviceSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const lifetime = 10 * 60_000;
 /** The desktop window comes forward for a new CLI sign-in at most this often. */
-export const desktopShowIntervalMs = 5000;
+const desktopShowIntervalMs = 5000;
 const interval = 5;
 type Pending = {
   device_hash: string;

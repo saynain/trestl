@@ -721,18 +721,10 @@ input[type='radio'] {
   font-size: var(--text-ui);
   font-weight: 600;
 }
-.menu-popover {
-  right: 0;
-  left: auto;
-  min-width: 200px;
-  padding: 4px;
-  transform-origin: top right;
-}
 /* The account menu opens upwards from the sidebar footer. */
 .sidebar-account-popover {
   transform-origin: bottom left;
 }
-.menu-popover button,
 .menu-item {
   display: flex;
   align-items: center;
@@ -748,28 +740,18 @@ input[type='radio'] {
   /* Hover is instant on menu rows. */
   transition: none;
 }
-.menu-popover button svg,
 .menu-item svg {
   width: 15px;
   height: 15px;
   color: var(--muted);
 }
-.menu-popover button:hover,
-.menu-popover button:focus-visible,
 .menu-item:hover,
-.menu-item:focus-visible,
-.menu-item.active {
+.menu-item:focus-visible {
   background: var(--surface-hover);
   outline: none;
 }
-.menu-popover button kbd,
 .menu-item kbd {
   margin-left: auto;
-}
-.menu-popover .danger-text svg,
-.menu-item.danger,
-.menu-item.danger svg {
-  color: var(--danger);
 }
 .menu-separator {
   height: 1px;

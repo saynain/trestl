@@ -25,7 +25,7 @@ export type ConsentClient = {
  * can register an app with any https return address (a click-free redirect from the
  * Trestl origin would be an open redirect).
  */
-export type RequestOutcome =
+type RequestOutcome =
   | { kind: 'ready' }
   | { kind: 'signIn' }
   | { kind: 'invalid'; message: string; returnTo?: { url: string; host: string } };

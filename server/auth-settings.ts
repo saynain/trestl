@@ -1,4 +1,4 @@
-import { randomBytes, createHash } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import * as oidc from 'openid-client';
 import { z } from 'zod';
@@ -10,8 +10,8 @@ import { addMembership, workspaceUser } from './workspaces.ts';
 import { encryptToken, decryptToken } from './integration-provider.ts';
 import type { ProxyAuthConfig } from './proxy-auth.ts';
 
-export type AuthMode = 'local' | 'google' | 'oidc' | 'proxy';
-export interface AuthSettings {
+type AuthMode = 'local' | 'google' | 'oidc' | 'proxy';
+interface AuthSettings {
   id: 'authentication';
   revision: string;
   mode: AuthMode;
@@ -36,7 +36,7 @@ const key = () => {
     );
   return value;
 };
-export function publicAuth(s: AuthSettings | null) {
+function publicAuth(s: AuthSettings | null) {
   if (!s)
     return {
       mode: 'local',
@@ -60,7 +60,7 @@ export function publicAuth(s: AuthSettings | null) {
  * query has (`/api/v1/oauth/authorize-request`). The address is kept on the server with the
  * sign-in state, never in a cookie; only the state travels in one.
  */
-export const maxConsentReturn = 16384;
+const maxConsentReturn = 16384;
 /** After provider sign-in, only the OAuth consent page may be returned to (no open redirect). */
 export function consentReturn(value: string) {
   if (
@@ -72,7 +72,7 @@ export function consentReturn(value: string) {
   const url = new URL(value, 'https://trestl.invalid');
   return url.origin === 'https://trestl.invalid' && url.pathname === '/oauth/authorize';
 }
-export function validServerUrl(value: string) {
+function validServerUrl(value: string) {
   const u = new URL(value);
   if (
     u.username ||

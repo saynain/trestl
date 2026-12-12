@@ -54,7 +54,7 @@ import {
   UserRound,
   Users,
 } from 'lucide-react';
-import type { Bootstrap, Project, Status, User, WorkItem } from '../shared/types';
+import type { Bootstrap, Project, Status, WorkItem } from '../shared/types';
 import { api, ApiError, fetchBootstrap, patch, post, remove } from './lib/api';
 import {
   readUiPreferences,

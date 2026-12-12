@@ -63,7 +63,7 @@ const isInteractive = (entry: MenuEntry): entry is Interactive =>
   entry.kind !== 'separator' && entry.kind !== 'label';
 const enabled = (entry: MenuEntry): entry is Interactive => isInteractive(entry) && !entry.disabled;
 
-export type MenuTriggerProps = {
+type MenuTriggerProps = {
   ref: Ref<HTMLButtonElement>;
   'aria-haspopup': 'menu';
   'aria-expanded': boolean;

@@ -58,7 +58,7 @@ function addMonths(date: Date, months: number) {
 const weekday = (date: Date) => (date.getDay() + 6) % 7;
 
 /** Formats an ISO date the way the rest of the app does ("21 Dec"), adding the year when it is not this year. */
-export function formatDateLabel(value: string) {
+function formatDateLabel(value: string) {
   const date = fromIso(value);
   if (!date) return '';
   if (date.getFullYear() === new Date().getFullYear()) return shortDate(value);
@@ -66,7 +66,7 @@ export function formatDateLabel(value: string) {
 }
 
 /** Parses typed dates: `d/m`, `d/m/yy`, `d/m/yyyy` (also with `.` or `-`) and `yyyy-mm-dd`. */
-export function parseTypedDate(text: string, reference = new Date()): string | null {
+function parseTypedDate(text: string, reference = new Date()): string | null {
   const input = text.trim();
   if (!input) return null;
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(input);

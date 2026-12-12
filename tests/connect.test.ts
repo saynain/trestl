@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   base64Json,
   claudeConnectorLink,
-  classifyHost,
   clientForName,
   connectGuide,
   connectionLifetime,
@@ -26,7 +25,11 @@ import {
 } from '../src/lib/connect.ts';
 
 const options = { cliVersion: '0.6.0' };
-const info = (origin: string, extra: Partial<McpInfo> = {}): McpInfo => {
+const info = (
+  origin: string,
+  reach: McpInfo['reach'] = 'public',
+  extra: Partial<McpInfo> = {},
+): McpInfo => {
   const url = new URL(origin);
   return {
     url: `${origin.replace(/\/$/, '')}/mcp`,
@@ -34,16 +37,16 @@ const info = (origin: string, extra: Partial<McpInfo> = {}): McpInfo => {
     oauth: true,
     desktop: false,
     https: url.protocol === 'https:',
-    reach: classifyHost(url.hostname),
+    reach,
     ...extra,
   };
 };
-const publicInfo = info('https://projects.example.com');
-const privateInfo = info('http://192.168.1.20:4317');
-const loopbackInfo = info('http://127.0.0.1:4317');
-const pathInfo = info('https://example.com:8443/trestl');
+const publicInfo = info('https://projects.example.com', 'public');
+const privateInfo = info('http://192.168.1.20:4317', 'private');
+const loopbackInfo = info('http://127.0.0.1:4317', 'loopback');
+const pathInfo = info('https://example.com:8443/trestl', 'public');
 const desktopInfo: McpInfo = {
-  ...info('http://127.0.0.1:51234'),
+  ...info('http://127.0.0.1:51234', 'loopback'),
   oauth: false,
   desktop: true,
 };
@@ -65,26 +68,6 @@ const decodeCursor = (href: string) => {
   const config = new URL(href.replace('cursor://', 'https://')).searchParams.get('config')!;
   return JSON.parse(Buffer.from(config, 'base64').toString('utf8'));
 };
-
-test('hosts are classified as public, private or loopback', () => {
-  for (const host of ['localhost', 'app.localhost', '127.0.0.1', '127.8.0.1', '[::1]', '::1'])
-    assert.equal(classifyHost(host), 'loopback', host);
-  for (const host of [
-    '10.0.0.4',
-    '172.16.0.1',
-    '172.31.255.1',
-    '192.168.1.20',
-    '100.64.1.1',
-    '169.254.0.9',
-    'fd12:3456::1',
-    '[fe80::1]',
-    'trestl',
-    'nas.local',
-  ])
-    assert.equal(classifyHost(host), 'private', host);
-  for (const host of ['projects.example.com', '172.32.0.1', '8.8.8.8', '2001:db8::1'])
-    assert.equal(classifyHost(host), 'public', host);
-});
 
 test('without connection details the page says why instead of guessing an address', () => {
   // The website demo's mock API refuses the info route with its own explanation.
@@ -368,7 +351,7 @@ test('an origin with a path or port keeps them, and Claude needs port 443', () =
   assert.deepEqual(connectGuide('cli', pathInfo, options).sections![1].lines, [
     'trestl login --url https://example.com:8443/trestl',
   ]);
-  const ipv6 = info('http://[::1]:4317');
+  const ipv6 = info('http://[::1]:4317', 'loopback');
   assert.equal(
     connectGuide('codex', ipv6, options).terminal![0],
     "codex mcp add trestl --url 'http://[::1]:4317/mcp'",

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { CliError } from './errors.js';
 
 /** Trestl Desktop's data folder (Tauri app-data directory for app.trestl.desktop). */
-export function desktopDataDir(): string {
+function desktopDataDir(): string {
   if (process.env.TRESTL_DESKTOP_DATA_DIR) return process.env.TRESTL_DESKTOP_DATA_DIR;
   const id = 'app.trestl.desktop';
   if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', id);

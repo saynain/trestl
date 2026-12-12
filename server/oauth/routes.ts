@@ -47,7 +47,7 @@ import {
   type Scope,
 } from './grants.ts';
 
-export interface OAuthOptions {
+interface OAuthOptions {
   desktop: boolean;
   /** Tests replace DNS and HTTPS for client metadata documents. */
   clientMetadata?: FetchOptions;

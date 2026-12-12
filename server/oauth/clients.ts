@@ -44,13 +44,13 @@ export function cleanName(value: unknown, fallback: string) {
  * otherwise refused, because many of them hand their target to a browser, another host or
  * a program (`microsoft-edge:`, `ms-word:`, `x-safari-https:`, `search-ms:`, `intent:`).
  */
-export const namedAppSchemes = ['cursor', 'vscode', 'vscode-insiders'];
+const namedAppSchemes = ['cursor', 'vscode', 'vscode-insiders'];
 
 /**
  * Where a redirect URI returns: `web` (https, any host), `loopback` (http on this computer)
  * or `app` (a private-use scheme, RFC 8252 §7.1: an app on this computer).
  */
-export type RedirectKind = 'web' | 'loopback' | 'app';
+type RedirectKind = 'web' | 'loopback' | 'app';
 
 /**
  * The kind of a redirect URI a client may register, or null. Never a fragment, user
@@ -83,11 +83,11 @@ export function redirectKind(value: unknown): RedirectKind | null {
   return 'app';
 }
 
-export function validRedirectUri(value: unknown): value is string {
+function validRedirectUri(value: unknown): value is string {
   return redirectKind(value) !== null;
 }
 
-export const isLoopbackUri = (value: string) => redirectKind(value) === 'loopback';
+const isLoopbackUri = (value: string) => redirectKind(value) === 'loopback';
 
 /** Loopback and app redirects both return to the computer the browser runs on. */
 export const isLocalUri = (value: string) => {
@@ -134,7 +134,7 @@ export const redirectHost = (uri: string) => {
  * replace requested metadata, so a registration that also lists addresses Trestl refuses
  * still works with the rest; the response says what was kept.
  */
-export function acceptedRedirectUris(values: unknown[]) {
+function acceptedRedirectUris(values: unknown[]) {
   return [...new Set(values.filter(validRedirectUri))];
 }
 
@@ -214,7 +214,7 @@ export function registrationInput(body: unknown) {
 }
 
 /** A client_id that names a metadata document: https, a path, no fragment, credentials or dot segments. */
-export function isMetadataClientId(clientId: string) {
+function isMetadataClientId(clientId: string) {
   if (!clientId.startsWith('https://') || clientId.length > maxUriLength) return false;
   let url: URL;
   try {
@@ -248,7 +248,7 @@ export interface FetchOptions {
   timeoutMs?: number;
   allowPrivate?: boolean;
 }
-export const maxDocumentBytes = 64 * 1024;
+const maxDocumentBytes = 64 * 1024;
 
 /** GET over HTTPS to a pinned address: no redirects, no proxies, stops reading at the size limit. */
 function pinnedRequest(
@@ -302,7 +302,7 @@ function pinnedRequest(
 const defaultLookup = async (host: string) => dnsLookup(host, { all: true, verbatim: true });
 
 /** Fetch and validate a Client ID Metadata Document. Throws ClientError('invalid_client'). */
-export async function fetchMetadataDocument(clientId: string, options: FetchOptions = {}) {
+async function fetchMetadataDocument(clientId: string, options: FetchOptions = {}) {
   const fail = (message: string): never => {
     throw new ClientError('invalid_client', message);
   };
@@ -408,9 +408,9 @@ function optionalUriOrUndefined(value: string) {
 
 const signedPrefix = 'tc1.';
 /** Longer IDs are refused before any decoding or MAC work. */
-export const maxClientIdLength = 4096;
+const maxClientIdLength = 4096;
 /** An ID nobody approved is accepted this long, like the unused registrations it replaces. */
-export const unapprovedClientLifetimeMs = 24 * 3600_000;
+const unapprovedClientLifetimeMs = 24 * 3600_000;
 const keyEntity = 'oauth-client-id-key';
 
 /**
@@ -476,7 +476,7 @@ export async function issueClientId(
 }
 
 /** The client a self-contained ID describes, or null when it is forged, altered, expired or malformed. */
-export async function openClientId(db: Database, clientId: string): Promise<Client | null> {
+async function openClientId(db: Database, clientId: string): Promise<Client | null> {
   if (clientId.length > maxClientIdLength || !clientId.startsWith(signedPrefix)) return null;
   const parts = clientId.split('.');
   if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[1] + parts[2])) return null;

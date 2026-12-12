@@ -117,7 +117,6 @@ function loadFixtures(dir) {
     projects: {},
     items: new Map(),
     comments: new Map(),
-    keys: new Map(),
   };
   const files = readdirSync(dir).filter((file) => file.endsWith('.json'));
   for (const file of files) {

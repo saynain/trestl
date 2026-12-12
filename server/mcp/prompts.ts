@@ -2,7 +2,7 @@
  * MCP prompts: short workflow starters a user can pick in their client. They take no
  * arguments, so no text from anyone is interpolated into them.
  */
-export interface PromptDefinition {
+interface PromptDefinition {
   name: string;
   title: string;
   description: string;

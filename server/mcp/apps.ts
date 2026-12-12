@@ -46,13 +46,13 @@ const viewTitles = {
   'ready-work': 'Trestl ready work',
   board: 'Trestl project board',
 } as const;
-export type ViewName = keyof typeof viewTitles;
-export const viewNames = Object.keys(viewTitles) as ViewName[];
+type ViewName = keyof typeof viewTitles;
+const viewNames = Object.keys(viewTitles) as ViewName[];
 /**
  * A view's address carries a hash of its document, `ui://trestl/board.1a2b3c4d5e6f.html`, so
  * a host that caches views by address (ChatGPT does) loads the new one after an upgrade.
  */
-export function viewUri(name: ViewName) {
+function viewUri(name: ViewName) {
   const document = viewDocument(name);
   const known = addresses.get(name);
   if (known?.document === document) return known.uri;
@@ -101,7 +101,7 @@ const commentSchema = z
   })
   .describe('A comment');
 /** `show_work_item`: the item, its project, the last five comments and the people named. */
-export const workItemViewSchema = z.object({
+const workItemViewSchema = z.object({
   item: workItemSchema,
   project: projectRefSchema.nullable().describe('The project, or null for the personal inbox'),
   comments: z.array(commentSchema).describe('The latest comments, oldest first (at most 5)'),
@@ -111,7 +111,7 @@ export const workItemViewSchema = z.object({
   viewerId: viewerIdSchema,
 });
 /** `show_ready_work`: ready items (summaries) and the projects they belong to. */
-export const readyWorkViewSchema = z.object({
+const readyWorkViewSchema = z.object({
   items: z.array(workItemSummarySchema).describe('Ready work, in queue order'),
   projects: z
     .record(
@@ -131,7 +131,7 @@ export const readyWorkViewSchema = z.object({
   viewerId: viewerIdSchema,
 });
 /** `show_project_board`: one column per status, in workflow order. */
-export const boardViewSchema = z.object({
+const boardViewSchema = z.object({
   project: projectRefSchema,
   columns: z
     .array(
@@ -151,9 +151,9 @@ export const boardViewSchema = z.object({
   canWrite: canWriteSchema,
   viewerId: viewerIdSchema,
 });
-export type WorkItemView = z.infer<typeof workItemViewSchema>;
-export type ReadyWorkView = z.infer<typeof readyWorkViewSchema>;
-export type BoardView = z.infer<typeof boardViewSchema>;
+type WorkItemView = z.infer<typeof workItemViewSchema>;
+type ReadyWorkView = z.infer<typeof readyWorkViewSchema>;
+type BoardView = z.infer<typeof boardViewSchema>;
 
 const uiMeta = (name: ViewName) => () => {
   const uri = viewUri(name);
@@ -406,7 +406,7 @@ function assemble(name: ViewName) {
 }
 const cache = new Map<ViewName, string>();
 /** The assembled view document. Cached in production; re-read in development. */
-export function viewDocument(name: ViewName) {
+function viewDocument(name: ViewName) {
   if (process.env.NODE_ENV !== 'production') return assemble(name);
   if (!cache.has(name)) cache.set(name, assemble(name));
   return cache.get(name)!;

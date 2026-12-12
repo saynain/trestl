@@ -39,15 +39,9 @@ import {
 } from './apps.ts';
 import { prompts } from './prompts.ts';
 
-export const modernProtocol = '2026-07-28';
+const modernProtocol = '2026-07-28';
 /** Revisions this endpoint serves; an `MCP-Protocol-Version` header naming another is a 400. */
-export const supportedProtocols = [
-  modernProtocol,
-  '2025-11-25',
-  '2025-06-18',
-  '2025-03-26',
-  '2024-11-05',
-];
+const supportedProtocols = [modernProtocol, '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 /** Read by the model on every connection: keep it short. */
 export const instructions = [
   'Trestl tracks projects and work items for a small team and its coding agents.',
@@ -68,7 +62,7 @@ const readOnlyMessage =
  * OAuth is off (on the desktop app, without a configured origin, or over plain HTTP on a
  * public host). The same decision as the metadata routes and `GET /api/v1/mcp/info`.
  */
-export async function mcpResourceMetadataUrl(
+async function mcpResourceMetadataUrl(
   context: Pick<AppContext, 'store'>,
   options: { desktop: boolean },
 ) {

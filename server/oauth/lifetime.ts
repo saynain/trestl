@@ -3,7 +3,7 @@
  * use it when it gives existing connections an end.
  */
 
-export const defaultConnectionDays = 30;
+const defaultConnectionDays = 30;
 
 /**
  * `OAUTH_CONNECTION_DAYS`: whole days from approval until the app must sign in again,

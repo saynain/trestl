@@ -17,7 +17,7 @@ export function projectSection(tab: string): ProjectSection | undefined {
   if (tab === 'resources') return 'resources';
   return undefined;
 }
-export type WorkLayout = 'list' | 'board' | 'gantt';
+type WorkLayout = 'list' | 'board' | 'gantt';
 const workLayoutLimit = 100;
 const workLayoutKey = (userId: string) => `trestl.work-layout.v1.${userId}`;
 const isWorkLayout = (tab: unknown): tab is WorkLayout =>

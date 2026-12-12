@@ -34,9 +34,9 @@ export type Scope = 'read' | 'write';
 // server's logger is attached by registerOAuth; until then (and in tests) events go nowhere.
 
 /** Who or what ended a connection. */
-export type RevokedBy =
+type RevokedBy =
   'person' | 'administrator' | 'app' | 'account-disabled' | 'refresh-token-reuse' | 'code-reuse';
-export type OAuthEvent =
+type OAuthEvent =
   | {
       event: 'oauth.connection.approved';
       grantId: string;
@@ -68,7 +68,7 @@ export type OAuthEvent =
       clientName: string;
       expiresAt: string;
     };
-export interface OAuthLogger {
+interface OAuthLogger {
   info(fields: object, message: string): void;
 }
 let eventLog: OAuthLogger | null = null;
@@ -92,7 +92,7 @@ function logEvent(event: OAuthEvent) {
 const clientKindOf = (clientId: string) =>
   clientId.startsWith('https://') ? ('metadata' as const) : ('registered' as const);
 const iso = (value: Date | string) => new Date(value).toISOString();
-export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const secret = (prefix: string) => `${prefix}${randomBytes(32).toString('base64url')}`;
 export const accessTokenPattern = /^oat_[A-Za-z0-9_-]{43}$/;
 const refreshTokenPattern = /^ort_[A-Za-z0-9_-]{43}$/;
@@ -108,14 +108,14 @@ export class GrantError extends Error {
 }
 
 /** Constant-time comparison of two strings of possibly different length. */
-export function sameSecret(a: string, b: string) {
+function sameSecret(a: string, b: string) {
   const x = createHash('sha256').update(a).digest();
   const y = createHash('sha256').update(b).digest();
   return timingSafeEqual(x, y) && a.length === b.length;
 }
 
 /** RFC 7636: verifier of 43–128 unreserved characters; challenge = BASE64URL(SHA256(verifier)). */
-export function pkceMatches(verifier: string, challenge: string) {
+function pkceMatches(verifier: string, challenge: string) {
   if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) return false;
   return sameSecret(createHash('sha256').update(verifier).digest('base64url'), challenge);
 }
@@ -159,7 +159,7 @@ export async function createCode(
   return code;
 }
 
-export interface TokenResponse {
+interface TokenResponse {
   access_token: string;
   token_type: 'Bearer';
   expires_in: number;
@@ -521,7 +521,7 @@ export async function revokeToken(db: Database, token: string, clientId?: string
   await db.transaction((tx) => revokeGrant(tx, row.grant_id, 'app'));
 }
 
-export interface AccessTokenOwner {
+interface AccessTokenOwner {
   userId: string;
   workspaceId: string;
   scope: Scope;

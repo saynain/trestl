@@ -11,7 +11,7 @@ const byId = (root: ParentNode, id: string) =>
   root.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"]`);
 
 /** Fade an accent-soft wash out of an element over 1.2s. */
-export function washNew(el: HTMLElement) {
+function washNew(el: HTMLElement) {
   const rest = getComputedStyle(el).backgroundColor;
   el.animate([{ backgroundColor: token('--accent-soft') }, { backgroundColor: rest }], {
     duration: 1200,

@@ -239,10 +239,6 @@ export interface ItemDetail {
   projectRelations?: ProjectRelation[];
   links: ResourceLink[];
 }
-export interface ApiError {
-  error: string;
-  message: string;
-}
 
 /** Editable scene data, independent of the editor package on the server. */
 export interface CanvasScene {

@@ -17,7 +17,7 @@ export const codeLifetimeMs = 60_000;
 /** A rotated-out refresh token still returns the same new pair for this long. */
 export const rotationGraceMs = 10_000;
 
-export type Reach = 'public' | 'private' | 'loopback';
+type Reach = 'public' | 'private' | 'loopback';
 
 const loopback = new BlockList();
 loopback.addSubnet('127.0.0.0', 8, 'ipv4');

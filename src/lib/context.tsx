@@ -6,7 +6,7 @@ export interface ToastAction {
   label: string;
   onClick: () => void | Promise<void>;
 }
-export interface AppContextValue {
+interface AppContextValue {
   data: Bootstrap;
   refresh: () => Promise<void>;
   toast: (message: string, kind?: 'success' | 'error') => void;

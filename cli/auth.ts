@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 
 export const secrets = new Set<string>();
 /** A desktop profile follows the running Trestl Desktop app's loopback port. */
-export type Credentials = { url: string; token: string; desktop?: true };
+type Credentials = { url: string; token: string; desktop?: true };
 
 export function serverUrl(input: string): string {
   let url: URL;

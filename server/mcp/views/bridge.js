@@ -30,8 +30,6 @@
   const pending = new Map();
   /** @type {Record<string, any>} */
   let hostCapabilities = {};
-  /** @type {Record<string, any>} */
-  let hostContext = {};
   let connected = false;
   let tornDown = false;
 
@@ -253,10 +251,6 @@
     if (!safe) return Promise.reject(new BridgeError('Only web addresses can be opened.', 'host'));
     return request('ui/open-link', { url: safe }, 15000);
   }
-  /** @param {string} text */
-  function sendMessage(text) {
-    return request('ui/message', { role: 'user', content: [{ type: 'text', text }] }, 15000);
-  }
   /**
    * Tells the model what the user did in the view. Best effort: hosts without the capability,
    * or that refuse, are ignored.
@@ -307,15 +301,11 @@
   };
 
   Object.assign(TrestlApp, {
-    BridgeError,
     callTool,
     canCallTools,
     canOpenLinks,
     openLink,
-    sendMessage,
     updateModelContext,
-    hostContext: () => hostContext,
-    hostCapabilities: () => hostCapabilities,
   });
 
   /**
@@ -352,10 +342,7 @@
       });
     };
     notificationHandlers['ui/notifications/host-context-changed'] = (params) => {
-      hostContext = { ...hostContext, ...params };
-      if (params.styles) hostContext.styles = { ...(hostContext.styles || {}), ...params.styles };
       applyHostContext(params);
-      if (TrestlApp.onHostContext) TrestlApp.onHostContext(hostContext);
     };
     update({ phase: 'connecting' });
     request(
@@ -372,11 +359,11 @@
           result && typeof result.hostCapabilities === 'object' && result.hostCapabilities
             ? result.hostCapabilities
             : {};
-        hostContext =
+        const context =
           result && typeof result.hostContext === 'object' && result.hostContext
             ? result.hostContext
             : {};
-        applyHostContext(hostContext);
+        applyHostContext(context);
         connected = true;
         notify('ui/notifications/initialized');
         reportSize();

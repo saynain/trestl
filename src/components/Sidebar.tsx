@@ -58,7 +58,7 @@ const projectSections: {
 type AppData = ReturnType<typeof useApp>['data'];
 
 /** The project the sidebar shows: the one on screen, else the most recently opened. */
-export function sidebarProject(data: AppData, route: Route): Project | undefined {
+function sidebarProject(data: AppData, route: Route): Project | undefined {
   const accessible = (id?: string | null) =>
     id ? data.projects.find((p) => p.id === id && p.status !== 'archived') : undefined;
   if (route.page === 'project') {

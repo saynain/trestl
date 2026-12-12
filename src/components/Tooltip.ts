@@ -43,7 +43,7 @@ const namedKeys = new Set([
 ]);
 
 /** Splits "Label (keys)" or "Label ⌘ K" into the label and its key chips. */
-export function splitShortcut(text: string): { label: string; keys: string[] } {
+function splitShortcut(text: string): { label: string; keys: string[] } {
   const isKey = (token: string) =>
     [...token].length === 1 || /^F\d{1,2}$/.test(token) || namedKeys.has(token.toLowerCase());
   const tokens = (keys: string) => keys.split(/\s+/).filter((token) => token && token !== '+');
@@ -181,7 +181,7 @@ export function installTooltips() {
     visible = true;
   };
 
-  const schedule = (element: HTMLElement, delay?: number) => {
+  const schedule = (element: HTMLElement) => {
     if (coarse.matches) return;
     window.clearTimeout(timer);
     const warm = visible || performance.now() - hiddenAt < warmWindow;
@@ -196,8 +196,7 @@ export function installTooltips() {
       return;
     }
     const labelled = !!element.textContent?.trim() && !element.matches('.icon-button');
-    const wait =
-      delay ?? (Number(element.dataset.tipDelay) || (labelled ? labelledDelay : showDelay));
+    const wait = Number(element.dataset.tipDelay) || (labelled ? labelledDelay : showDelay);
     timer = window.setTimeout(() => {
       if (target === element) show(element, false);
     }, wait);
