@@ -100,3 +100,25 @@ export function saveCanvasTheme(user: Profile, theme: CanvasTheme) {
     /* The editor still switches theme when browser storage is unavailable. */
   }
 }
+
+/** Sidebar width, resized from its right edge. */
+export const SIDEBAR_WIDTH = { min: 208, max: 360, default: 244 };
+const sidebarWidthKey = (user: Profile) => `trestl.sidebar-width.v1.${user.id}`;
+export const clampSidebarWidth = (width: number) =>
+  Math.round(Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, width)));
+export function readSidebarWidth(user: Profile): number {
+  try {
+    const saved = Number(localStorage.getItem(sidebarWidthKey(user)));
+    return saved ? clampSidebarWidth(saved) : SIDEBAR_WIDTH.default;
+  } catch {
+    return SIDEBAR_WIDTH.default;
+  }
+}
+export function saveSidebarWidth(user: Profile, width: number) {
+  try {
+    if (width === SIDEBAR_WIDTH.default) localStorage.removeItem(sidebarWidthKey(user));
+    else localStorage.setItem(sidebarWidthKey(user), String(width));
+  } catch {
+    /* The sidebar still resizes when browser storage is unavailable. */
+  }
+}

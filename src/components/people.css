@@ -1,54 +1,51 @@
+/* People: one person's profile line and activity heatmap, in a centred document column. */
+.people-page {
+  /* The heatmap sizes its cells from this width (cqw). */
+  container-type: inline-size;
+}
 .people-content {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 30px 32px;
   min-width: 0;
 }
-.people-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 24px;
-  margin-bottom: 32px;
-}
-.people-heading h1 {
-  font-size: 27px;
-  letter-spacing: -0.8px;
-}
-.people-heading p,
-.people-profile p {
-  color: var(--muted);
-  margin-top: 6px;
-  line-height: 1.6;
-}
-.people-picker {
-  width: 240px;
-  max-width: 100%;
-  flex-shrink: 0;
+/* The full year (53 week columns after the 28px weekday column) fills the reading column: whole-
+   pixel cells grow from 10px up to 13px with the column width. */
+.people-content .activity-heatmap {
+  --activity-cell: clamp(
+    10px,
+    round(
+      down,
+      (min(100cqw, var(--page-max) + 2 * var(--page-pad)) - 2 * var(--page-pad) - 40px) / 53 - 3px,
+      1px
+    ),
+    13px
+  );
 }
 .people-profile {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-bottom: 22px;
+  gap: 12px;
+  margin-bottom: 24px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--border);
 }
-.people-profile h2 {
-  font-size: 18px;
-}
-.overview-activity {
-  grid-column: 1 / -1;
+.people-profile > div {
+  flex: 1;
   min-width: 0;
 }
-@media (max-width: 640px) {
-  .people-content {
-    padding: 24px 20px;
-  }
-  .people-heading {
-    flex-direction: column;
-    gap: 18px;
-    margin-bottom: 24px;
-  }
-  .people-picker {
-    width: 100%;
-  }
+.people-profile h1 {
+  overflow: hidden;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: var(--leading-xl);
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.people-profile p {
+  color: var(--muted);
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
+}
+.people-picker {
+  flex-shrink: 0;
+  margin-right: -7px;
 }

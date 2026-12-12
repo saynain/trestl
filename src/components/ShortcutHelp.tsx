@@ -1,8 +1,28 @@
-import { useState } from 'react';
-import { Keyboard, Search } from 'lucide-react';
+import { Fragment, useState } from 'react';
+import { Search } from 'lucide-react';
 import { formatShortcut, shortcuts } from '../lib/shortcuts';
 import { Modal } from './ui';
 import './shortcuts.css';
+
+/** One shortcut as kbd chips: "G then M" becomes [G] then [M], "⌘ K" becomes [⌘][K]. */
+function Keys({ keys }: { keys: string }) {
+  const label = formatShortcut(keys);
+  return (
+    <span className="shortcut-chord" aria-label={label}>
+      {label.split(' then ').map((stroke, i) => (
+        <Fragment key={i}>
+          {i > 0 && <small aria-hidden="true">then</small>}
+          {stroke.split(/ \+ | /).map((key, j) => (
+            <kbd key={j} aria-hidden="true">
+              {key}
+            </kbd>
+          ))}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 export default function ShortcutHelp({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState('');
   const entries = Object.entries(shortcuts).filter(([, shortcut]) =>
@@ -12,12 +32,8 @@ export default function ShortcutHelp({ onClose }: { onClose: () => void }) {
   );
   return (
     <Modal title="Keyboard shortcuts" onClose={onClose} className="shortcut-help-modal">
-      <div className="shortcut-help-intro">
-        <Keyboard size={19} />
-        <p>Move through your work without reaching for the mouse.</p>
-      </div>
       <label className="shortcut-help-search">
-        <Search size={16} />
+        <Search size={15} aria-hidden="true" />
         <input
           autoFocus
           placeholder="Find a shortcut…"
@@ -39,7 +55,7 @@ export default function ShortcutHelp({ onClose }: { onClose: () => void }) {
                     {shortcut.keys.map((keys, index) => (
                       <span key={keys}>
                         {index > 0 && <small>or</small>}
-                        <kbd>{formatShortcut(keys)}</kbd>
+                        <Keys keys={keys} />
                       </span>
                     ))}
                   </span>
@@ -50,8 +66,8 @@ export default function ShortcutHelp({ onClose }: { onClose: () => void }) {
         {!entries.length && <p className="shortcut-empty">No shortcuts match “{query}”.</p>}
       </div>
       <p className="shortcut-help-note">
-        Work item actions use the focused or hovered item, or the item you have open. Single-letter
-        shortcuts pause while you type. Press Escape to close a menu or dialog.
+        Item shortcuts act on the focused, hovered or open item. Letter shortcuts pause while you
+        type.
       </p>
     </Modal>
   );

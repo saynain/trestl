@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { watchAppearance } from './lib/themes';
+import { applyAppearance, watchAppearance } from './lib/themes';
 import CliLoginApproval from './components/CliLoginApproval';
 const WeeklyReview = lazy(() =>
   import('./components/ProjectUpdates').then((module) => ({ default: module.WeeklyReview })),
@@ -14,11 +14,8 @@ import { formatShortcut, shortcuts, type ItemAction } from './lib/shortcuts';
 const RoadmapView = lazy(() => import('./components/Roadmap'));
 import ErrorBoundary from './components/ErrorBoundary';
 import { FavoriteButton } from './components/Favorites';
-import {
-  ProjectPicker,
-  ProjectSwitcher,
-  SubprojectNavigation,
-} from './components/ProjectNavigation';
+import { ProjectPicker, ProjectSwitcher } from './components/ProjectNavigation';
+import { projectSection, projectSectionLabels, recordWorkLayout } from './lib/project-sections';
 import { projectAncestors } from './lib/navigation';
 import {
   openProject,
@@ -29,31 +26,31 @@ import {
 } from './lib/project-picker';
 import { applyBootstrapItems } from './lib/bootstrap';
 import {
-  ArrowRight,
-  Box,
-  CalendarDays,
-  Check,
-  ChevronDown,
+  Archive,
+  Bell,
+  Bookmark,
+  ChartGantt,
   ChevronRight,
-  FolderOpen,
+  CircleCheck,
   Download,
+  FolderOpen,
+  Home as HomeIcon,
+  Hourglass,
   Inbox,
   Layers,
   Lightbulb,
+  List,
   LoaderCircle,
   LockKeyhole,
   MoreHorizontal,
   PanelLeft,
-  Plus,
-  Search,
-  Settings as SettingsIcon,
-  X,
-  AlertCircle,
-  Hourglass,
   Pencil,
+  Plus,
+  Settings as SettingsIcon,
+  SquareKanban,
   Trash2,
-  Archive,
-  RefreshCw,
+  UserRound,
+  Users,
 } from 'lucide-react';
 import type { Bootstrap, Project, Status, User, WorkItem } from '../shared/types';
 import { api, ApiError, fetchBootstrap, patch, remove } from './lib/api';
@@ -65,17 +62,16 @@ import {
 } from './lib/preferences';
 import { AppContext, type ToastAction } from './lib/context';
 import {
-  filterWorkItems,
   filteredItems,
   hashWithoutItem,
-  isDone,
   itemPageHash,
   navigate,
   readRoute,
-  shortDate,
   type Route,
 } from './lib/model';
-import { Avatar, EmptyState, Logo, Modal, ProjectIcon } from './components/ui';
+import { EmptyState, Logo, Modal, Segmented } from './components/ui';
+import { Menu } from './components/Menu';
+import { AppToaster, showToast } from './components/Toaster';
 import Auth from './components/Auth';
 import Sidebar from './components/Sidebar';
 import CommandPalette from './components/CommandPalette';
@@ -143,12 +139,6 @@ export default function App() {
   const [newProject, setNewProject] = useState<{ parentId?: string; project?: Project } | null>(
     null,
   );
-  const [message, setMessage] = useState<{
-    text: string;
-    kind: string;
-    action?: ToastAction;
-  } | null>(null);
-  const [projectMenu, setProjectMenu] = useState(false);
   const [projectPicker, setProjectPicker] = useState<{
     anchor: HTMLElement | null;
     returnFocus: HTMLElement | null;
@@ -158,7 +148,8 @@ export default function App() {
   const [exportProject, setExportProject] = useState<Project | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
-  const toastTimer = useRef<number | undefined>(undefined);
+  // The panel scrolls internally under the fixed header.
+  const pageScroll = useRef<HTMLDivElement>(null);
   const loadSequence = useRef(0);
   const bootstrapEtag = useRef<string>(undefined);
   const applyItems = useCallback((items: WorkItem[]) => {
@@ -171,18 +162,21 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (data?.user) return watchAppearance(data.user);
+    // Signed out (sign-in, setup, loading): follow the system scheme with the default palette.
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () =>
+      applyAppearance({ mode: 'system', light: 'trestl', dark: 'trestl', custom: [] });
+    apply();
+    media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
   }, [data?.user.id]);
-  const toast = useCallback((text: string, kind = 'success') => {
-    setMessage({ text, kind });
-    clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setMessage(null), 5000);
-  }, []);
+  const toast = useCallback(
+    (text: string, kind: 'success' | 'error' = 'success') => showToast(text, kind),
+    [],
+  );
   const toastAction = useCallback(
-    (text: string, action: ToastAction, kind: 'success' | 'error' = 'success') => {
-      setMessage({ text, kind, action });
-      clearTimeout(toastTimer.current);
-      toastTimer.current = window.setTimeout(() => setMessage(null), 10000);
-    },
+    (text: string, action: ToastAction, kind: 'success' | 'error' = 'success') =>
+      showToast(text, kind, action),
     [],
   );
   const refresh = useCallback(async () => {
@@ -255,7 +249,6 @@ export default function App() {
       }
       acceptedHash = window.location.hash;
       setRoute(readRoute());
-      setProjectMenu(false);
       setProjectPicker(null);
     };
     window.addEventListener('hashchange', fn);
@@ -286,7 +279,7 @@ export default function App() {
     };
   }, [auth?.authenticated, refresh]);
   useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    pageScroll.current?.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [route.page, route.id, route.tab]);
   const visitedProject =
     route.page === 'project' && !!data?.projects.some((project) => project.id === route.id);
@@ -294,6 +287,7 @@ export default function App() {
     if (!data || !visitedProject || !route.id) return;
     const history = readProjectHistory(data.user.id);
     saveProjectHistory(data.user.id, recordProjectVisit(history, route.id, route.tab));
+    recordWorkLayout(data.user.id, route.id, route.tab);
   }, [data?.user.id, visitedProject, route.id, route.tab]);
   useEffect(() => {
     const target = focusAfterNavigation.current;
@@ -310,18 +304,6 @@ export default function App() {
     };
     focus(30);
     return () => cancelAnimationFrame(frame);
-  }, [route.page, route.id, route.tab]);
-  useEffect(() => {
-    const active = document.querySelector<HTMLElement>('.page-tabs .active');
-    if (active?.parentElement) {
-      const parent = active.parentElement;
-      const left = active.offsetLeft - parent.offsetLeft;
-      if (
-        left < parent.scrollLeft ||
-        left + active.offsetWidth > parent.scrollLeft + parent.clientWidth
-      )
-        parent.scrollTo({ left: Math.max(0, left - 16), behavior: 'smooth' });
-    }
   }, [route.page, route.id, route.tab]);
   const createItem = useCallback(
     (projectId?: string | null, status?: Status, parentId?: string) => {
@@ -388,10 +370,6 @@ export default function App() {
       sidebar: toggleSidebar,
       dismiss: () => {
         setMobileNav(false);
-        if (projectMenu) {
-          setProjectMenu(false);
-          document.querySelector<HTMLButtonElement>('[aria-label="Project options"]')?.focus();
-        }
       },
       help: () => setHelp((value) => !value),
       create: () => createItem(route.page === 'project' ? route.id : undefined),
@@ -425,7 +403,9 @@ export default function App() {
             : null;
         };
         showProjectPicker(
-          onScreen('.project-switcher') ?? onScreen('.sidebar [data-nav="projects"]'),
+          onScreen('.sidebar-project-picker') ??
+            onScreen('.project-switcher') ??
+            onScreen('.sidebar [data-nav="projects"]'),
           document.activeElement instanceof HTMLElement ? document.activeElement : null,
         );
       },
@@ -472,7 +452,6 @@ export default function App() {
     ? data.projects.find((p) => p.id === pageItem.projectId)
     : undefined;
   const items = filteredItems(data, route);
-  const headingItems = view ? filterWorkItems(items, data.user.id, view.filters) : items;
   const title =
     project?.name ||
     view?.name ||
@@ -484,7 +463,7 @@ export default function App() {
         : route.page === 'home'
           ? 'Home'
           : route.page === 'projects'
-            ? 'All projects'
+            ? 'Projects'
             : route.page === 'my-work'
               ? 'My work'
               : route.page === 'settings'
@@ -494,21 +473,37 @@ export default function App() {
                   : route.page === 'inbox'
                     ? 'Inbox'
                     : 'Work items');
-  const description =
-    route.page === 'projects'
-      ? 'A little structure for everything you’re moving forward.'
-      : route.page === 'my-work'
-        ? 'Your work, across projects and your personal inbox.'
-        : route.page === 'inbox'
-          ? 'Tasks, ideas, and follow-ups. No project needed.'
-          : view
-            ? 'A saved perspective on your work.'
-            : '';
   const ancestors = project
     ? projectAncestors(data.projects, project)
     : itemProject
       ? [...projectAncestors(data.projects, itemProject), itemProject]
       : [];
+  const section = project ? projectSection(route.tab) : undefined;
+  const PageIcon = itemPage
+    ? null
+    : route.page === 'home'
+      ? HomeIcon
+      : route.page === 'inbox'
+        ? Inbox
+        : route.page === 'my-work'
+          ? CircleCheck
+          : route.page === 'notifications'
+            ? Bell
+            : route.page === 'projects'
+              ? FolderOpen
+              : route.page === 'people'
+                ? Users
+                : route.page === 'settings'
+                  ? SettingsIcon
+                  : route.page === 'account-settings'
+                    ? UserRound
+                    : view?.filters.type === 'idea'
+                      ? Lightbulb
+                      : view?.filters.followUp
+                        ? Hourglass
+                        : view
+                          ? Bookmark
+                          : Layers;
   const closeItem = () => {
     if (itemPage) {
       const back = itemReturn.current;
@@ -528,6 +523,44 @@ export default function App() {
     route.tab === 'board' ||
     (view?.layout === 'board' &&
       !new URLSearchParams(location.hash.split('?')[1] || '').has('tab'));
+  const listLayouts = [
+    { value: 'list', label: 'List', icon: <List size={14} aria-hidden="true" /> },
+    { value: 'board', label: 'Board', icon: <SquareKanban size={14} aria-hidden="true" /> },
+  ] as const;
+  const layoutSwitch =
+    project && section === 'work' ? (
+      <Segmented
+        label="Work layout"
+        navigation
+        options={[
+          ...listLayouts,
+          { value: 'gantt', label: 'Gantt', icon: <ChartGantt size={14} aria-hidden="true" /> },
+        ]}
+        value={route.tab}
+        onChange={(tab) => navigate('project', project.id, tab)}
+      />
+    ) : route.page === 'projects' ? (
+      <Segmented
+        label="Project views"
+        navigation
+        options={[
+          { value: 'all', label: 'All projects' },
+          { value: 'weekly', label: 'Weekly review' },
+        ]}
+        value={route.tab === 'weekly' ? 'weekly' : 'all'}
+        onChange={(tab) =>
+          tab === 'weekly' ? navigate('projects', undefined, 'weekly') : navigate('projects')
+        }
+      />
+    ) : !itemPage && (route.page === 'inbox' || route.page === 'my-work' || view) ? (
+      <Segmented
+        label="Layout"
+        navigation
+        options={listLayouts}
+        value={isBoard ? 'board' : 'list'}
+        onChange={(tab) => navigate(route.page, route.id, tab)}
+      />
+    ) : null;
   const closeProjectPicker = (restoreFocus: boolean) => {
     setProjectPicker(null);
     if (restoreFocus) projectPicker?.returnFocus?.focus({ preventScroll: true });
@@ -600,7 +633,7 @@ export default function App() {
         )}
         <main className="main-area">
           <header
-            className="topbar"
+            className={`topbar ${route.page === 'projects' ? 'has-text-switch' : ''}`}
             data-tauri-drag-region={
               import.meta.env.VITE_TRESTL_DESKTOP_PLATFORM === 'darwin' ? 'deep' : undefined
             }
@@ -612,346 +645,187 @@ export default function App() {
               title={`${uiPreferences.zenMode ? 'Show sidebar' : 'Hide sidebar'} (${formatShortcut(shortcuts.sidebar.keys[0])})`}
               onClick={toggleSidebar}
             >
-              <PanelLeft size={19} />
+              <PanelLeft size={16} />
             </button>
             <button
               className="icon-button mobile-only"
               aria-label="Open navigation"
               onClick={() => setMobileNav(true)}
             >
-              <PanelLeft size={19} />
+              <PanelLeft size={16} />
             </button>
-            <div className="breadcrumbs">
-              {route.page === 'account-settings' ? (
-                <span>{data.user.name}</span>
-              ) : (
-                <button onClick={() => navigate('projects')}>
-                  {data.workspace?.name ?? 'Workspace'}
-                </button>
-              )}
-              <ChevronRight size={12} />
+            <nav className="breadcrumbs" aria-label="Breadcrumb">
               {ancestors.map((parent) => (
                 <span className="breadcrumb-ancestor" key={parent.id}>
                   <button onClick={() => openProject(data, parent.id)}>{parent.name}</button>
-                  <ChevronRight size={12} />
+                  <ChevronRight size={12} aria-hidden="true" />
                 </span>
               ))}
-              <span>{title}</span>
-            </div>
-            <div className="topbar-actions">
-              <NotificationBell />
-              {route.page !== 'account-settings' && (
-                <div className="member-stack">
-                  {data.users.slice(0, 3).map((u) => (
-                    <Avatar key={u.id} user={u} size={25} />
-                  ))}
-                </div>
-              )}
-              {route.page === 'settings' || route.page === 'account-settings' ? (
-                <button
-                  className="icon-button"
-                  aria-label="Search workspace"
-                  onClick={() => showCommands()}
-                >
-                  <Search size={17} />
-                </button>
+              {project ? (
+                <>
+                  <ProjectSwitcher project={project} />
+                  {project.visibility === 'private' && (
+                    <LockKeyhole
+                      className="breadcrumb-lock"
+                      size={12}
+                      aria-label="Private project"
+                    />
+                  )}
+                  {section && (
+                    <>
+                      <ChevronRight size={12} aria-hidden="true" />
+                      <span className="breadcrumb-section">{projectSectionLabels[section]}</span>
+                    </>
+                  )}
+                </>
               ) : (
-                <div className="topbar-create-actions">
-                  {route.page === 'projects' && <ImportProject />}
+                <span className="breadcrumb-page" aria-current="page">
+                  {PageIcon && <PageIcon size={16} aria-hidden="true" />}
+                  <span>{title}</span>
+                </span>
+              )}
+            </nav>
+            {((project && project.status !== 'archived') || view) && (
+              <FavoriteButton
+                entry={{ kind: project ? 'project' : 'view', id: (project || view)!.id }}
+                name={title}
+              />
+            )}
+            {project && (
+              <Menu
+                label="Project options"
+                className="project-menu"
+                items={[
+                  {
+                    label: 'Edit project',
+                    icon: <Pencil size={15} />,
+                    onSelect: () => editProject(project),
+                  },
+                  {
+                    label: 'Add subproject',
+                    icon: <Plus size={15} />,
+                    onSelect: () => createProject(project.id),
+                  },
+                  {
+                    label: 'Export project',
+                    icon: <Download size={15} />,
+                    onSelect: () => setExportProject(project),
+                  },
+                  {
+                    label: project.status === 'archived' ? 'Restore project' : 'Archive project',
+                    icon: <Archive size={15} />,
+                    onSelect: async () => {
+                      try {
+                        await patch(`/projects/${project.id}`, {
+                          status: project.status === 'archived' ? 'active' : 'archived',
+                        });
+                        await refresh();
+                        toast(
+                          project.status === 'archived' ? 'Project restored' : 'Project archived',
+                        );
+                      } catch (e) {
+                        toast((e as Error).message, 'error');
+                      }
+                    },
+                  },
+                  { kind: 'separator' },
+                  {
+                    label: 'Delete project',
+                    icon: <Trash2 size={15} />,
+                    danger: true,
+                    onSelect: () => setConfirmDelete(true),
+                  },
+                ]}
+                trigger={(props) => (
                   <button
-                    className="button primary new-item-button"
-                    onClick={() =>
-                      route.page === 'projects' ? createProject() : createItem(project?.id)
-                    }
+                    {...props}
+                    className="icon-button"
+                    aria-label="Project options"
+                    title="Project options"
+                  >
+                    <MoreHorizontal size={16} />
+                  </button>
+                )}
+              />
+            )}
+            {view && (
+              <button
+                className="icon-button delete-view"
+                aria-label="Remove saved view"
+                title="Remove saved view"
+                onClick={async () => {
+                  try {
+                    await remove(`/views/${view.id}`);
+                    await refresh();
+                    navigate('my-work');
+                    toast('View removed');
+                  } catch (e) {
+                    toast((e as Error).message, 'error');
+                  }
+                }}
+              >
+                <Trash2 size={15} />
+              </button>
+            )}
+            {layoutSwitch && <div className="topbar-switch">{layoutSwitch}</div>}
+            <div className="topbar-actions">
+              {project && <ProjectAccess key={project.id} project={project} />}
+              {route.page === 'projects' && (
+                <>
+                  <ImportProject />
+                  <button
+                    className="button primary"
+                    title="New project"
+                    onClick={() => createProject()}
                   >
                     <Plus size={15} />
-                    {route.page === 'projects' ? 'New project' : 'New item'}
-                    <kbd>{route.page === 'projects' ? '+' : 'C'}</kbd>
+                    New project
                   </button>
-                </div>
+                </>
+              )}
+              <NotificationBell />
+              {route.page !== 'projects' && (
+                <button
+                  className="icon-button topbar-compose"
+                  aria-label="New item"
+                  title={`New item (${formatShortcut(shortcuts.create.keys[0])})`}
+                  onClick={() => createItem(project?.id)}
+                >
+                  <Plus size={16} />
+                </button>
               )}
             </div>
           </header>
-          <ErrorBoundary
-            key={`${route.page}:${route.id}`}
-            resetKey={route.tab}
-            onRecover={() => void refresh().catch((e: Error) => toast(e.message, 'error'))}
-          >
-            <Suspense fallback={<div className="empty-state">Opening view…</div>}>
-              {route.page === 'settings' || route.page === 'account-settings' ? (
-                <Settings
-                  key={`${data.user.id}:${route.page}`}
-                  section={route.tab}
-                  scope={route.page === 'account-settings' ? 'account' : 'workspace'}
-                />
-              ) : route.page === 'people' ? (
-                <People userId={route.id} />
-              ) : route.page === 'notifications' ? (
-                <Notifications key={`${data.user.id}:${data.workspace?.id}`} tab={route.tab} />
-              ) : route.page === 'home' ? (
-                <Home tab={route.tab} />
-              ) : itemPage ? (
-                <ItemDetail
-                  key={route.itemId}
-                  id={route.itemId!}
-                  activityId={route.activityId}
-                  presentation="page"
-                  onClose={closeItem}
-                  initialAction={itemAction}
-                  onActionHandled={() => setItemAction(undefined)}
-                />
-              ) : (
-                <>
-                  <div className="page-heading">
-                    <div
-                      className={`page-project-icon ${!project ? 'generic-icon' : ''}`}
-                      style={project ? { background: project.color } : undefined}
-                    >
-                      {project ? (
-                        <ProjectIcon project={project} size={29} />
-                      ) : route.page === 'inbox' ? (
-                        <Inbox size={28} />
-                      ) : route.page === 'projects' ? (
-                        <FolderOpen size={28} />
-                      ) : view?.filters.type === 'idea' ? (
-                        <Lightbulb size={28} />
-                      ) : view?.filters.followUp ? (
-                        <Hourglass size={28} />
-                      ) : (
-                        <Layers size={28} />
-                      )}
-                    </div>
-                    <div className="page-title-block">
-                      <h1>
-                        {project ? <ProjectSwitcher project={project} /> : title}
-                        {project?.visibility === 'private' && <LockKeyhole size={16} />}
-                      </h1>
-                      {description && <p>{description}</p>}
-                      <div className="page-meta">
-                        {project && (
-                          <>
-                            <span className="lifecycle-meta">
-                              <span className="tiny-dot" />
-                              {project.lifecycle === 'ongoing'
-                                ? 'Ongoing'
-                                : project.status === 'completed'
-                                  ? 'Completed'
-                                  : 'Time-bound'}
-                            </span>
-                            <span>·</span>
-                            <ProjectAccess key={project.id} project={project} />
-                            <span>·</span>
-                          </>
-                        )}
-                        <span>
-                          {route.page === 'projects'
-                            ? `${data.projects.filter((p) => p.status === 'active').length} active projects`
-                            : `${headingItems.filter((i) => !isDone(i)).length} active items`}
-                        </span>
-                        {project?.dueDate && (
-                          <>
-                            <span>·</span>
-                            <span>
-                              <CalendarDays size={12} />
-                              {shortDate(project.dueDate)}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    {((project && project.status !== 'archived') || view) && (
-                      <div className="page-favorite">
-                        <FavoriteButton
-                          entry={{ kind: project ? 'project' : 'view', id: (project || view)!.id }}
-                          name={title}
-                        />
-                      </div>
-                    )}
-                    {project && (
-                      <div className="popover-parent project-menu">
-                        <button
-                          className="icon-button"
-                          aria-label="Project options"
-                          onClick={() => setProjectMenu(!projectMenu)}
-                        >
-                          <MoreHorizontal size={20} />
-                        </button>
-                        {projectMenu && (
-                          <>
-                            <button
-                              className="popover-dismiss"
-                              aria-label="Close project options"
-                              onClick={() => setProjectMenu(false)}
-                            />
-                            <div className="popover menu-popover">
-                              <button
-                                onClick={() => {
-                                  editProject(project);
-                                  setProjectMenu(false);
-                                }}
-                              >
-                                <Pencil size={15} />
-                                Edit project
-                              </button>
-                              <button
-                                onClick={() => {
-                                  createProject(project.id);
-                                  setProjectMenu(false);
-                                }}
-                              >
-                                <Plus size={15} />
-                                Add subproject
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setExportProject(project);
-                                  setProjectMenu(false);
-                                }}
-                              >
-                                <Download size={15} />
-                                Export project
-                              </button>
-                              <button
-                                onClick={async () => {
-                                  try {
-                                    await patch(`/projects/${project.id}`, {
-                                      status: project.status === 'archived' ? 'active' : 'archived',
-                                    });
-                                    await refresh();
-                                    setProjectMenu(false);
-                                    toast(
-                                      project.status === 'archived'
-                                        ? 'Project restored'
-                                        : 'Project archived',
-                                    );
-                                  } catch (e) {
-                                    toast((e as Error).message, 'error');
-                                  }
-                                }}
-                              >
-                                <Archive size={15} />
-                                {project.status === 'archived'
-                                  ? 'Restore project'
-                                  : 'Archive project'}
-                              </button>
-                              <button
-                                className="danger-text"
-                                onClick={() => {
-                                  setConfirmDelete(true);
-                                  setProjectMenu(false);
-                                }}
-                              >
-                                <Trash2 size={15} />
-                                Delete project
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                  {project && <SubprojectNavigation project={project} />}
-                  {route.page === 'projects' && (
-                    <nav className="page-tabs" aria-label="Project views">
-                      <button
-                        className={route.tab !== 'weekly' ? 'active' : ''}
-                        aria-current={route.tab !== 'weekly' ? 'page' : undefined}
-                        onClick={() => navigate('projects')}
-                      >
-                        All projects
-                      </button>
-                      <button
-                        className={route.tab === 'weekly' ? 'active' : ''}
-                        aria-current={route.tab === 'weekly' ? 'page' : undefined}
-                        onClick={() => navigate('projects', undefined, 'weekly')}
-                      >
-                        Weekly review
-                      </button>
-                    </nav>
-                  )}
-                  {route.page !== 'projects' && (
-                    <nav className="page-tabs">
-                      {project && (
-                        <button
-                          className={
-                            route.tab === 'overview' || route.tab.startsWith('overview/')
-                              ? 'active'
-                              : ''
-                          }
-                          onClick={() => navigate(route.page, route.id, 'overview')}
-                        >
-                          Overview
-                        </button>
-                      )}
-                      <button
-                        className={route.tab === 'list' && !isBoard ? 'active' : ''}
-                        aria-current={route.tab === 'list' && !isBoard ? 'page' : undefined}
-                        onClick={() => navigate(route.page, route.id, 'list')}
-                      >
-                        Work items
-                      </button>
-                      <button
-                        className={isBoard ? 'active' : ''}
-                        onClick={() => navigate(route.page, route.id, 'board')}
-                      >
-                        Board
-                      </button>
-                      {project && (
-                        <button
-                          className={route.tab === 'gantt' ? 'active' : ''}
-                          aria-current={route.tab === 'gantt' ? 'page' : undefined}
-                          onClick={() => navigate(route.page, route.id, 'gantt')}
-                        >
-                          Gantt
-                        </button>
-                      )}
-                      {project && (
-                        <button
-                          className={route.tab === 'resources' ? 'active' : ''}
-                          aria-current={route.tab === 'resources' ? 'page' : undefined}
-                          onClick={() => navigate(route.page, route.id, 'resources')}
-                        >
-                          Resources
-                        </button>
-                      )}
-                      {project && (
-                        <button
-                          className={route.tab.startsWith('canvases') ? 'active' : ''}
-                          aria-current={route.tab.startsWith('canvases') ? 'page' : undefined}
-                          onClick={() => navigate(route.page, route.id, 'canvases')}
-                        >
-                          Canvases
-                        </button>
-                      )}
-                      {project && (
-                        <button
-                          className={route.tab.startsWith('roadmap') ? 'active' : ''}
-                          aria-current={route.tab.startsWith('roadmap') ? 'page' : undefined}
-                          onClick={() => navigate(route.page, route.id, 'roadmap')}
-                        >
-                          Roadmap
-                        </button>
-                      )}
-                      {view && (
-                        <button
-                          className="delete-view"
-                          title="Remove saved view"
-                          onClick={async () => {
-                            try {
-                              await remove(`/views/${view.id}`);
-                              await refresh();
-                              navigate('my-work');
-                              toast('View removed');
-                            } catch (e) {
-                              toast((e as Error).message, 'error');
-                            }
-                          }}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      )}
-                    </nav>
-                  )}
+          <div className="page-scroll" ref={pageScroll}>
+            <ErrorBoundary
+              key={`${route.page}:${route.id}`}
+              resetKey={route.tab}
+              onRecover={() => void refresh().catch((e: Error) => toast(e.message, 'error'))}
+            >
+              <Suspense fallback={<div className="empty-state">Opening view…</div>}>
+                {route.page === 'settings' || route.page === 'account-settings' ? (
+                  <Settings
+                    key={`${data.user.id}:${route.page}`}
+                    section={route.tab}
+                    scope={route.page === 'account-settings' ? 'account' : 'workspace'}
+                  />
+                ) : route.page === 'people' ? (
+                  <People userId={route.id} />
+                ) : route.page === 'notifications' ? (
+                  <Notifications key={`${data.user.id}:${data.workspace?.id}`} tab={route.tab} />
+                ) : route.page === 'home' ? (
+                  <Home tab={route.tab} />
+                ) : itemPage ? (
+                  <ItemDetail
+                    key={route.itemId}
+                    id={route.itemId!}
+                    activityId={route.activityId}
+                    presentation="page"
+                    onClose={closeItem}
+                    initialAction={itemAction}
+                    onActionHandled={() => setItemAction(undefined)}
+                  />
+                ) : (
                   <div className="page-body">
                     {route.page === 'projects' ? (
                       route.tab === 'weekly' ? (
@@ -1011,15 +885,15 @@ export default function App() {
                       />
                     )}
                   </div>
-                </>
-              )}
-            </Suspense>
-          </ErrorBoundary>
+                )}
+              </Suspense>
+            </ErrorBoundary>
+          </div>
         </main>
       </div>
       <Suspense
         fallback={
-          <div className="toast" role="status">
+          <div className="loading-status" role="status">
             Opening editor…
           </div>
         }
@@ -1086,36 +960,7 @@ export default function App() {
           </Modal>
         )}
       </Suspense>
-      {message && (
-        <div
-          role={message.kind === 'error' ? 'alert' : 'status'}
-          className={`toast ${message.kind}`}
-        >
-          {message.kind === 'error' ? <AlertCircle size={17} /> : <Check size={17} />}
-          <span>{message.text}</span>
-          {message.action && (
-            <button
-              className="button small"
-              onClick={() => {
-                const action = message.action!;
-                setMessage(null);
-                void Promise.resolve()
-                  .then(action.onClick)
-                  .catch((e: Error) => toast(e.message, 'error'));
-              }}
-            >
-              {message.action.label}
-            </button>
-          )}
-          <button
-            className="icon-button"
-            aria-label="Dismiss notification"
-            onClick={() => setMessage(null)}
-          >
-            <X size={15} />
-          </button>
-        </div>
-      )}
+      <AppToaster hidden={presentingRoadmap} />
     </AppContext.Provider>
   );
 }

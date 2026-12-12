@@ -57,6 +57,37 @@ export function shortDate(value: string | null) {
     month: 'short',
   });
 }
+const monthNames = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const twoDigits = (value: number) => String(value).padStart(2, '0');
+/** A timestamp in the app's own format, the same in every engine: "11 Dec, 02:14" (24-hour), with the year when it is not this year. */
+export function shortDateTime(value: string | null, now = new Date()) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const year = date.getFullYear() === now.getFullYear() ? '' : ` ${date.getFullYear()}`;
+  return `${date.getDate()} ${monthNames[date.getMonth()].slice(0, 3)}${year}, ${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
+}
+/** The full date and time for tooltips: "Friday 11 December 2026, 02:14". */
+export function fullDateTime(value: string | null) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${weekdayNames[date.getDay()]} ${date.getDate()} ${monthNames[date.getMonth()]} ${date.getFullYear()}, ${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
+}
 export function today() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -83,6 +114,13 @@ export function itemSearchText(item: WorkItem) {
 }
 export function isOverdue(item: WorkItem) {
   return !!item.dueDate && item.dueDate < today() && !isDone(item);
+}
+/** Open items with a due date, soonest (and overdue) first: the "Coming up" lists. */
+export function upcomingItems(items: WorkItem[], limit: number) {
+  return items
+    .filter((item) => !isDone(item) && item.dueDate)
+    .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))
+    .slice(0, limit);
 }
 export function descendants(projects: Project[], id: string): Set<string> {
   const result = new Set([id]);
@@ -236,4 +274,27 @@ export function sortWorkItems(items: WorkItem[], filters: Record<string, string>
     }
     return a.position - b.position || b.createdAt.localeCompare(a.createdAt);
   });
+}
+
+/** Number of tag colours (`--tag-1` … `--tag-8` in tokens.css). */
+export const TAG_COLOR_COUNT = 8;
+/**
+ * A stable palette slot (1–8) for a tag name: FNV-1a over the trimmed, lower-cased name with a
+ * final avalanche step (short names otherwise cluster), so the same tag gets the same colour on
+ * every screen and for every user.
+ */
+export function tagColorIndex(name: string): number {
+  let hash = 0x811c9dc5;
+  for (const char of name.trim().toLowerCase()) {
+    hash ^= char.codePointAt(0)!;
+    hash = Math.imul(hash, 0x01000193);
+  }
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x85ebca6b);
+  hash ^= hash >>> 13;
+  return ((hash >>> 0) % TAG_COLOR_COUNT) + 1;
+}
+/** The CSS colour of a tag's dot. */
+export function tagColor(name: string): string {
+  return `var(--tag-${tagColorIndex(name)})`;
 }

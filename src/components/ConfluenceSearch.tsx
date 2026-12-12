@@ -182,9 +182,6 @@ export default function ConfluenceSearch({
           </div>
         ) : !connection ? (
           <div className="confluence-search-empty">
-            <span className="confluence-empty-icon">
-              <BookOpen size={25} />
-            </span>
             <h3>Connect your documentation</h3>
             <p>
               Search Confluence with your own account, preview pages, and link the useful ones to{' '}
@@ -200,7 +197,7 @@ export default function ConfluenceSearch({
             <p className="confluence-search-context">
               <BookOpen size={15} />
               <span>{new URL(connection.baseUrl).hostname}</span>
-              <span className="muted">· Your Confluence permissions</span>
+              <span className="muted">Your Confluence permissions</span>
             </p>
             <form className="confluence-search-form" onSubmit={search}>
               <div>
@@ -309,7 +306,16 @@ export default function ConfluenceSearch({
                                 <>
                                   {preview.updatedAt && (
                                     <time className="muted">
-                                      Updated {new Date(preview.updatedAt).toLocaleDateString()}
+                                      Updated{' '}
+                                      {new Date(preview.updatedAt).toLocaleDateString('en-GB', {
+                                        day: 'numeric',
+                                        month: 'short',
+                                        year:
+                                          new Date(preview.updatedAt).getFullYear() ===
+                                          new Date().getFullYear()
+                                            ? undefined
+                                            : 'numeric',
+                                      })}
                                     </time>
                                   )}
                                   <p>{preview.excerpt || 'This page has no text to preview.'}</p>

@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowRight, Check, LoaderCircle, LockKeyhole } from 'lucide-react';
+import { ArrowRight, LoaderCircle } from 'lucide-react';
 import { post } from '../lib/api';
 import { Brand } from './ui';
+import './auth.css';
 export default function Auth({
   setup,
   proxy = false,
@@ -49,12 +50,9 @@ export default function Auth({
   if (!setup && (proxy || mode !== 'local') && !recovery)
     return (
       <div className="auth-page">
-        <div className="auth-brand">
-          <Brand />
-        </div>
         <main className="auth-card">
-          <div className="auth-symbol">
-            <LockKeyhole size={23} />
+          <div className="auth-brand">
+            <Brand small />
           </div>
           <h1>Sign in to {installationName || 'Trestl'}</h1>
           <p>Use your organization’s sign-in to access this installation.</p>
@@ -66,10 +64,10 @@ export default function Auth({
                 : `/api/v1/auth/provider/start${window.location.pathname === '/cli-login' ? `?cli_code=${encodeURIComponent(new URLSearchParams(window.location.search).get('code') ?? '')}` : ''}`
             }
           >
-            {mode === 'google' ? 'Continue with Google' : 'Continue to sign in'}{' '}
-            <ArrowRight size={16} />
+            {mode === 'google' ? 'Continue with Google' : 'Continue to sign in'}
+            <ArrowRight size={15} aria-hidden="true" />
           </a>
-          <button className="profile-mode" onClick={() => setRecovery(true)}>
+          <button className="auth-secondary" onClick={() => setRecovery(true)}>
             Administrator recovery login
           </button>
         </main>
@@ -77,25 +75,18 @@ export default function Auth({
     );
   return (
     <div className="auth-page">
-      <div className="auth-brand">
-        <Brand />
-      </div>
       <main className="auth-card">
-        <div className="auth-symbol">
-          <LockKeyhole size={23} />
+        <div className="auth-brand">
+          <Brand small />
         </div>
         <h1>
           {invitationName
             ? `Join ${invitationName}`
             : creating
-              ? 'Set up your installation.'
-              : `Sign in to ${installationName || 'Trestl'}.`}
+              ? 'Set up your installation'
+              : `Sign in to ${installationName || 'Trestl'}`}
         </h1>
-        <p>
-          {creating
-            ? 'Give your installation a name and create its administrator account.'
-            : 'A calmer place to pick up where you left off.'}
-        </p>
+        {creating && <p>Give your installation a name and create its administrator account.</p>}
         <form onSubmit={submit}>
           {setup && (
             <label className="field">
@@ -168,21 +159,18 @@ export default function Auth({
             </div>
           )}
           <button disabled={busy} className="button primary auth-submit">
-            {busy ? <LoaderCircle size={17} className="spin" /> : null}
+            {busy && <LoaderCircle size={15} className="spin" aria-hidden="true" />}
             {creating ? 'Create installation' : 'Sign in'}
-            <ArrowRight size={16} />
           </button>
         </form>
-        <div className="auth-note">
-          <Check size={14} />
-          {setup
-            ? import.meta.env.VITE_TRESTL_DESKTOP === 'true'
+        {setup && (
+          <p className="auth-note">
+            {import.meta.env.VITE_TRESTL_DESKTOP === 'true'
               ? 'On your computer. Your data stays yours.'
-              : 'Self-hosted. Your data stays yours.'
-            : 'Built for the way you work.'}
-        </div>
+              : 'Self-hosted. Your data stays yours.'}
+          </p>
+        )}
       </main>
-      <div className="auth-footer">A steady place for work.</div>
     </div>
   );
 }

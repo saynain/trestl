@@ -29,12 +29,12 @@ export default function ProjectAccess({ project }: { project: Project }) {
             : `Workspace · ${summary}. View project members`
         }
         aria-haspopup="dialog"
+        title={isPrivate ? 'People with access' : 'Project members'}
         onClick={() => setOpen(true)}
       >
         {isPrivate ? <LockKeyhole size={12} /> : <Users size={12} />}
-        <span>
-          {isPrivate ? 'Private' : 'Workspace'} · {summary}
-        </span>
+        <span>{isPrivate ? 'Private' : 'Workspace'}</span>
+        <span className="project-access-count">{summary}</span>
         {!onlyYou && (
           <span className="project-access-avatars" aria-hidden="true">
             {members.slice(0, 3).map((member) => (
@@ -53,31 +53,33 @@ export default function ProjectAccess({ project }: { project: Project }) {
             <p>
               {isPrivate
                 ? `Only these people can access ${project.name}.`
-                : `These people are the project team for ${project.name}. Everyone in the workspace can access this project.`}
+                : `The project team for ${project.name}. Everyone in the workspace can access this project.`}
             </p>
-            <ul className="project-access-list">
-              {members.map((member) => (
-                <li key={member.id}>
-                  <Avatar user={member} size={32} />
-                  <div className="project-access-identity">
-                    <strong>
-                      {member.name}
-                      {member.id === data.user.id ? ' (you)' : ''}
-                    </strong>
-                    <span>{member.email}</span>
-                  </div>
-                  {member.id === project.ownerId && <span className="muted">Owner</span>}
-                </li>
-              ))}
-            </ul>
-            <p className="muted">
+          </div>
+          <ul className="project-access-list">
+            {members.map((member) => (
+              <li key={member.id}>
+                <Avatar user={member} size={24} />
+                <strong>
+                  {member.name}
+                  {member.id === data.user.id ? ' (you)' : ''}
+                </strong>
+                <span className="project-access-email">{member.email}</span>
+                {member.id === project.ownerId && (
+                  <span className="project-access-role">Owner</span>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="modal-footer">
+            <p className="modal-footer-note">
               {project.parentId && 'Parent project restrictions also apply. '}
               Individually private items remain private to their creators.
             </p>
             {project.ownerId === data.user.id && (
               <button
                 type="button"
-                className="button primary"
+                className="button lg"
                 onClick={() => {
                   setOpen(false);
                   editProject(project);

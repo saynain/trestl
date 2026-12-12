@@ -1,6 +1,7 @@
 import { downloadFile } from '../lib/download';
 import { useState, type FormEvent } from 'react';
-import { Upload } from 'lucide-react';
+import { ChevronRight, Upload } from 'lucide-react';
+import { Disclosure } from './Disclosure';
 import type { Project } from '../../shared/types';
 import type {
   ProjectImportOptions,
@@ -47,19 +48,18 @@ export function ExportProject({ project, onClose }: { project: Project; onClose:
           another Trestl installation.
         </p>
         <p>
-          Includes accessible work items, discussion, project updates, roadmaps, milestones, links,
-          relationships, and canvases. Private content you cannot access and references outside this
-          project tree are excluded.
+          Includes the work items, discussion, updates, roadmaps, milestones, links, relationships
+          and canvases you can access. Accounts, memberships and integration credentials are left
+          out.
         </p>
-        <p>
-          Accounts, memberships, and integration credentials are excluded. The file contains project
-          content, so share it only with people who should have access.
+        <p className="transfer-hint">
+          The file contains project content. Share it only with people who should have access.
         </p>
-        <div className="transfer-actions">
-          <button className="button" disabled={busy} onClick={() => onClose()}>
+        <div className="modal-footer transfer-actions">
+          <button className="button lg" disabled={busy} onClick={() => onClose()}>
             Cancel
           </button>
-          <button className="button primary" disabled={busy} onClick={() => void download()}>
+          <button className="button primary lg" disabled={busy} onClick={() => void download()}>
             {busy ? 'Preparing…' : 'Download project'}
           </button>
         </div>
@@ -78,6 +78,7 @@ export function ImportProject() {
   const [options, setOptions] = useState<ProjectImportOptions>();
   const [requestId, setRequestId] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
   const [fileName, setFileName] = useState('');
   // Preserve the exact request after submission so uncertain network responses can
   // be retried safely. A successful import remains recoverable if refresh fails.
@@ -160,6 +161,7 @@ export function ImportProject() {
       <button
         className="button new-item-button import-project-button"
         aria-label="Import project"
+        title="Import project"
         onClick={() => {
           if (!open && !submitted) reset();
           setOpen(true);
@@ -187,18 +189,28 @@ export function ImportProject() {
                 </p>
                 <label className="field">
                   Project file
-                  <input
-                    className="input"
-                    type="file"
-                    accept=".json,application/json"
-                    disabled={busy}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) void load(file);
-                    }}
-                  />
+                  {/* The native input stays for keyboard, screen readers and drop; it is drawn
+                      as a field with a button so no browser chrome shows. */}
+                  <span className={`transfer-file-picker ${busy ? 'is-disabled' : ''}`}>
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      disabled={busy}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void load(file);
+                      }}
+                    />
+                    <span className="button sm" aria-hidden="true">
+                      <Upload size={14} />
+                      Choose file
+                    </span>
+                    <span className="transfer-file-name" aria-hidden="true">
+                      {fileName || 'No file chosen'}
+                    </span>
+                  </span>
                 </label>
-                <small className="muted">
+                <small className="transfer-hint">
                   Choose a .trestl-project.json export, up to 32 MB. Installation exports and
                   database backups use different formats.
                 </small>
@@ -206,7 +218,7 @@ export function ImportProject() {
             )}
             {preview && options && (
               <>
-                <p className="muted">{fileName}</p>
+                <p className="transfer-file">{fileName}</p>
                 <div className="transfer-summary" aria-label="Import contents">
                   {Object.entries(preview.counts)
                     .filter(([key, count]) => count > 0 || key === 'projects' || key === 'items')
@@ -333,14 +345,24 @@ export function ImportProject() {
                       ))}
                     </>
                   )}
-                  <details className="transfer-notes">
-                    <summary>What changes during import</summary>
-                    <ul>
-                      {preview.warnings.map((warning) => (
-                        <li key={warning}>{warning}</li>
-                      ))}
-                    </ul>
-                  </details>
+                  <div className="transfer-notes">
+                    <button
+                      type="button"
+                      className="transfer-notes-toggle"
+                      aria-expanded={notesOpen}
+                      onClick={() => setNotesOpen(!notesOpen)}
+                    >
+                      <ChevronRight size={14} aria-hidden="true" />
+                      What changes during import
+                    </button>
+                    <Disclosure open={notesOpen}>
+                      <ul>
+                        {preview.warnings.map((warning) => (
+                          <li key={warning}>{warning}</li>
+                        ))}
+                      </ul>
+                    </Disclosure>
+                  </div>
                   <label className="check-field">
                     <input
                       type="checkbox"
@@ -358,24 +380,31 @@ export function ImportProject() {
               </p>
             )}
             {busy && (
-              <p role="status">{preview ? 'Importing project…' : 'Reading project file…'}</p>
+              <p className="transfer-hint" role="status">
+                {preview ? 'Importing project…' : 'Reading project file…'}
+              </p>
             )}
-            <div className="transfer-actions">
+            <div className="modal-footer transfer-actions">
+              {preview && !submitted && (
+                <button
+                  type="button"
+                  className="button ghost lg transfer-restart"
+                  disabled={busy}
+                  onClick={reset}
+                >
+                  Choose another file
+                </button>
+              )}
               <button
                 type="button"
-                className="button"
+                className="button lg"
                 disabled={busy}
                 onClick={() => setOpen(false)}
               >
                 Close
               </button>
-              {preview && !submitted && (
-                <button type="button" className="button" disabled={busy} onClick={reset}>
-                  Choose another file
-                </button>
-              )}
               {preview && (
-                <button className="button primary" type="submit" disabled={!confirmed || busy}>
+                <button className="button primary lg" type="submit" disabled={!confirmed || busy}>
                   {result
                     ? 'Open imported project'
                     : submitted

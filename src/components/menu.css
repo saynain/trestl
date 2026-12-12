@@ -1,0 +1,124 @@
+/* Menu (Menu.tsx): the menu primitive in the top layer, with submenus. */
+.menu-panel {
+  position: fixed;
+  inset: auto;
+  z-index: 1000;
+  display: none;
+  flex-direction: column;
+  min-width: 200px;
+  max-width: min(300px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  margin: 0;
+  padding: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font-size: var(--text-ui);
+  font-weight: 400;
+  line-height: var(--leading-ui);
+  text-align: left;
+  outline: none;
+}
+.menu-panel:popover-open,
+.menu-panel[data-exit] {
+  display: flex;
+}
+.menu-panel:popover-open {
+  animation: pop-in var(--dur-2) var(--ease-out);
+}
+.menu-panel.is-submenu {
+  min-width: 180px;
+  max-height: min(360px, calc(100dvh - 16px));
+}
+.menu-row {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
+  min-height: var(--row-menu);
+  padding: 0 8px;
+  border-radius: 5px;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: default;
+  outline: none;
+  user-select: none;
+}
+/* Hover and keyboard highlight are instant. */
+.menu-row[data-active] {
+  background: var(--surface-hover);
+}
+.menu-row[aria-disabled='true'] {
+  color: var(--faint);
+}
+.menu-row[aria-disabled='true'] .menu-row-icon {
+  opacity: 0.5;
+}
+.menu-row.is-danger,
+.menu-row.is-danger .menu-row-icon {
+  color: var(--danger);
+}
+.menu-row-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.menu-row-icon > svg:not(.status-icon svg, .priority-icon svg) {
+  width: 15px;
+  height: 15px;
+}
+.menu-row-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menu-row-hint {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+}
+.menu-row kbd {
+  margin-left: auto;
+}
+.menu-row-check {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--text);
+}
+.menu-row-chevron {
+  flex-shrink: 0;
+  margin-left: auto;
+  margin-right: -2px;
+  color: var(--faint);
+}
+.menu-row[data-active] .menu-row-chevron {
+  color: var(--muted);
+}
+.menu-label {
+  padding: 6px 8px 2px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: var(--leading-xs);
+}
+.menu-panel .menu-separator {
+  flex-shrink: 0;
+}
+@media (max-width: 760px) {
+  .menu-row {
+    min-height: 36px;
+  }
+}

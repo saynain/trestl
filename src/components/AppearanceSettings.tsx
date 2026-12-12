@@ -1,8 +1,10 @@
 import { downloadFile } from '../lib/download';
 import ThemeColorEditor from './ThemeColorEditor';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Disclosure } from './Disclosure';
 import {
   Check,
+  ChevronRight,
   Copy,
   Download,
   Monitor,
@@ -38,6 +40,7 @@ export default function AppearanceSettings() {
   const [preferences, setPreferences] = useState(() => readAppearance(data.user));
   const [draft, setDraft] = useState<{ json: string; originalId?: string } | null>(null);
   const [error, setError] = useState('');
+  const [advanced, setAdvanced] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLDivElement>(null);
   useEffect(() => watchAppearance(data.user, setPreferences), [data.user.id]);
@@ -117,198 +120,240 @@ export default function AppearanceSettings() {
   }
   const library: (ThemeDefinition | null)[] = [null, ...builtInThemes, ...preferences.custom];
   return (
-    <section className="settings-section appearance-settings">
-      <h2>Colors &amp; themes</h2>
-      <p>
-        Make room for your kind of focus. Saved for your profile{' '}
-        {import.meta.env.VITE_TRESTL_DESKTOP === 'true' ? 'on this computer' : 'in this browser'}.
-      </p>
-      <h3>Color scheme</h3>
-      <div className="appearance-modes" role="group" aria-label="Color scheme">
-        {modes.map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={preferences.mode === id}
-            onClick={() => update({ ...preferences, mode: id })}
-            className="appearance-mode"
-          >
-            <span className={`appearance-scene ${id}`} aria-hidden="true">
-              <i />
-              <span>
-                <b />
-                <b />
-                <b />
-                <em />
-              </span>
-            </span>
-            <span className="appearance-mode-label">
-              <Icon size={14} />
-              {label}
-              {preferences.mode === id && <Check size={14} />}
-            </span>
-          </button>
-        ))}
-      </div>
-      <div className="appearance-library-heading">
-        <h3>Themes</h3>
-        <div>
-          <button className="button" onClick={() => edit(builtInThemes[0], true)}>
-            <Plus size={13} />
-            Create theme
-          </button>
-          <button className="button" onClick={() => input.current?.click()}>
-            <Upload size={13} />
-            Add theme
-          </button>
-          <input
-            ref={input}
-            type="file"
-            accept=".json,application/json"
-            hidden
-            aria-label="Import theme JSON"
-            onChange={(e) => void importFile(e.target.files?.[0])}
-          />
-        </div>
-      </div>
-      <div className="appearance-library">
-        {library.map((theme) => {
-          const id = theme?.id ?? 'trestl';
-          const label = theme?.label ?? 'Trestl';
-          const selected = preferences.light === id || preferences.dark === id;
-          const custom = preferences.custom.some((t) => t.id === id);
-          return (
-            <div className={`appearance-card ${selected ? 'selected' : ''}`} key={id}>
-              <div className="appearance-swatches">
-                {(['light', 'dark'] as const).map((mode) => {
-                  const colors = theme && getThemeColorsForAppearance(theme, mode);
-                  if (theme && !colors) return null;
-                  const style = {
-                    '--orb-bg': colors?.canvas ?? (mode === 'light' ? '#fdfcf9' : '#191c20'),
-                    '--orb-accent': colors?.accent ?? (mode === 'light' ? '#b84a29' : '#ee9877'),
-                    '--orb-text': colors?.text ?? (mode === 'light' ? '#242824' : '#e4e7eb'),
-                  } as CSSProperties;
-                  return (
-                    <button
-                      key={mode}
-                      style={style}
-                      className={`appearance-orb ${mode}`}
-                      title={`Use ${label} ${mode} mode`}
-                      aria-label={`Use ${label} ${mode} mode`}
-                      aria-pressed={preferences[mode] === id}
-                      onClick={() => select(id, mode)}
-                    >
-                      {preferences[mode] === id && <Check size={10} />}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="appearance-card-footer">
-                <button
-                  className="appearance-theme-name"
-                  aria-label={`Use ${label} theme`}
-                  aria-pressed={selected}
-                  onClick={() => select(id)}
-                >
-                  {label}
-                </button>
-                {theme && (
-                  <div className="appearance-card-actions">
-                    {custom && (
-                      <button
-                        aria-label={`Edit ${label}`}
-                        title="Edit theme"
-                        onClick={() => edit(theme)}
-                      >
-                        <Pencil size={12} />
-                      </button>
-                    )}
-                    <button
-                      aria-label={`Duplicate ${label}`}
-                      title="Duplicate theme"
-                      onClick={() => edit(theme, true)}
-                    >
-                      <Copy size={12} />
-                    </button>
-                    {custom && (
-                      <>
-                        <button
-                          aria-label={`Export ${label}`}
-                          title="Export theme"
-                          onClick={() => download(theme)}
-                        >
-                          <Download size={12} />
-                        </button>
-                        <button
-                          aria-label={`Delete ${label}`}
-                          title="Delete theme"
-                          onClick={() => remove(theme)}
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </>
-                    )}
-                  </div>
+    <div className="appearance-settings">
+      <section className="settings-section">
+        <h2>Color scheme</h2>
+        <div className="appearance-modes" role="group" aria-label="Color scheme">
+          {modes.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={preferences.mode === id}
+              onClick={() => update({ ...preferences, mode: id })}
+              className="appearance-mode"
+            >
+              {id === 'system' ? (
+                // Two whole scenes split down the middle, so frame, panel and lines change
+                // scheme at the same x.
+                <span className="appearance-scene system" aria-hidden="true">
+                  <Scene mode="light" />
+                  <Scene mode="dark" />
+                </span>
+              ) : (
+                <Scene mode={id} />
+              )}
+              <span className="appearance-mode-label">
+                <Icon size={14} aria-hidden="true" />
+                {label}
+                {preferences.mode === id && (
+                  <Check className="appearance-check" size={14} aria-hidden="true" />
                 )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      <p className="settings-helper">
-        Choose a theme name for both modes, or a swatch for just light or dark. System follows your
-        device.
-      </p>
-      {error && (
-        <div className="settings-error" role="alert">
-          {error}
+              </span>
+            </button>
+          ))}
         </div>
-      )}
-      {draft && (
-        <div className="appearance-editor" ref={editor}>
-          <h3>{draft.originalId ? 'Edit theme' : 'Create theme'}</h3>
-          <p className="settings-helper">
-            Choose colors for each appearance. Use hex, RGB, HSL, or OKLCH values.
-          </p>
-          <ThemeColorEditor json={draft.json} onChange={(json) => setDraft({ ...draft, json })} />
-          <details className="theme-advanced">
-            <summary>Advanced · edit all color roles</summary>
-            <label className="field">
-              Theme JSON
-              <textarea
-                className="input"
-                aria-label="Theme JSON"
-                spellCheck={false}
-                value={draft.json}
-                onChange={(e) => setDraft({ ...draft, json: e.target.value })}
-              />
-            </label>
-          </details>
-          <div className="settings-form-actions">
-            <button
-              className="button"
-              onClick={() => {
-                setDraft(null);
-                setError('');
-              }}
-            >
-              Cancel
+      </section>
+      <section className="settings-section">
+        <div className="settings-section-header">
+          <div>
+            <h2>Themes</h2>
+            <p>Choose a theme for both modes, or a swatch for just light or dark.</p>
+          </div>
+          <div className="appearance-library-actions">
+            <button className="button" onClick={() => edit(builtInThemes[0], true)}>
+              <Plus size={15} />
+              Create theme
             </button>
-            <button
-              className="button primary"
-              onClick={() => {
-                try {
-                  install(parseThemeFile(JSON.parse(draft.json)), draft.originalId);
-                } catch (e) {
-                  setError(e instanceof Error ? e.message : 'Invalid theme.');
-                }
-              }}
-            >
-              Save theme
+            <button className="button" onClick={() => input.current?.click()}>
+              <Upload size={15} />
+              Add theme
             </button>
+            <input
+              ref={input}
+              type="file"
+              accept=".json,application/json"
+              hidden
+              aria-label="Import theme JSON"
+              onChange={(e) => void importFile(e.target.files?.[0])}
+            />
           </div>
         </div>
-      )}
-    </section>
+        <div className="appearance-library">
+          {library.map((theme) => {
+            const id = theme?.id ?? 'trestl';
+            const label = theme?.label ?? 'Trestl';
+            const selected = preferences.light === id || preferences.dark === id;
+            const custom = preferences.custom.some((t) => t.id === id);
+            return (
+              <div className={`appearance-card ${selected ? 'selected' : ''}`} key={id}>
+                <div className="appearance-swatches">
+                  {(['light', 'dark'] as const).map((mode) => {
+                    const colors = theme && getThemeColorsForAppearance(theme, mode);
+                    if (theme && !colors) return null;
+                    const style = {
+                      '--swatch-bg': colors?.canvas ?? (mode === 'light' ? '#ffffff' : '#15161a'),
+                      '--swatch-frame':
+                        colors?.sidebar ?? (mode === 'light' ? '#f1f2f4' : '#0e0f11'),
+                      '--swatch-accent':
+                        colors?.accent ?? (mode === 'light' ? '#c2502c' : '#e8805a'),
+                      '--swatch-text': colors?.text ?? (mode === 'light' ? '#16181d' : '#e8eaed'),
+                    } as CSSProperties;
+                    return (
+                      <button
+                        key={mode}
+                        style={style}
+                        className={`appearance-swatch ${mode}`}
+                        title={`Use ${label} ${mode} mode`}
+                        aria-label={`Use ${label} ${mode} mode`}
+                        aria-pressed={preferences[mode] === id}
+                        onClick={() => select(id, mode)}
+                      >
+                        <i />
+                        <span>
+                          <b />
+                          <b />
+                          <em />
+                        </span>
+                        {preferences[mode] === id && (
+                          <Check className="appearance-swatch-check" size={10} strokeWidth={3} />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="appearance-card-footer">
+                  <button
+                    className="appearance-theme-name"
+                    aria-label={`Use ${label} theme`}
+                    aria-pressed={selected}
+                    onClick={() => select(id)}
+                  >
+                    {label}
+                  </button>
+                  {theme && (
+                    <div className="appearance-card-actions">
+                      {custom && (
+                        <button
+                          className="icon-button sm"
+                          aria-label={`Edit ${label}`}
+                          title="Edit theme"
+                          onClick={() => edit(theme)}
+                        >
+                          <Pencil size={13} />
+                        </button>
+                      )}
+                      <button
+                        className="icon-button sm"
+                        aria-label={`Duplicate ${label}`}
+                        title="Duplicate theme"
+                        onClick={() => edit(theme, true)}
+                      >
+                        <Copy size={13} />
+                      </button>
+                      {custom && (
+                        <>
+                          <button
+                            className="icon-button sm"
+                            aria-label={`Export ${label}`}
+                            title="Export theme"
+                            onClick={() => download(theme)}
+                          >
+                            <Download size={13} />
+                          </button>
+                          <button
+                            className="icon-button sm"
+                            aria-label={`Delete ${label}`}
+                            title="Delete theme"
+                            onClick={() => remove(theme)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {error && (
+          <div className="settings-error" role="alert">
+            {error}
+          </div>
+        )}
+        {draft && (
+          <div className="appearance-editor" ref={editor}>
+            <div className="appearance-editor-header">
+              <h3>{draft.originalId ? 'Edit theme' : 'Create theme'}</h3>
+              <p className="settings-helper">
+                Choose colors for each appearance. Use hex, RGB, HSL, or OKLCH values.
+              </p>
+            </div>
+            <ThemeColorEditor json={draft.json} onChange={(json) => setDraft({ ...draft, json })} />
+            <div className="theme-advanced">
+              <button
+                type="button"
+                className="theme-advanced-toggle"
+                aria-expanded={advanced}
+                onClick={() => setAdvanced(!advanced)}
+              >
+                <ChevronRight size={14} aria-hidden="true" />
+                Advanced: edit all color roles
+              </button>
+              <Disclosure open={advanced}>
+                <label className="field">
+                  Theme JSON
+                  <textarea
+                    className="input"
+                    aria-label="Theme JSON"
+                    spellCheck={false}
+                    value={draft.json}
+                    onChange={(e) => setDraft({ ...draft, json: e.target.value })}
+                  />
+                </label>
+              </Disclosure>
+            </div>
+            <div className="settings-form-actions">
+              <button
+                className="button"
+                onClick={() => {
+                  setDraft(null);
+                  setError('');
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                className="button primary"
+                onClick={() => {
+                  try {
+                    install(parseThemeFile(JSON.parse(draft.json)), draft.originalId);
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : 'Invalid theme.');
+                  }
+                }}
+              >
+                Save theme
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Scene({ mode }: { mode: 'light' | 'dark' }) {
+  return (
+    <span className={`appearance-scene ${mode}`} aria-hidden="true">
+      <i />
+      <span>
+        <b />
+        <b />
+        <b />
+        <em />
+      </span>
+    </span>
   );
 }

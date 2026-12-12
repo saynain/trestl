@@ -1,12 +1,13 @@
 import { MentionTextarea } from './MentionTextarea';
 import { Select } from './Select';
-import { useState, type FormEvent } from 'react';
-import { Lock, FolderTree } from 'lucide-react';
+import { DateField } from './DateField';
+import { useRef, useState, type FormEvent } from 'react';
+import { ArrowRight, Lock, FolderTree } from 'lucide-react';
 import type { Project, Visibility } from '../../shared/types';
 import { patch, post } from '../lib/api';
 import { useApp } from '../lib/context';
 import { descendants, navigate } from '../lib/model';
-import { Avatar, Modal } from './ui';
+import { Avatar, Modal, useAutoGrow } from './ui';
 import './item.css';
 const colors = ['#34775a', '#537ba6', '#9470b0', '#bb8550', '#b46e79', '#5b9193', '#657280'];
 export default function ProjectForm({
@@ -41,6 +42,8 @@ export default function ProjectForm({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const formRef = useRef<HTMLFormElement>(null);
+  useAutoGrow(formRef, 'textarea.project-description-input', description);
   const excluded = project ? descendants(data.projects, project.id) : new Set<string>();
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -86,19 +89,24 @@ export default function ProjectForm({
     <Modal
       title={project ? 'Edit project' : parentId ? 'New subproject' : 'New project'}
       onClose={onClose}
+      className="project-form-dialog"
     >
-      <form className="project-form" onSubmit={submit}>
-        <div className="project-form-identity">
-          <div className="project-form-symbol" style={{ background: color }}>
-            <FolderTree size={25} />
-          </div>
-          <label className="field">
-            Project name
+      <form ref={formRef} className="project-form" onSubmit={submit}>
+        <div className="project-form-body">
+          <div className="project-form-identity">
+            <div
+              className="project-form-symbol"
+              style={{ background: `${color}24`, color }}
+              aria-hidden="true"
+            >
+              <FolderTree size={18} />
+            </div>
             <input
               autoFocus
               required
-              className="input"
-              placeholder="e.g. Kubernetes Platform"
+              className="project-name-input"
+              aria-label="Project name"
+              placeholder="Project name"
               value={name}
               onChange={(e) => {
                 setName(e.target.value);
@@ -117,229 +125,239 @@ export default function ProjectForm({
               }}
               maxLength={160}
             />
-          </label>
-        </div>
-        <div className="project-colors" role="group" aria-label="Project color">
-          {colors.map((c) => (
-            <button
-              key={c}
-              type="button"
-              title={c}
-              aria-label={`Use ${c}`}
-              aria-pressed={c === color}
-              className={c === color ? 'selected' : ''}
-              style={{ background: c }}
-              onClick={() => setColor(c)}
-            />
-          ))}
-        </div>
-        <label className="field">
-          Description
+          </div>
           <MentionTextarea
             kinds={['canvas']}
             projectId={project?.id ?? parentId}
-            className="input"
-            rows={5}
+            className="project-description-input"
+            rows={3}
+            aria-label="Description"
             aria-describedby="project-description-hint"
             placeholder="What is this project about?"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
-          <small id="project-description-hint" className="muted">
+          <span id="project-description-hint" className="sr-only">
             Markdown supported
-          </small>
-        </label>
-        <div className="project-form-grid">
-          <label className="field">
-            Identifier prefix
-            <input
-              className="input"
-              placeholder="e.g. K8S"
-              required
-              pattern="[A-Z][A-Z0-9]{1,9}"
-              title="2–10 letters or digits, starting with a letter"
-              value={key}
-              onChange={(e) => {
-                setKeyEdited(true);
-                setKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
-              }}
-              maxLength={10}
-            />
-          </label>
-          <label className="field">
-            Parent project
-            <Select className="select" value={parent} onChange={(e) => setParent(e.target.value)}>
-              <option value="">No parent · top level</option>
-              {data.projects
-                .filter((p) => !excluded.has(p.id) && p.status !== 'archived')
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
+          </span>
+          <div className="project-form-rows">
+            <div className="project-form-row">
+              <span className="project-form-label" id="project-color-label">
+                Color
+              </span>
+              <div className="project-colors" role="group" aria-labelledby="project-color-label">
+                {colors.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    title={c}
+                    aria-label={`Use ${c}`}
+                    aria-pressed={c === color}
+                    className={c === color ? 'selected' : ''}
+                    style={{ background: c }}
+                    onClick={() => setColor(c)}
+                  />
                 ))}
-            </Select>
-          </label>
-        </div>
-        <fieldset className="lifecycle-options">
-          <legend>Lifecycle</legend>
-          <label className={lifecycle === 'ongoing' ? 'selected' : ''}>
-            <input
-              type="radio"
-              name="lifecycle"
-              value="ongoing"
-              checked={lifecycle === 'ongoing'}
-              onChange={() => setLifecycle('ongoing')}
-            />
-            <span>
-              <strong>Ongoing</strong>
-              <small>Teams, platforms, and responsibilities</small>
-            </span>
-          </label>
-          <label className={lifecycle === 'fixed' ? 'selected' : ''}>
-            <input
-              type="radio"
-              name="lifecycle"
-              value="fixed"
-              checked={lifecycle === 'fixed'}
-              onChange={() => setLifecycle('fixed')}
-            />
-            <span>
-              <strong>Time-bound</strong>
-              <small>Initiatives with a beginning and an end</small>
-            </span>
-          </label>
-        </fieldset>
-        <div className="project-form-grid">
-          <label className="field">
-            Start date <span className="muted">(optional)</span>
-            <input
-              type="date"
-              name="startDate"
-              className="input"
-              value={startDate}
-              onInput={(e) => setStartDate(e.currentTarget.value)}
-              onChange={(e) => setStartDate(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            {lifecycle === 'ongoing' ? 'Target date' : 'End date'}{' '}
-            <span className="muted">(optional)</span>
-            <input
-              type="date"
-              name="dueDate"
-              className="input"
-              value={dueDate}
-              min={startDate || undefined}
-              onInput={(e) => setDueDate(e.currentTarget.value)}
-              onChange={(e) => setDueDate(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            Visibility
-            <Select
-              className="select"
-              value={visibility}
-              disabled={!canManageAccess}
-              onChange={(e) => setVisibility(e.target.value as Visibility)}
-            >
-              <option value="workspace">Workspace</option>
-              <option value="private">Private</option>
-            </Select>
-          </label>
-          <label className="field">
-            Status
-            <Select
-              className="select"
-              value={status}
-              onChange={(e) => setStatus(e.target.value as Project['status'])}
-            >
-              <option value="active">Active</option>
-              <option value="planned">Planned</option>
-              <option value="completed">Completed</option>
-              <option value="archived">Archived</option>
-            </Select>
-          </label>
-        </div>
-        <fieldset className="project-access">
-          <legend>Project members</legend>
-          <div className="project-access-person">
-            <Avatar user={owner} />
-            <span className="project-access-name">{owner?.name ?? 'Project owner'}</span>
-            <span className="muted">Owner · always included</span>
-          </div>
-          {canManageAccess && members.length > 0 && (
-            <input
-              className="input"
-              type="search"
-              aria-label="Search workspace members"
-              placeholder="Search workspace members…"
-              value={memberSearch}
-              onChange={(event) => setMemberSearch(event.target.value)}
-            />
-          )}
-          <div className="project-access-members">
-            {(canManageAccess
-              ? matchingMembers
-              : members.filter((user) => memberIds.includes(user.id))
-            ).map((user) => (
-              <label key={user.id} className="project-access-person">
-                <input
-                  type="checkbox"
-                  aria-label={`Include ${user.name} as a project member`}
-                  checked={memberIds.includes(user.id)}
-                  disabled={!canManageAccess}
-                  onChange={(event) =>
-                    setMemberIds((current) =>
-                      event.target.checked
-                        ? [...current, user.id]
-                        : current.filter((id) => id !== user.id),
-                    )
-                  }
+              </div>
+            </div>
+            <label className="project-form-row">
+              <span className="project-form-label">Identifier</span>
+              <input
+                className="input project-key-input"
+                aria-label="Identifier prefix"
+                placeholder="e.g. K8S"
+                required
+                pattern="[A-Z][A-Z0-9]{1,9}"
+                title="2–10 letters or digits, starting with a letter"
+                value={key}
+                onChange={(e) => {
+                  setKeyEdited(true);
+                  setKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+                }}
+                maxLength={10}
+              />
+            </label>
+            <label className="project-form-row">
+              <span className="project-form-label">Parent</span>
+              <Select
+                aria-label="Parent project"
+                value={parent}
+                onChange={(e) => setParent(e.target.value)}
+              >
+                <option value="">No parent</option>
+                {data.projects
+                  .filter((p) => !excluded.has(p.id) && p.status !== 'archived')
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+              </Select>
+            </label>
+            <fieldset className="project-form-row lifecycle-options">
+              <legend className="project-form-label">Lifecycle</legend>
+              <div className="segmented">
+                <label
+                  className={lifecycle === 'ongoing' ? 'active' : ''}
+                  title="Teams, platforms, and responsibilities"
+                >
+                  <input
+                    type="radio"
+                    name="lifecycle"
+                    value="ongoing"
+                    checked={lifecycle === 'ongoing'}
+                    onChange={() => setLifecycle('ongoing')}
+                  />
+                  Ongoing
+                </label>
+                <label
+                  className={lifecycle === 'fixed' ? 'active' : ''}
+                  title="Initiatives with a beginning and an end"
+                >
+                  <input
+                    type="radio"
+                    name="lifecycle"
+                    value="fixed"
+                    checked={lifecycle === 'fixed'}
+                    onChange={() => setLifecycle('fixed')}
+                  />
+                  Time-bound
+                </label>
+              </div>
+            </fieldset>
+            <div className="project-form-row">
+              <span className="project-form-label">Dates</span>
+              <div className="project-form-dates">
+                <DateField
+                  name="startDate"
+                  aria-label="Start date"
+                  placeholder="Start date"
+                  value={startDate}
+                  rangeStart={startDate}
+                  rangeEnd={dueDate}
+                  onChange={setStartDate}
                 />
-                <Avatar user={user} />
-                <span className="project-access-name">
-                  {user.name}
-                  <small>{user.email}</small>
-                </span>
-              </label>
-            ))}
-            {canManageAccess && matchingMembers.length === 0 && (
-              <p className="muted">
-                {members.length
-                  ? 'No members match your search.'
-                  : 'No other workspace members yet.'}
+                <ArrowRight className="project-form-arrow" size={13} aria-hidden="true" />
+                <DateField
+                  name="dueDate"
+                  aria-label={lifecycle === 'ongoing' ? 'Target date' : 'End date'}
+                  placeholder={lifecycle === 'ongoing' ? 'Target date' : 'End date'}
+                  value={dueDate}
+                  min={startDate || undefined}
+                  rangeStart={startDate}
+                  rangeEnd={dueDate}
+                  onChange={setDueDate}
+                />
+              </div>
+            </div>
+            <label className="project-form-row">
+              <span className="project-form-label">Status</span>
+              <Select
+                aria-label="Status"
+                value={status}
+                onChange={(e) => setStatus(e.target.value as Project['status'])}
+              >
+                <option value="active">Active</option>
+                <option value="planned">Planned</option>
+                <option value="completed">Completed</option>
+                <option value="archived">Archived</option>
+              </Select>
+            </label>
+            <label className="project-form-row">
+              <span className="project-form-label">Visibility</span>
+              <Select
+                aria-label="Visibility"
+                value={visibility}
+                disabled={!canManageAccess}
+                onChange={(e) => setVisibility(e.target.value as Visibility)}
+              >
+                <option value="workspace">Workspace</option>
+                <option value="private">Private</option>
+              </Select>
+            </label>
+          </div>
+          <fieldset className="project-form-members">
+            <legend>Members</legend>
+            {canManageAccess && members.length > 0 && (
+              <input
+                className="input project-members-search"
+                type="search"
+                aria-label="Search workspace members"
+                placeholder="Search workspace members…"
+                value={memberSearch}
+                onChange={(event) => setMemberSearch(event.target.value)}
+              />
+            )}
+            <div className="project-members">
+              <div className="project-member">
+                <span className="project-member-check" aria-hidden="true" />
+                <Avatar user={owner} size={20} />
+                <span className="project-member-name">{owner?.name ?? 'Project owner'}</span>
+                <span className="project-member-role">Owner</span>
+              </div>
+              {(canManageAccess
+                ? matchingMembers
+                : members.filter((user) => memberIds.includes(user.id))
+              ).map((user) => (
+                <label key={user.id} className="project-member">
+                  <input
+                    type="checkbox"
+                    aria-label={`Include ${user.name} as a project member`}
+                    checked={memberIds.includes(user.id)}
+                    disabled={!canManageAccess}
+                    onChange={(event) =>
+                      setMemberIds((current) =>
+                        event.target.checked
+                          ? [...current, user.id]
+                          : current.filter((id) => id !== user.id),
+                      )
+                    }
+                  />
+                  <Avatar user={user} size={20} />
+                  <span className="project-member-name">{user.name}</span>
+                  <span className="project-member-email">{user.email}</span>
+                </label>
+              ))}
+              {canManageAccess && matchingMembers.length === 0 && (
+                <p className="project-members-empty">
+                  {members.length
+                    ? 'No members match your search.'
+                    : 'No other workspace members yet.'}
+                </p>
+              )}
+            </div>
+            <p className="privacy-hint" aria-live="polite">
+              {visibility === 'private' && <Lock size={12} />}
+              {visibility === 'private'
+                ? 'Only the owner and selected members can access this project.'
+                : 'Everyone in the workspace can access this project. Members identify the project team.'}
+            </p>
+            {!canManageAccess && (
+              <p className="privacy-hint">
+                Only the owner can change visibility and project members.
               </p>
             )}
-          </div>
-          <p className="privacy-hint" aria-live="polite">
-            {visibility === 'private' && <Lock size={13} />}
-            {visibility === 'private'
-              ? 'Only the owner and selected members can access this project.'
-              : 'Everyone in the workspace can access this project. Members identify the project team.'}
-          </p>
-          {!canManageAccess && (
-            <p className="privacy-hint">
-              Only the owner can change visibility and project members.
-            </p>
+            {parent && (
+              <p className="privacy-hint">
+                People also need access to the parent project. Private items remain private to their
+                creators.
+              </p>
+            )}
+          </fieldset>
+          {error && (
+            <div className="form-error" role="alert">
+              {error}
+            </div>
           )}
-          {parent && (
-            <p className="privacy-hint">
-              People also need access to the parent project. Private items remain private to their
-              creators.
-            </p>
-          )}
-        </fieldset>
-        {error && (
-          <div className="form-error" role="alert">
-            {error}
-          </div>
-        )}
-        <footer className="item-form-footer">
-          <span className="muted">Repositories can be connected later.</span>
-          <button type="button" className="button ghost" onClick={onClose}>
+        </div>
+        <footer className="modal-footer item-form-footer">
+          <span className="modal-footer-note item-form-hint">
+            Repositories can be connected later.
+          </span>
+          <button type="button" className="button ghost lg" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="button primary" disabled={saving || !name.trim()}>
+          <button type="submit" className="button primary lg" disabled={saving || !name.trim()}>
             {saving ? 'Saving…' : project ? 'Save changes' : 'Create project'}
           </button>
         </footer>

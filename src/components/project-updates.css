@@ -1,210 +1,438 @@
+/* Project updates: health status, the latest update and its history, the composer, weekly review. */
 .project-health {
+  --health-color: var(--faint);
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--text-sm, 12px);
-  font-weight: 600;
-  border-radius: 20px;
-  padding: 4px 9px;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 500;
   white-space: nowrap;
-  background: var(--surface);
+}
+.project-health-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--health-color);
 }
 .project-health.on_track {
-  color: #32835c;
-  background: color-mix(in srgb, #32835c 12%, var(--bg));
+  --health-color: var(--success);
 }
 .project-health.at_risk {
-  color: #a67419;
-  background: color-mix(in srgb, #a67419 12%, var(--bg));
+  --health-color: var(--warning);
 }
 .project-health.off_track {
-  color: #cf5952;
-  background: color-mix(in srgb, #cf5952 12%, var(--bg));
+  --health-color: var(--danger);
 }
 .project-health.unknown {
   color: var(--muted);
+}
+.project-health.unknown .project-health-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--faint);
 }
 .project-update-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 12px;
+  margin-bottom: 8px;
   color: var(--muted);
-  font-size: var(--text-sm, 12px);
-  margin: 12px 0 18px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.project-update-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+}
+.project-update-meta time {
+  font-variant-numeric: tabular-nums;
 }
 .update-stale {
-  color: #a67419;
+  color: var(--warning);
+  font-weight: 500;
 }
-.project-update-input {
-  min-height: 190px;
-  resize: vertical;
-}
-.project-updates-section {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 22px !important;
-  margin-bottom: 26px;
+.project-updates-section .item-markdown,
+.review-project-body .item-markdown {
+  color: var(--text);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
 }
 .update-history {
-  margin-top: 20px;
-  color: var(--muted);
-  font-size: var(--text-ui, 13px);
+  margin-top: 12px;
+}
+/* Disclosure bodies animate their height (toggleDetails); flow-root keeps child margins
+   inside so nothing jumps when clipping starts or ends. */
+.details-body {
+  display: flow-root;
 }
 .update-history summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--control-sm);
+  padding: 0 8px 0 4px;
+  margin-left: -6px;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
   cursor: pointer;
+  list-style: none;
 }
-.update-history article {
-  border-top: 1px solid var(--border);
-  margin-top: 18px;
-  padding-top: 6px;
+.update-history summary::-webkit-details-marker {
+  display: none;
+}
+.update-history summary > svg {
+  color: var(--faint);
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.update-history[open]:not([data-closing]) summary > svg {
+  transform: rotate(90deg);
+}
+.update-history summary:hover {
+  background: var(--surface-hover);
   color: var(--text);
 }
+.update-history article {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+/* Composer */
+/* A weekly update is a few short paragraphs; the box is sized for that. */
+.field .project-update-input {
+  min-height: 160px;
+  resize: vertical;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+.project-update-note {
+  color: var(--muted);
+  font-size: var(--text-sm) !important;
+  line-height: var(--leading-sm) !important;
+}
+.project-update-actions {
+  padding-top: 4px;
+}
+.project-update-hint {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* Weekly review: a centred column (.page-column.is-mid) for long update text. The search and
+   health filter row (.column-toolbar), the summary and the project sections all stay within it;
+   sections are separated by hairlines as wide as the column. */
 .weekly-review {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 28px 36px 60px;
+  min-width: 0;
 }
-.review-filters {
+.review-toolbar {
+  justify-content: flex-start;
+}
+/* Borderless until focused: its icon, not its box, sits on the row edge. */
+.review-search {
+  margin-left: -9px;
   display: flex;
-  gap: 12px;
-  margin: 24px 0;
+  align-items: center;
+  gap: 8px;
+  width: min(280px, 40%);
+  height: var(--control);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--muted);
 }
-.review-filters > .input {
-  max-width: 340px;
+.review-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
-.review-projects {
-  display: grid;
-  gap: 16px;
+.review-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-ui);
+}
+.review-search input:focus {
+  outline: none;
+  box-shadow: none;
+  border-color: transparent !important;
+}
+.review-summary {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .review-project {
   min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 22px 24px;
-  background: var(--bg);
+  /* The project tile sits on the column's left edge. */
+  padding: 4px 0 20px;
+  border-bottom: 1px solid var(--border);
+}
+.review-project:last-child {
+  border-bottom: 0;
 }
 .review-project-heading {
   display: flex;
-  gap: 16px;
-  justify-content: space-between;
   align-items: center;
+  gap: 16px;
+  height: 48px;
 }
 .review-project-name {
   display: flex;
   align-items: center;
-  text-align: left;
-  gap: 12px;
+  flex: 1;
+  gap: 8px;
   min-width: 0;
+  height: 32px;
+  padding: 0;
+  text-align: left;
 }
 .review-project-name strong {
-  font-size: var(--text-body, 14px);
-  overflow-wrap: anywhere;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-ui);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-project-name:hover strong {
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+.review-project-name code {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
 }
 .review-project-name small {
-  display: block;
+  min-width: 0;
+  overflow: hidden;
   color: var(--muted);
-  font-size: var(--text-sm, 12px);
-  margin-top: 4px;
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .review-project-facts {
   display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
   color: var(--muted);
-  font-size: var(--text-sm, 12px);
-  margin: 16px 0;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.review-no-update {
-  font-size: var(--text-ui, 13px);
+.review-project-facts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
-.review-evidence {
-  margin-top: 18px;
+.review-project-facts > span + span {
+  justify-content: flex-end;
+  min-width: 56px;
 }
-.review-evidence-heading {
+.review-project-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 4px;
+  flex-shrink: 0;
 }
-.review-evidence-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
-  align-items: start;
+.review-project-body {
+  padding-left: 32px;
 }
-.review-evidence-group {
-  min-width: 0;
-  background: var(--surface);
-  border-radius: 7px;
-  padding: 10px;
-  font-size: var(--text-sm, 12px);
+.review-no-update {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: var(--text-ui);
 }
-.review-evidence-group summary {
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-.review-evidence-group summary strong {
-  display: block;
-  font-size: var(--text-body, 14px);
-  margin-top: 6px;
-}
-.review-evidence-group[open] {
-  grid-column: 1 / -1;
-}
-.review-evidence-group[open] summary strong {
-  display: inline;
-  margin-left: 8px;
-}
-.review-evidence-group ul {
-  list-style: none;
-  padding: 0;
-  margin: 12px 0 0;
-}
-.review-evidence-group li + li {
-  border-top: 1px solid var(--border);
-  padding-top: 8px;
+
+/* Evidence: a quiet stat line. Each count is a disclosure button; open groups list under it. */
+.review-evidence {
   margin-top: 8px;
 }
-.review-evidence-link {
+.review-evidence-line {
   display: flex;
-  gap: 6px;
   flex-wrap: wrap;
-  align-items: baseline;
-  text-align: left;
-  width: 100%;
-  color: var(--text);
-  overflow-wrap: anywhere;
+  align-items: center;
+  gap: 2px;
+  /* The first button's hover box overhangs so its label, not its box, aligns with the text above. */
+  margin-left: -6px;
 }
-.review-evidence-link:hover {
-  color: var(--accent);
+.review-evidence-since {
+  padding: 0 6px;
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.review-evidence-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--control-sm);
+  padding: 0 6px;
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.review-evidence-stat strong {
+  color: var(--text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.review-evidence-stat.danger strong {
+  color: var(--danger);
+}
+.review-evidence-stat.warning strong {
+  color: var(--warning);
+}
+.review-evidence-stat.is-zero,
+.review-evidence-stat.is-zero strong {
+  color: var(--faint);
+}
+.review-evidence-stat:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.review-evidence-stat:not(:disabled):hover,
+.review-evidence-stat[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text-2);
+}
+.review-evidence-group {
+  padding-top: 8px;
+  font-size: var(--text-sm);
+}
+.review-evidence-group h4 {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.review-evidence-group ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.review-evidence-group li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  border-bottom: 1px solid var(--border);
+}
+.review-evidence-group li:last-child {
+  border-bottom: 0;
+}
+.review-evidence-link {
+  padding: 0;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  height: 32px;
+  color: var(--text);
+  font-size: var(--text-ui);
+  text-align: left;
+}
+.review-evidence-link > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-evidence-link:hover > span {
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+.review-evidence-link code {
+  flex-shrink: 0;
+  min-width: 56px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
 }
 .review-evidence-link time,
-.review-evidence-link small {
+.review-evidence-waits {
+  flex-shrink: 0;
   color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.review-evidence-waits .text-button {
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
 }
 .review-evidence-group > .text-button {
-  margin-top: 10px;
-  text-align: left;
+  margin-top: 4px;
+  font-size: var(--text-sm);
 }
+.review-evidence-privacy {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.weekly-review > .empty-state {
+  padding: 24px 0 0;
+}
+
 @media (max-width: 760px) {
-  .weekly-review {
-    padding: 20px 16px;
+  .review-search {
+    width: auto;
+    flex: 1;
   }
-  .review-project {
-    padding: 18px;
-  }
-  .review-filters {
-    flex-wrap: wrap;
+  .review-summary {
+    display: none;
   }
   .review-project-heading {
-    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    height: auto;
+    padding: 8px 0;
   }
-  .review-evidence-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .review-project-name {
+    flex-basis: 100%;
+  }
+  .review-project-name small {
+    display: none;
+  }
+  .review-project-facts {
+    padding-left: 32px;
+  }
+  /* Draft is icon-only on phones so facts and actions share one line. */
+  .review-draft > span,
+  .review-owner-name {
+    display: none;
+  }
+  .review-draft {
+    width: var(--control-lg);
+    padding: 0;
+    justify-content: center;
+  }
+  .review-project-actions {
+    margin-left: auto;
+  }
+  .review-project-body {
+    padding-left: 0;
   }
 }

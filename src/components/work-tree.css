@@ -1,119 +1,47 @@
-.work-row.work-tree-row {
-  grid-template-columns: minmax(0, 1fr) 100px 90px 106px;
-  padding-left: 8px;
-}
-.work-tree-main {
-  display: grid;
-  grid-template-columns: 24px 28px 78px minmax(0, 1fr);
-  align-items: center;
-  min-width: 0;
-  padding-left: calc(var(--tree-depth) * 24px);
-}
+/* Nested work items: disclosure slot before the glyph, 20px indent per level, subtask count. */
 .tree-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--muted);
-  border-radius: 4px;
   flex-shrink: 0;
+  border-radius: var(--radius-xs);
+  color: var(--faint);
+  transition:
+    background-color var(--duration-hover),
+    color var(--duration-hover);
 }
-.tree-chevron {
-  width: 24px;
-  height: 30px;
+.tree-chevron,
+.tree-spacer {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 20px;
+  /* Flush against the glyph: the slot is the 16px before --row-glyph. */
+  margin-right: -8px;
 }
 .tree-toggle:hover:not(:disabled) {
-  color: var(--accent);
-  background: var(--accent-soft);
+  background: var(--surface-active);
+  color: var(--text);
 }
 .tree-toggle:disabled {
   cursor: default;
-  opacity: 0.6;
+  opacity: 0.5;
 }
-.work-tree-row .tree-count {
-  width: auto;
-  height: auto;
-  flex: 0 0 auto;
-  white-space: nowrap;
-  padding: 2px 5px;
+.tree-count {
+  gap: 4px;
+  height: 20px;
+  padding: 0 5px;
+  color: var(--muted);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
-  background: var(--surface);
+  white-space: nowrap;
 }
-.tree-status,
-.tree-context-label {
-  font-size: var(--text-sm);
-  color: var(--muted);
+.tree-count svg {
+  color: var(--faint);
 }
-.work-tree-row .item-name {
-  padding-top: 7px;
-  padding-bottom: 7px;
+/* Disclosure chevrons point right and turn down when open. */
+.disclosure-chevron {
+  transition: transform var(--dur-2, 150ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
-.work-tree-context .item-identifier {
-  color: var(--muted);
-}
-@media (min-width: 1500px) {
-  .work-row.work-tree-row {
-    grid-template-columns: minmax(0, 1fr) 110px 95px 110px;
-  }
-  .work-tree-main {
-    grid-template-columns: 24px 30px 85px minmax(0, 1fr);
-  }
-}
-@media (max-width: 1200px) {
-  .work-row.work-tree-row {
-    grid-template-columns: minmax(0, 1fr) 60px 62px 80px;
-  }
-  .work-tree-main {
-    grid-template-columns: 24px 26px 68px minmax(0, 1fr);
-  }
-}
-@media (max-width: 760px) {
-  .work-row.work-tree-row {
-    grid-template-columns: minmax(0, 1fr) 24px 90px;
-    gap: 4px;
-    padding-left: 4px;
-  }
-  .work-tree-main {
-    grid-template-columns: 24px 24px minmax(0, 1fr);
-    padding-left: calc(min(var(--tree-depth), 3) * 12px);
-  }
-  .work-tree-main > .item-identifier {
-    grid-column: 3;
-    align-self: end;
-    padding-top: 6px;
-  }
-  .work-tree-main > .item-name {
-    grid-column: 3;
-    padding-top: 3px;
-  }
-  .work-tree-main > .tree-chevron,
-  .work-tree-main > .tree-spacer,
-  .work-tree-main > .status-control {
-    grid-row: 1 / 3;
-  }
-  .work-tree-row .item-title-line {
-    gap: 5px;
-    flex-wrap: wrap;
-  }
-  .work-tree-row .item-title-line > span:first-child {
-    flex: 1 1 100%;
-  }
-  .work-row.work-tree-row .priority-cell,
-  .work-row.work-tree-row .due-cell {
-    display: flex;
-  }
-  .work-row.work-tree-row .assignee-cell {
-    display: none;
-  }
-  .work-tree-row .priority-name {
-    display: none;
-  }
-  .work-tree-row .due-cell {
-    justify-content: flex-end;
-    gap: 3px;
-    font-size: var(--text-sm);
-  }
-  .work-tree-row .due-cell > svg {
-    display: none;
-  }
+[aria-expanded='true'] > .disclosure-chevron {
+  transform: rotate(90deg);
 }

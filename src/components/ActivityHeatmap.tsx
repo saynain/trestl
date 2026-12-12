@@ -1,5 +1,6 @@
-import { useEffect, useId, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import type { ActivityHeatmap as HeatmapData } from '../../shared/types';
+import { CalendarDays } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../lib/context';
 import {
@@ -8,7 +9,14 @@ import {
   activityYears,
   type HeatmapDay,
 } from '../lib/activity-heatmap';
+import { Select } from './Select';
 import './activity-heatmap.css';
+
+const NOTE =
+  'Dates in UTC. Visible activity only: creations, comments, work item changes and project updates. Use arrow keys to move between days.';
+
+/** Weeks shown by the compact presentation (Home's rail): about six months up to this week. */
+const COMPACT_WEEKS = 26;
 
 type Resource =
   | { key: string; status: 'loading' }
@@ -18,9 +26,20 @@ type Resource =
 export default function ActivityHeatmap({
   projectId,
   userId,
+  compact = false,
+  title = 'Activity',
+  action,
 }: {
   projectId?: string;
   userId?: string;
+  /**
+   * The rail presentation: the most recent 26 weeks of the current year, no year picker, the
+   * total for those weeks. Days, levels and keyboard behaviour are the same as the full view.
+   */
+  compact?: boolean;
+  title?: string;
+  /** Shown at the end of the header, such as a link to the full view. */
+  action?: ReactNode;
 }) {
   const { data } = useApp();
   const currentYear = new Date().getUTCFullYear();
@@ -69,32 +88,71 @@ export default function ActivityHeatmap({
       ]),
     [currentYear, year, data.items, data.projects, data.projectUpdates],
   );
-  const firstFocusDate =
-    year === currentYear ? new Date().toISOString().slice(0, 10) : `${year}-01-01`;
+  const todayDate = new Date().toISOString().slice(0, 10);
+  const firstFocusDate = year === currentYear ? todayDate : `${year}-01-01`;
+  // The compact view shows a window of whole weeks ending with this week (or the year's first
+  // weeks early in January); month labels move with it.
+  const shown = useMemo(() => {
+    if (!compact) return { ...calendar, total: result?.status === 'ready' ? result.data.total : 0 };
+    const current = calendar.weeks.findIndex((week) => week.some((day) => day.date === todayDate));
+    const end = Math.min(calendar.weeks.length, Math.max(current + 1, COMPACT_WEEKS));
+    const start = Math.max(0, end - COMPACT_WEEKS);
+    const weeks = calendar.weeks.slice(start, end);
+    return {
+      weeks,
+      months: calendar.months
+        .filter((month) => month.column >= start && month.column < end)
+        .map((month) => ({ ...month, column: month.column - start })),
+      total: weeks.flat().reduce((sum, day) => sum + day.count, 0),
+    };
+  }, [compact, calendar, result, todayDate]);
+  const period = compact ? `the last ${COMPACT_WEEKS} weeks` : String(year);
   return (
-    <section className="activity-heatmap" aria-labelledby={headingId}>
+    <section
+      className={`activity-heatmap${compact ? ' is-compact' : ''}`}
+      aria-labelledby={headingId}
+    >
       <header className="activity-heatmap-header">
-        <div>
-          <h2 id={headingId}>Activity</h2>
-          {result?.status === 'ready' && (
+        <h2 id={headingId}>{title}</h2>
+        {result?.status === 'ready' &&
+          (compact ? (
+            <p title={`${shown.total.toLocaleString()} in ${period}`}>
+              {shown.total.toLocaleString()}
+              <span className="sr-only">
+                {' '}
+                {shown.total === 1 ? 'activity' : 'activities'} in {period}
+              </span>
+            </p>
+          ) : (
             <p>
               <strong>{result.data.total.toLocaleString()}</strong>{' '}
               {result.data.total === 1 ? 'activity' : 'activities'} in {year}
             </p>
-          )}
-        </div>
-        <label className="activity-heatmap-year">
-          <span>Year</span>
-          <select value={year} onChange={(event) => setYear(Number(event.target.value))}>
-            {years.map((value) => (
-              <option value={value} key={value}>
-                {value}
-              </option>
-            ))}
-          </select>
-        </label>
+          ))}
+        {action && <span className="activity-heatmap-action">{action}</span>}
+        {!compact && (
+          <span className="activity-heatmap-year">
+            <Select
+              className="toolbar"
+              icon={<CalendarDays size={15} />}
+              aria-label="Year"
+              value={String(year)}
+              onChange={(event) => setYear(Number(event.target.value))}
+            >
+              {years.map((value) => (
+                <option value={value} key={value}>
+                  {value}
+                </option>
+              ))}
+            </Select>
+          </span>
+        )}
       </header>
-      {(!result || result.status === 'loading') && <p role="status">Loading activity…</p>}
+      {(!result || result.status === 'loading') && (
+        <p className="activity-heatmap-loading" role="status">
+          Loading activity…
+        </p>
+      )}
       {result?.status === 'error' && (
         <div className="activity-heatmap-error" role="alert">
           <span>{result.message}</span>
@@ -109,19 +167,24 @@ export default function ActivityHeatmap({
             className="activity-heatmap-scroll"
             tabIndex={0}
             role="region"
-            aria-label={`Activity calendar for ${year}; scroll horizontally to see the full year`}
+            title={NOTE}
+            aria-label={
+              compact
+                ? `Activity calendar for ${period}`
+                : `Activity calendar for ${year}; scroll horizontally to see the full year`
+            }
             aria-describedby={noteId}
           >
             <div
               className="activity-heatmap-calendar"
-              style={{ '--heatmap-weeks': calendar.weeks.length } as CSSProperties}
+              style={{ '--heatmap-weeks': shown.weeks.length } as CSSProperties}
             >
               <div className="activity-heatmap-months" aria-hidden="true">
-                {calendar.months.map((month) => (
+                {shown.months.map((month) => (
                   <span
                     key={month.label}
                     style={{
-                      gridColumn: `${month.column + 1} / span ${Math.min(3, calendar.weeks.length - month.column)}`,
+                      gridColumn: `${month.column + 1} / span ${Math.min(3, shown.weeks.length - month.column)}`,
                     }}
                   >
                     {month.label}
@@ -134,7 +197,7 @@ export default function ActivityHeatmap({
                 <span>Fri</span>
               </div>
               <div className="activity-heatmap-weeks">
-                {calendar.weeks.map((week, index) => (
+                {shown.weeks.map((week, index) => (
                   <div className="activity-heatmap-week" key={index}>
                     {week.map((day, weekday) =>
                       day.date ? (
@@ -192,13 +255,16 @@ export default function ActivityHeatmap({
             <p role="status">
               {selected?.key === key
                 ? activityDayLabel(selected.day)
-                : result.data.total
-                  ? 'Select a day to see its activity count.'
-                  : 'No visible activity in this year yet.'}
+                : shown.total
+                  ? ''
+                  : compact
+                    ? `No visible activity in ${period}.`
+                    : 'No visible activity in this year yet.'}
             </p>
             <div
               className="activity-heatmap-legend"
               aria-label="Activity intensity from less to more"
+              title={NOTE}
             >
               <span>Less</span>
               {[0, 1, 2, 3, 4].map((level) => (
@@ -213,9 +279,8 @@ export default function ActivityHeatmap({
           </div>
         </>
       )}
-      <p className="activity-heatmap-note" id={noteId}>
-        Dates in UTC · Visible activity only. Includes creations, comments, work item changes and
-        project updates. Use arrow keys to move between days.
+      <p className="sr-only" id={noteId}>
+        {NOTE}
       </p>
     </section>
   );

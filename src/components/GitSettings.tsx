@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, post, remove } from '../lib/api';
+import { GitBranch, Plus } from 'lucide-react';
 import { useApp } from '../lib/context';
+import { Select } from './Select';
+import { GitHubIcon } from './ui';
 
 export interface GitConnection {
   id: string;
@@ -88,25 +91,24 @@ export default function GitSettings({
       <div className="settings-section-header">
         <div>
           <h2>Git connections</h2>
-          <p>Connect a Gitea server or GitHub organization for everyone in this installation.</p>
+          <p title="Everyone can use the repositories allowed by these credentials. Choose repository access with that shared audience in mind. Credentials stay on the server.">
+            Connect a Gitea server or GitHub organization for everyone in this installation.
+          </p>
         </div>
-        {admin && (
+        {admin && connections.length > 0 && !editing && (
           <button
-            className="button primary"
+            className="button"
             disabled={busy}
             onClick={() => {
-              setEditing(editing ? null : 'new');
+              setEditing('new');
               setError('');
             }}
           >
-            {editing ? 'Cancel' : 'Add connection'}
+            <Plus size={15} />
+            Add connection
           </button>
         )}
       </div>
-      <p className="settings-helper">
-        Everyone can use the repositories allowed by these credentials. Choose repository access
-        with that shared audience in mind. Credentials stay on the server.
-      </p>
       {error && (
         <p role="alert" className="settings-error">
           {error}
@@ -121,15 +123,16 @@ export default function GitSettings({
           {editing === 'new' && (
             <label className="field">
               Provider
-              <select
-                className="input"
+              <Select
+                className="select"
+                searchable={false}
                 value={provider}
                 onChange={(e) => setProvider(e.target.value)}
               >
                 <option value="gitea">Gitea</option>
                 <option value="github-installation">GitHub App · organization</option>
                 <option value="github">GitHub · access token</option>
-              </select>
+              </Select>
             </label>
           )}
           <label className="field">
@@ -208,69 +211,102 @@ export default function GitSettings({
               </p>
             </>
           )}
-          <button className="button primary" disabled={busy}>
-            {busy ? 'Saving…' : 'Save connection'}
-          </button>
+          <div className="settings-form-actions">
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => {
+                setEditing(null);
+                setError('');
+              }}
+            >
+              Cancel
+            </button>
+            <button className="button primary" disabled={busy}>
+              {busy ? 'Saving…' : 'Save connection'}
+            </button>
+          </div>
         </form>
       )}
       {!connections.length && !editing && (
-        <p className="settings-helper">
-          {admin
-            ? 'Add a connection to find and import Git issues.'
-            : 'An administrator can add a shared Git connection.'}
-        </p>
+        <div className="settings-list">
+          <div className="settings-empty-row">
+            <span>
+              {admin ? 'No Git connections' : 'An administrator can add a shared Git connection.'}
+            </span>
+            {admin && (
+              <button
+                className="button sm"
+                disabled={busy}
+                onClick={() => {
+                  setEditing('new');
+                  setError('');
+                }}
+              >
+                <Plus size={14} />
+                Add connection
+              </button>
+            )}
+          </div>
+        </div>
       )}
-      <div className="settings-connections">
-        {connections.map((c) => (
-          <div className="settings-connection" key={c.id}>
-            <div className="settings-connection-heading">
-              <div>
-                <strong>{c.name}</strong>
-                <span>
-                  {c.authType === 'github-installation' ? 'GitHub App installation' : c.baseUrl}
+      {connections.length > 0 && (
+        <div className="settings-list">
+          {connections.map((c) => (
+            <div className="settings-list-entry" key={c.id}>
+              <div className="settings-list-row">
+                <span className="settings-list-icon" aria-hidden="true">
+                  {c.provider === 'github' ? <GitHubIcon size={16} /> : <GitBranch size={16} />}
                 </span>
-              </div>
-              <span className="settings-badge">
-                {c.shared ? 'Shared with everyone' : 'Legacy personal connection'}
-              </span>
-              {(admin || !c.shared) && (
-                <div className="settings-connection-actions">
-                  {(!c.authType || c.authType === 'token') && (
-                    <button className="button" disabled={busy} onClick={() => setEditing(c)}>
-                      Update token
+                <div className="settings-list-main">
+                  <strong>{c.name}</strong>
+                  <span>
+                    {c.authType === 'github-installation' ? 'GitHub App installation' : c.baseUrl}
+                  </span>
+                </div>
+                <span className="settings-list-meta">
+                  {c.shared ? 'Shared with everyone' : 'Legacy personal connection'}
+                </span>
+                {(admin || !c.shared) && (
+                  <div className="settings-list-actions">
+                    {(!c.authType || c.authType === 'token') && (
+                      <button className="button sm" disabled={busy} onClick={() => setEditing(c)}>
+                        Update token
+                      </button>
+                    )}
+                    <button
+                      className="button sm ghost"
+                      disabled={busy}
+                      onClick={() => setConfirmDelete(c.id)}
+                    >
+                      Disconnect
                     </button>
-                  )}
+                  </div>
+                )}
+              </div>
+              {confirmDelete === c.id && (
+                <div className="settings-confirm" role="group" aria-label="Confirm disconnect">
+                  <span>
+                    Disconnect {c.name}? Repository imports will stop. Existing work and links will
+                    remain.
+                  </span>
+                  <button className="button sm" onClick={() => setConfirmDelete('')}>
+                    Cancel
+                  </button>
                   <button
-                    className="button ghost"
+                    className="button sm danger solid"
                     disabled={busy}
-                    onClick={() => setConfirmDelete(c.id)}
+                    onClick={() => void disconnect(c.id)}
                   >
-                    Disconnect
+                    Disconnect connection
                   </button>
                 </div>
               )}
             </div>
-            {confirmDelete === c.id && (
-              <div className="settings-confirm">
-                <span>
-                  Disconnect {c.name}? Repository imports will stop. Existing work and links will
-                  remain.
-                </span>
-                <button className="button" onClick={() => setConfirmDelete('')}>
-                  Cancel
-                </button>
-                <button
-                  className="button settings-danger"
-                  disabled={busy}
-                  onClick={() => void disconnect(c.id)}
-                >
-                  Disconnect connection
-                </button>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

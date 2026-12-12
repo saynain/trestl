@@ -1,3 +1,4 @@
+/* Mention editor (MentionTextarea.tsx) and mention chips inside rendered Markdown. */
 .mention-editor {
   position: relative;
   width: 100%;
@@ -6,71 +7,112 @@
 .mention-editor textarea {
   width: 100%;
 }
-.mention-help {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  padding: 5px 0;
-}
 .mention-menu {
   position: fixed;
   z-index: 1000;
   left: 0;
+  display: flex;
+  flex-direction: column;
   width: min(440px, 100%);
-  background: var(--surface, var(--bg));
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 8px 30px #0002;
   overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font-size: var(--text-ui);
+  animation: pop-in var(--duration-pop) var(--ease);
 }
-.mention-menu-heading,
-.mention-menu-hint {
-  padding: 8px 12px;
+.mention-menu-heading {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
   color: var(--muted);
   font-size: var(--text-sm);
+  font-weight: 500;
 }
 .mention-menu [role='listbox'] {
   max-height: 240px;
+  padding: 4px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .mention-menu [role='option'] {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  text-align: left;
+  align-items: center;
+  gap: 12px;
   width: 100%;
-  padding: 8px 12px;
+  min-height: var(--row-menu);
+  padding: 4px 8px;
   border: 0;
+  border-radius: 5px;
   background: transparent;
   color: inherit;
+  text-align: left;
+}
+.mention-menu [role='option'] > span {
+  flex-shrink: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mention-menu [role='option'][aria-selected='true'],
 .mention-menu [role='option']:hover {
   background: var(--surface-hover);
 }
 .mention-menu small {
-  color: var(--muted);
+  min-width: 0;
+  margin-left: auto;
   overflow: hidden;
-  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
-  max-width: 100%;
+  white-space: nowrap;
 }
 .mention-menu p {
-  padding: 8px 12px;
+  padding: 8px;
+  color: var(--muted);
+}
+.mention-menu-hint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 32px;
+  padding: 0 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.mention-menu-hint > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .item-markdown .mention {
   display: inline;
-  border: 0;
-  border-radius: 4px;
   padding: 1px 4px;
-  font: inherit;
-  color: var(--accent);
+  border: 0;
+  border-radius: var(--radius-xs);
   background: var(--surface-hover);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
   text-decoration: none;
   cursor: pointer;
 }
+.item-markdown a.mention:hover {
+  background: var(--surface-active);
+}
 .item-markdown .mention-unavailable {
   color: var(--muted);
+  font-weight: 400;
   cursor: default;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mention-menu {
+    animation: none;
+  }
 }

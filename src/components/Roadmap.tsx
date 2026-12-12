@@ -35,6 +35,7 @@ import {
   type RoadmapDraft,
 } from '../lib/roadmap-drafts';
 import { Brand, Modal } from './ui';
+import { DateField } from './DateField';
 import './roadmap.css';
 
 const horizons: { id: RoadmapHorizon; title: string; description: string }[] = [
@@ -224,22 +225,24 @@ export default function RoadmapView({
       </div>
       {!presenting && (
         <div className="roadmap-toolbar">
-          <span className="muted">A shared view of what matters next</span>
           <div>
-            <button className="button" onClick={() => setEditor({ base: roadmap, settings: true })}>
+            <button
+              className="button ghost"
+              onClick={() => setEditor({ base: roadmap, settings: true })}
+            >
               <Pencil size={14} />
               Edit summary
             </button>
-            <button className="button" onClick={copyLink}>
+            <button className="button ghost" onClick={copyLink}>
               <Link2 size={14} />
               Copy link
             </button>
-            <button className="button roadmap-print-button" onClick={() => window.print()}>
+            <button className="button ghost roadmap-print-button" onClick={() => window.print()}>
               <Printer size={14} />
               Print / PDF
             </button>
             <button
-              className="button"
+              className="button ghost"
               ref={presentButton}
               onClick={() => navigate('project', project.id, 'roadmap-present')}
             >
@@ -264,7 +267,7 @@ export default function RoadmapView({
         <div className="roadmap-review">
           <span>
             {roadmap.reviewedAt
-              ? `Reviewed ${new Date(roadmap.reviewedAt + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
+              ? `Reviewed ${new Date(roadmap.reviewedAt + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
               : 'Not reviewed yet'}
           </span>
           {roadmap.reviewNote && <p>Since last review: {roadmap.reviewNote}</p>}
@@ -618,15 +621,16 @@ function RoadmapEditor({
                   placeholder="What changed since the last meeting?"
                 />
               </label>
-              <label className="field">
-                Reviewed on
-                <input
-                  className="input"
-                  type="date"
+              <div className="field">
+                <span>Reviewed on</span>
+                <DateField
+                  variant="field"
+                  aria-label="Reviewed on"
+                  placeholder="Not reviewed"
                   value={summary.reviewedAt ?? ''}
-                  onChange={(e) => setSummary({ ...summary, reviewedAt: e.target.value || null })}
+                  onChange={(value) => setSummary({ ...summary, reviewedAt: value || null })}
                 />
-              </label>
+              </div>
               <button
                 className="text-button"
                 type="button"
@@ -733,15 +737,16 @@ function RoadmapEditor({
                   placeholder="What is included, and what is outside the scope?"
                 />
               </label>
-              <label className="field">
-                Target date (optional)
-                <input
-                  className="input"
-                  type="date"
+              <div className="field">
+                <span>Target date (optional)</span>
+                <DateField
+                  variant="field"
+                  aria-label="Target date"
+                  placeholder="No date committed"
                   value={draft.targetDate ?? ''}
-                  onChange={(e) => field('targetDate', e.target.value || null)}
+                  onChange={(value) => field('targetDate', value || null)}
                 />
-              </label>
+              </div>
               <fieldset className="roadmap-reference-picker">
                 <legend>Link delivery (optional)</legend>
                 <p className="muted">

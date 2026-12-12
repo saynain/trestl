@@ -1,10 +1,11 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pencil, PencilRuler, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { ArrowDownUp, Pencil, PencilRuler, Plus, Search, Trash2, Upload } from 'lucide-react';
 import type { CanvasCollection, CanvasSummary, Project, ProjectCanvas } from '../../shared/types';
 import { api, post } from '../lib/api';
 import { navigate } from '../lib/model';
 import { useApp } from '../lib/context';
 import { EmptyState, Modal } from './ui';
+import { Select } from './Select';
 import CanvasCard from './CanvasCard';
 import CanvasCollectionDialog from './CanvasCollectionDialog';
 import { organizeCanvases, type CanvasSort } from '../lib/canvas-organization';
@@ -138,26 +139,7 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
     );
   return (
     <section className="canvases-page">
-      <div className="canvases-heading">
-        <div>
-          <h2>Canvases</h2>
-          <p>A place to think through systems, sketch ideas, and keep the bigger picture.</p>
-        </div>
-        <div className="canvas-form-actions">
-          <button
-            className="button"
-            disabled={importing}
-            onClick={() => importInput.current?.click()}
-          >
-            <Upload size={16} />
-            {importing ? 'Importing…' : 'Import .excalidraw'}
-          </button>
-          <button className="button primary" onClick={beginCreate} disabled={importing}>
-            <Plus size={16} />
-            New canvas
-          </button>
-        </div>
-      </div>
+      <h2 className="sr-only">Canvases</h2>
       <input
         ref={importInput}
         type="file"
@@ -181,73 +163,101 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
           }
         }}
       />
-      <div className="canvas-organization">
-        <div className="canvas-collection-bar">
-          <div className="canvas-collection-filters" role="group" aria-label="Filter by collection">
+      <div className="canvas-toolbar">
+        <div className="canvas-collection-filters">
+          <div className="segmented" role="group" aria-label="Filter by collection">
             {[
               { id: 'all', name: 'All canvases' },
               { id: 'unsorted', name: 'Unsorted' },
               ...collections,
-            ].map((group) => (
-              <button
-                key={group.id}
-                aria-pressed={collectionFilter === group.id}
-                onClick={() => setCollectionFilter(group.id)}
-              >
-                {group.name}
-                <span>
-                  {group.id === 'all'
-                    ? canvases.length
-                    : canvases.filter((c) => (c.collectionId || 'unsorted') === group.id).length}
-                </span>
-              </button>
-            ))}
+            ].map((group) => {
+              const count =
+                group.id === 'all'
+                  ? canvases.length
+                  : canvases.filter((c) => (c.collectionId || 'unsorted') === group.id).length;
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  aria-pressed={collectionFilter === group.id}
+                  onClick={() => setCollectionFilter(group.id)}
+                >
+                  {group.name}
+                  <span className={count ? undefined : 'is-zero'}>{count}</span>
+                </button>
+              );
+            })}
           </div>
-          <button className="button" onClick={() => setCollectionDialog('create')}>
-            <Plus size={14} />
-            New collection
+          <button
+            className="icon-button"
+            aria-label="New collection"
+            title="New collection"
+            onClick={() => setCollectionDialog('create')}
+          >
+            <Plus size={16} />
           </button>
         </div>
-        <div className="canvas-filter-bar">
-          <label className="canvas-overview-search">
-            <Search size={16} />
-            <input
-              type="search"
-              aria-label="Search canvases"
-              placeholder="Search canvases…"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
-          <label className="canvas-sort">
-            Sort by
-            <select
-              className="input"
-              aria-label="Sort canvases"
-              value={sort}
-              onChange={(event) => setSort(event.target.value as CanvasSort)}
+        {selectedCollection && (
+          <div className="canvas-collection-actions">
+            <button
+              className="icon-button"
+              aria-label="Rename collection"
+              title="Rename collection"
+              onClick={() => setCollectionDialog('rename')}
             >
-              <option value="updated">Recently edited</option>
-              <option value="newest">Newest first</option>
-              <option value="alphabetical">Alphabetical</option>
-            </select>
-          </label>
-          {selectedCollection && (
-            <div className="canvas-collection-actions">
-              <button className="button" onClick={() => setCollectionDialog('rename')}>
-                <Pencil size={14} />
-                Rename collection
-              </button>
-              <button
-                className="icon-button"
-                aria-label="Remove collection"
-                title="Remove collection"
-                onClick={() => setCollectionDialog('delete')}
-              >
-                <Trash2 size={15} />
-              </button>
-            </div>
-          )}
+              <Pencil size={15} />
+            </button>
+            <button
+              className="icon-button"
+              aria-label="Remove collection"
+              title="Remove collection"
+              onClick={() => setCollectionDialog('delete')}
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+        )}
+        <label className="canvas-overview-search">
+          <Search size={14} />
+          <input
+            type="search"
+            aria-label="Search canvases"
+            placeholder="Search canvases…"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
+        <div className="canvas-toolbar-actions">
+          <Select
+            className="toolbar"
+            icon={<ArrowDownUp size={15} />}
+            aria-label="Sort canvases"
+            title="Sort canvases"
+            value={sort}
+            onChange={(event) => setSort(event.target.value as CanvasSort)}
+          >
+            <option value="updated">Recently edited</option>
+            <option value="newest">Newest first</option>
+            <option value="alphabetical">Alphabetical</option>
+          </Select>
+          <button
+            className="button ghost"
+            disabled={importing}
+            title="Import an .excalidraw file"
+            onClick={() => importInput.current?.click()}
+          >
+            <Upload size={15} />
+            <span>{importing ? 'Importing…' : 'Import'}</span>
+          </button>
+          <button
+            className="button primary"
+            aria-label="New canvas"
+            onClick={beginCreate}
+            disabled={importing}
+          >
+            <Plus size={15} />
+            <span>New canvas</span>
+          </button>
         </div>
       </div>
       {error && (
@@ -266,12 +276,12 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
       {!error && !canvases.length && (
         <EmptyState
           icon={<PencilRuler size={28} />}
-          title="Give your ideas room"
-          description="Create an architecture diagram, map a workflow, or sketch your next idea. Your canvases stay with this project."
+          title="No canvases yet"
+          description="Diagrams, workflows and sketches for this project."
           action={
             <button className="button" onClick={beginCreate}>
               <Plus size={15} />
-              Create your first canvas
+              New canvas
             </button>
           }
         />
@@ -367,7 +377,7 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
             </label>
             <label className="field">
               Collection
-              <select
+              <Select
                 className="input"
                 aria-label="Collection"
                 value={newCollectionId}
@@ -379,9 +389,11 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
                     {group.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
-            <p>Saved in {project.name}. Access follows this project.</p>
+            <p className="canvas-create-note">
+              Saved in {project.name}. Access follows this project.
+            </p>
             {error && <p role="alert">{error}</p>}
             <div className="canvas-form-actions">
               <button

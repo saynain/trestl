@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { flushSync } from 'react-dom';
+import { DUR_2, EASE_OUT, reducedMotion } from '../lib/motion';
 import {
   CalendarDays,
+  CircleCheck,
   GitBranch,
   Link2,
   LockKeyhole,
@@ -29,6 +32,7 @@ import {
 } from '../lib/model';
 import { dateAt, dayNumber, scheduleRange, shiftSchedule } from '../lib/gantt';
 import { Avatar, EmptyState, Modal, StatusIcon } from './ui';
+import { DateField } from './DateField';
 import './gantt.css';
 import GanttMilestones from './GanttMilestones';
 import { criticalPath } from '../lib/critical-path';
@@ -40,34 +44,54 @@ type Drag = {
   scroll: number;
   edge: 'move' | 'start' | 'end';
   days: number;
+  shown?: boolean;
 };
+/** Grid geometry. Keep in sync with gantt.css (--gantt-row, --gantt-group). */
+const ROW = 32;
+const GROUP = 32;
+const BAR_INSET = 2;
+const MOBILE = 760;
+/** The left pane width comes from CSS (--gantt-label), which changes with the panel width. */
+const labelWidth = (el: HTMLElement) =>
+  parseFloat(getComputedStyle(el).getPropertyValue('--gantt-label')) || 320;
+
 export default function GanttView({ project, items }: { project: Project; items: WorkItem[] }) {
   const { data, refresh, toast, openItem, createItem } = useApp();
   const currentDay = dayNumber(today());
-  const [origin, setOrigin] = useState(currentDay - (window.innerWidth <= 760 ? 1 : 7));
+  const [origin, setOrigin] = useState(currentDay - (window.innerWidth <= MOBILE ? 1 : 7));
   const [zoom, setZoom] = useState<'weeks' | 'months'>('weeks');
   const [fitDays, setFitDays] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [showDone, setShowDone] = useState(false);
   const [showDependencies, setShowDependencies] = useState(true);
   const [showCritical, setShowCritical] = useState(false);
-  const [milestoneHeight, setMilestoneHeight] = useState(53);
+  const [milestoneHeight, setMilestoneHeight] = useState(36);
   const [scheduleError, setScheduleError] = useState('');
   const [collapsed, setCollapsed] = useState(new Set<string>());
   const [editing, setEditing] = useState<WorkItem | null>(null);
   const [draft, setDraft] = useState<Schedule>({ startDate: null, dueDate: null });
   const [busy, setBusy] = useState(false);
-  const [preview, setPreview] = useState<{ id: string; dates: Schedule } | null>(null);
+  const [preview, setPreview] = useState<{
+    id: string;
+    dates: Schedule;
+    edge: Drag['edge'];
+  } | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
   const [available, setAvailable] = useState(900);
+  const fixedWidth = useRef(0);
   useEffect(() => {
     const el = viewport.current;
     if (!el) return;
-    const observer = new ResizeObserver(() =>
-      setAvailable(el.clientWidth - (window.innerWidth <= 760 ? 220 : 330)),
-    );
+    // While the timeline is wider than the viewport the width does not affect the grid, so
+    // skip those renders (the panel resizes every frame while the sidebar slides).
+    const observer = new ResizeObserver(() => {
+      const next = el.clientWidth - labelWidth(el);
+      setAvailable((previous) =>
+        next <= fixedWidth.current && previous <= fixedWidth.current ? previous : next,
+      );
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -84,6 +108,7 @@ export default function GanttView({ project, items }: { project: Project; items:
   const count = fitDays || (zoom === 'weeks' ? 42 : 112);
   const cell = fitDays ? Math.max(1, available) / count : zoom === 'weeks' ? 36 : 14;
   const width = Math.max(count * cell, available);
+  fixedWidth.current = fitDays ? 0 : count * cell;
   const actualCount = Math.ceil(width / cell);
   // Keep headers bounded even when fitting years of work into one viewport.
   const dayStep = Math.max(1, Math.ceil(12 / cell));
@@ -131,6 +156,17 @@ export default function GanttView({ project, items }: { project: Project; items:
   ).size;
   const conflictCount = projectLinks.filter((link) => link.state === 'conflict').length;
   const undatedCount = projectLinks.filter((link) => link.state === 'undated').length;
+  const dependencySummary = projectLinks.length
+    ? [
+        `${projectLinks.length} ${projectLinks.length === 1 ? 'dependency' : 'dependencies'}`,
+        `${blockedCount} blocked`,
+        conflictCount > 0 &&
+          `${conflictCount} schedule ${conflictCount === 1 ? 'conflict' : 'conflicts'}`,
+        undatedCount > 0 && `${undatedCount} need dates`,
+      ]
+        .filter(Boolean)
+        .join(', ') + '. Dependent work starts after its blocker finishes.'
+    : 'No dependencies in this project.';
   const draftConflicts = editing
     ? scheduleConflicts({ ...editing, ...draft }, data.items, data.relations || [])
     : [];
@@ -222,20 +258,47 @@ export default function GanttView({ project, items }: { project: Project; items:
     };
     suppressClick.current = false;
     event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.style.transition = '';
+    event.currentTarget.style.setProperty('--drag-dx', '0px');
   }
   function move(event: PointerEvent<HTMLButtonElement>) {
     const active = drag.current;
     if (!active) return;
     const distance = event.clientX - active.x + (viewport.current?.scrollLeft || 0) - active.scroll;
     if (Math.abs(distance) > 5) suppressClick.current = true;
-    active.days = Math.round(distance / cell);
-    if (suppressClick.current)
-      setPreview({
-        id: active.item.id,
-        dates: shiftSchedule(active.item, active.days, active.edge),
-      });
+    const days = Math.round(distance / cell);
+    if (!suppressClick.current) return;
+    // The bar follows the pointer 1:1: whole days come from the preview dates, the rest
+    // of the distance is an offset written straight to the bar.
+    const bar = event.currentTarget;
+    const offset = `${distance - days * cell}px`;
+    if (days !== active.days || !active.shown) {
+      active.days = days;
+      active.shown = true;
+      flushSync(() =>
+        setPreview({
+          id: active.item.id,
+          dates: shiftSchedule(active.item, days, active.edge),
+          edge: active.edge,
+        }),
+      );
+    }
+    bar.style.setProperty('--drag-dx', offset);
   }
-  function finish() {
+  /** Release: the bar settles from the pointer onto the day it snapped to. */
+  function settle(bar: HTMLElement) {
+    if (!reducedMotion()) {
+      bar.style.transition = ['transform', 'left', 'width']
+        .map((property) => `${property} ${DUR_2}ms ${EASE_OUT}`)
+        .join(', ');
+      window.setTimeout(() => {
+        bar.style.transition = '';
+      }, DUR_2 + 50);
+    }
+    bar.style.setProperty('--drag-dx', '0px');
+  }
+  function finish(event: PointerEvent<HTMLButtonElement>) {
+    settle(event.currentTarget);
     const active = drag.current;
     drag.current = null;
     if (active?.days && suppressClick.current)
@@ -256,13 +319,21 @@ export default function GanttView({ project, items }: { project: Project; items:
     });
     if (!dates.length) {
       setFitDays(null);
-      reset(currentDay - (window.innerWidth <= 760 ? 1 : 7));
+      reset(currentDay - (window.innerWidth <= MOBILE ? 1 : 7));
       return;
     }
     const start = Math.min(...dates);
     const end = Math.max(...dates);
     setFitDays(Math.max(21, end - start + 9));
     reset(start - 4);
+  }
+  function toggleGroup(id: string) {
+    setCollapsed((old) => {
+      const next = new Set(old);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   }
   const groups = groupedStatuses
     .map((status) => ({
@@ -275,21 +346,23 @@ export default function GanttView({ project, items }: { project: Project; items:
   const rowCenters = new Map<string, number>();
   let rowY = milestones.length ? milestoneHeight : 0;
   for (const group of groups) {
-    rowY += 37;
+    rowY += GROUP;
     if (!collapsed.has(group.id))
       for (const item of group.items) {
-        rowCenters.set(item.id, rowY + 24.5);
-        rowY += 49;
+        rowCenters.set(item.id, rowY + ROW / 2);
+        rowY += ROW;
       }
   }
+  // Snap to the pixel grid so 1px lines stay crisp.
+  const crisp = (value: number) => Math.round(value) + 0.5;
   const dependencyPaths = links.flatMap((link) => {
-    const fromY = rowCenters.get(link.blocker.id);
-    const toY = rowCenters.get(link.dependent.id);
+    const fromCenter = rowCenters.get(link.blocker.id);
+    const toCenter = rowCenters.get(link.dependent.id);
     const from = scheduleRange(link.blocker);
     const to = scheduleRange(link.dependent);
     if (
-      fromY === undefined ||
-      toY === undefined ||
+      fromCenter === undefined ||
+      toCenter === undefined ||
       !from ||
       !to ||
       !link.blocker.dueDate ||
@@ -299,71 +372,54 @@ export default function GanttView({ project, items }: { project: Project; items:
       to.start >= origin + actualCount
     )
       return [];
-    const fromX =
+    const fromY = crisp(fromCenter);
+    const toY = crisp(toCenter);
+    const fromX = crisp(
       (from.end - origin + (link.blocker.startDate ? 1 : 0.5)) * cell -
-      (link.blocker.startDate ? 4 : 0);
-    const toX =
-      (to.start - origin + (link.dependent.startDate && link.dependent.dueDate ? 0 : 0.5)) * cell +
-      (link.dependent.startDate && link.dependent.dueDate ? 4 : 0);
-    const bend = fromX + 10;
-    const laneY = toY - 20;
+        (link.blocker.startDate ? BAR_INSET : -6),
+    );
+    const ranged = !!(link.dependent.startDate && link.dependent.dueDate);
+    const toX = crisp((to.start - origin + (ranged ? 0 : 0.5)) * cell + (ranged ? BAR_INSET : -6));
+    const bend = crisp(fromX + 8);
+    // When the dependent starts too close, route along the hairline above its row.
+    const laneY = crisp(toCenter - ROW / 2);
     const path =
-      toX - fromX > 24
-        ? `M ${fromX} ${fromY} H ${Math.min(bend, (fromX + toX) / 2)} V ${toY} H ${toX - 3}`
-        : `M ${fromX} ${fromY} H ${bend} V ${laneY} H ${toX - 10} V ${toY} H ${toX - 3}`;
+      toX - fromX > 20
+        ? `M ${fromX} ${fromY} H ${Math.min(bend, crisp((fromX + toX) / 2))} V ${toY} H ${toX - 1}`
+        : `M ${fromX} ${fromY} H ${bend} V ${laneY} H ${crisp(toX - 8)} V ${toY} H ${toX - 1}`;
     return [{ ...link, path }];
   });
-  const style = { '--gantt-width': `${width}px`, '--gantt-day': `${cell}px` } as CSSProperties;
+  // Monday columns get a slightly stronger rule than ordinary days.
+  const weekOffset = ((7 - ((origin + 3) % 7)) % 7) * cell;
+  const style = {
+    '--gantt-width': `${width}px`,
+    '--gantt-day': `${cell}px`,
+    '--gantt-week-offset': `${weekOffset}px`,
+  } as CSSProperties;
   const completed = items.filter((item) => item.status === 'done').length;
+  const todayInView = currentDay >= origin && currentDay < origin + actualCount;
+  const showDayLetters = cell >= 26;
   return (
     <section
-      className={`gantt-view ${hasCritical ? 'show-critical' : ''}`}
+      className={`gantt-view ${hasCritical ? 'show-critical' : ''} ${zoom === 'months' || fitDays ? 'is-compact' : ''}`}
       aria-label="Project Gantt chart"
       style={style}
     >
-      <div className="gantt-intro">
-        <div>
-          <div className="gantt-eyebrow">
-            <CalendarDays size={13} /> PROJECT TIMELINE
-          </div>
-          <h2>A little perspective on what’s ahead.</h2>
-          <p>
-            {scheduled.length} scheduled <span>·</span> {unscheduled.length} without dates
-            {project.dueDate && (
-              <>
-                {' '}
-                <span>·</span> Target {shortDate(project.dueDate)}
-              </>
-            )}
-          </p>
-        </div>
-        <div className="gantt-progress">
-          <span>
-            <strong>{items.length ? Math.round((completed / items.length) * 100) : 0}%</strong>{' '}
-            complete
-          </span>
-          <div>
-            <i style={{ width: `${items.length ? (completed / items.length) * 100 : 0}%` }} />
-          </div>
-          <small>
-            {completed} of {items.length} items done
-          </small>
-        </div>
-      </div>
       <div className="gantt-toolbar">
-        <div className="gantt-navigation">
-          <button
-            className="button"
-            onClick={() => {
-              setFitDays(null);
-              reset(currentDay - (window.innerWidth <= 760 ? 1 : 7));
-            }}
-          >
-            Today
-          </button>
+        <button
+          className="button"
+          onClick={() => {
+            setFitDays(null);
+            reset(currentDay - (window.innerWidth <= MOBILE ? 1 : 7));
+          }}
+        >
+          Today
+        </button>
+        <div className="gantt-step">
           <button
             className="icon-button"
             aria-label="Previous period"
+            title="Previous period"
             onClick={() => reset(origin - (zoom === 'weeks' ? 14 : 56))}
           >
             <ChevronLeft size={16} />
@@ -371,61 +427,84 @@ export default function GanttView({ project, items }: { project: Project; items:
           <button
             className="icon-button"
             aria-label="Next period"
+            title="Next period"
             onClick={() => reset(origin + (zoom === 'weeks' ? 14 : 56))}
           >
             <ChevronRight size={16} />
           </button>
-          <strong>
-            {shortDate(dateAt(origin))} – {shortDate(dateAt(origin + actualCount - 1))},{' '}
-            {dateAt(origin + actualCount - 1).slice(0, 4)}
-          </strong>
         </div>
+        <strong className="gantt-range">
+          {shortDate(dateAt(origin))} – {shortDate(dateAt(origin + actualCount - 1))},{' '}
+          {dateAt(origin + actualCount - 1).slice(0, 4)}
+        </strong>
+        <label className="gantt-search">
+          <Search size={14} />
+          <input
+            aria-label="Search timeline"
+            placeholder="Find an item…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {search && (
+            <button
+              className="icon-button sm"
+              aria-label="Clear search"
+              onClick={() => setSearch('')}
+            >
+              <X size={12} />
+            </button>
+          )}
+        </label>
         <div className="gantt-tools">
-          <label className="gantt-search">
-            <Search size={14} />
-            <input
-              aria-label="Search timeline"
-              placeholder="Find an item…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            {search && (
-              <button aria-label="Clear search" onClick={() => setSearch('')}>
-                <X size={12} />
-              </button>
-            )}
-          </label>
-          <label className="gantt-completed">
-            <input
-              type="checkbox"
-              checked={showDone}
-              onChange={(e) => setShowDone(e.target.checked)}
-            />
-            Completed
-          </label>
           <button
-            className={`button gantt-dependency-toggle ${showDependencies ? 'active' : ''}`}
-            aria-pressed={showDependencies}
-            onClick={() => setShowDependencies((value) => !value)}
-            title="Show dependency arrows"
+            className="button ghost gantt-toggle"
+            aria-pressed={showDone}
+            aria-label="Completed"
+            title="Show completed items and milestones"
+            onClick={() => setShowDone((value) => !value)}
           >
-            <Link2 size={13} />
-            Dependencies
+            <CircleCheck size={15} />
+            <span>Completed</span>
           </button>
           <button
-            className={`button gantt-critical-toggle ${showCritical ? 'active' : ''}`}
+            className="button ghost gantt-toggle"
+            aria-pressed={showDependencies}
+            aria-label="Dependencies"
+            onClick={() => setShowDependencies((value) => !value)}
+            title={`Show dependency arrows\n${dependencySummary}`}
+          >
+            <Link2 size={15} />
+            <span>Dependencies</span>
+            {conflictCount > 0 && (
+              <em
+                className="gantt-toggle-alert"
+                aria-label={`${conflictCount} schedule ${conflictCount === 1 ? 'conflict' : 'conflicts'}`}
+              >
+                <AlertTriangle size={12} />
+                {conflictCount}
+              </em>
+            )}
+          </button>
+          <button
+            className="button ghost gantt-toggle"
             aria-pressed={showCritical}
+            aria-label="Critical path"
             onClick={() => setShowCritical((value) => !value)}
             title="Highlight tasks with zero scheduling slack"
           >
-            <GitBranch size={13} />
-            Critical path
+            <GitBranch size={15} />
+            <span>Critical path</span>
           </button>
-          <button className="button gantt-fit" onClick={fit} title="Fit all scheduled items">
-            <Maximize2 size={13} />
-            Fit
+          <button
+            className="button ghost gantt-toggle"
+            aria-label="Fit"
+            onClick={fit}
+            title="Fit all scheduled items"
+          >
+            <Maximize2 size={15} />
+            <span>Fit</span>
           </button>
-          <div className="gantt-zoom" aria-label="Timeline scale">
+          <div className="segmented gantt-zoom" role="group" aria-label="Timeline scale">
             {(['weeks', 'months'] as const).map((value) => (
               <button
                 key={value}
@@ -439,39 +518,36 @@ export default function GanttView({ project, items }: { project: Project; items:
               </button>
             ))}
           </div>
+          <div
+            className="gantt-progress"
+            title={`${items.length ? Math.round((completed / items.length) * 100) : 0}% complete`}
+          >
+            <span>
+              {completed} of {items.length} done
+            </span>
+            <span className="progress-track" aria-hidden="true">
+              <span style={{ width: `${items.length ? (completed / items.length) * 100 : 0}%` }} />
+            </span>
+          </div>
         </div>
       </div>
-      {projectLinks.length > 0 && (
-        <div className="gantt-dependency-summary">
-          <span>
-            <Link2 size={13} />
-            {projectLinks.length} dependencies
-          </span>
-          <span>{blockedCount} blocked</span>
-          {conflictCount > 0 && (
-            <span className="conflict">
-              <AlertTriangle size={12} />
-              {conflictCount} schedule {conflictCount === 1 ? 'conflict' : 'conflicts'}
-            </span>
-          )}
-          {undatedCount > 0 && <span>{undatedCount} need dates</span>}
-          <small>Dependent work starts after its blocker finishes.</small>
-        </div>
-      )}
       {showCritical && (
         <div className="gantt-critical-summary" role="status">
           <div>
-            <GitBranch size={15} />
+            <GitBranch size={14} />
             <strong>
               {critical.status === 'cycle'
                 ? 'Resolve circular dependencies to calculate the critical path'
                 : critical.status === 'empty'
                   ? 'Add dates to unfinished work to calculate the critical path'
-                  : `${critical.criticalIds.size} critical tasks · ${critical.duration}-day longest chain`}
+                  : `${critical.criticalIds.size} critical tasks`}
             </strong>
+            {critical.status !== 'cycle' && critical.status !== 'empty' && (
+              <span>{critical.duration}-day longest chain</span>
+            )}
             {critical.status === 'partial' && (
               <span className="gantt-critical-partial">
-                Partial · {critical.excluded.length}{' '}
+                Partial: {critical.excluded.length}{' '}
                 {critical.excluded.length === 1 ? 'task needs' : 'tasks need'} dates
               </span>
             )}
@@ -511,7 +587,7 @@ export default function GanttView({ project, items }: { project: Project; items:
               <span>
                 Work item <small>{visible.length}</small>
               </span>
-              <span>Schedule</span>
+              <span className="gantt-column-schedule">Schedule</span>
             </div>
             <div className="gantt-calendar">
               <div className="gantt-months">
@@ -520,38 +596,59 @@ export default function GanttView({ project, items }: { project: Project; items:
                     key={`${group.label}-${group.start}`}
                     style={{ left: group.start * cell, width: group.length * cell }}
                   >
-                    {group.label}
+                    <b>{group.label}</b>
                   </span>
                 ))}
               </div>
               <div className="gantt-days">
-                {days.map((day, i) => (
-                  <span
-                    key={day}
-                    className={day === currentDay ? 'is-today' : ''}
-                    style={{ left: (day - origin) * cell, width: cell }}
-                  >
-                    {cell >= 26 ? (
-                      <>
-                        <small>
-                          {new Date(day * 86400000).toLocaleDateString('en', {
-                            weekday: 'narrow',
-                            timeZone: 'UTC',
-                          })}
-                        </small>
-                        {dateAt(day).slice(8).replace(/^0/, '')}
-                      </>
-                    ) : dayStep > 1 || i % 7 === 0 ? (
-                      dateAt(day).slice(8).replace(/^0/, '')
-                    ) : (
-                      ''
-                    )}
-                  </span>
-                ))}
+                {days.map((day) => {
+                  const weekday = new Date(day * 86400000).getUTCDay();
+                  return (
+                    <span
+                      key={day}
+                      className={`${day === currentDay ? 'is-today' : ''} ${weekday === 0 || weekday === 6 ? 'is-weekend' : ''}`}
+                      style={{ left: (day - origin) * cell, width: cell * dayStep }}
+                    >
+                      {showDayLetters ? (
+                        <>
+                          <small>
+                            {new Date(day * 86400000).toLocaleDateString('en', {
+                              weekday: 'narrow',
+                              timeZone: 'UTC',
+                            })}
+                          </small>
+                          {dateAt(day).slice(8).replace(/^0/, '')}
+                        </>
+                      ) : dayStep > 1 || weekday === 1 ? (
+                        // Label Mondays, where the week rules fall.
+                        dateAt(day).slice(8).replace(/^0/, '')
+                      ) : (
+                        ''
+                      )}
+                    </span>
+                  );
+                })}
               </div>
             </div>
           </div>
           <div className="gantt-body">
+            <div className="gantt-grid-background" aria-hidden="true">
+              {cell >= 20 &&
+                days
+                  .filter((day) => [0, 6].includes(new Date(day * 86400000).getUTCDay()))
+                  .map((day) => (
+                    <i key={day} style={{ left: (day - origin) * cell, width: cell }} />
+                  ))}
+            </div>
+            {todayInView && (
+              <div
+                className="gantt-today-line"
+                aria-hidden="true"
+                style={{
+                  left: `calc(var(--gantt-label) + ${(currentDay - origin + 0.5) * cell}px)`,
+                }}
+              />
+            )}
             {(showDependencies || hasCritical) && dependencyPaths.length > 0 && (
               <svg
                 className="gantt-dependency-lines"
@@ -562,14 +659,15 @@ export default function GanttView({ project, items }: { project: Project; items:
                 <defs>
                   <marker
                     id="gantt-arrow"
-                    viewBox="0 0 8 8"
-                    refX="7"
-                    refY="4"
+                    viewBox="0 0 6 6"
+                    refX="5"
+                    refY="3"
                     markerWidth="6"
                     markerHeight="6"
+                    markerUnits="userSpaceOnUse"
                     orient="auto-start-reverse"
                   >
-                    <path d="M 0 0 L 8 4 L 0 8 z" fill="context-stroke" />
+                    <path d="M 0 0 L 6 3 L 0 6 z" fill="context-stroke" />
                   </marker>
                 </defs>
                 {dependencyPaths
@@ -600,22 +698,6 @@ export default function GanttView({ project, items }: { project: Project; items:
                   ))}
               </svg>
             )}
-            <div className="gantt-grid-background" aria-hidden="true">
-              {cell >= 20 &&
-                days
-                  .filter((day) => [0, 6].includes(new Date(day * 86400000).getUTCDay()))
-                  .map((day) => (
-                    <i key={day} style={{ left: (day - origin) * cell, width: cell }} />
-                  ))}
-              {currentDay >= origin && currentDay < origin + actualCount && (
-                <div
-                  className="gantt-today-line"
-                  style={{ left: (currentDay - origin + 0.5) * cell }}
-                >
-                  <span>Today</span>
-                </div>
-              )}
-            </div>
             {milestones.length > 0 && (
               <GanttMilestones
                 milestones={milestones}
@@ -632,19 +714,12 @@ export default function GanttView({ project, items }: { project: Project; items:
                   <button
                     className="gantt-label"
                     aria-expanded={!collapsed.has(group.id)}
-                    onClick={() =>
-                      setCollapsed((old) => {
-                        const next = new Set(old);
-                        if (next.has(group.id)) next.delete(group.id);
-                        else next.add(group.id);
-                        return next;
-                      })
-                    }
+                    onClick={() => toggleGroup(group.id)}
                   >
                     {collapsed.has(group.id) ? (
-                      <ChevronRight size={13} />
+                      <ChevronRight size={14} className="gantt-disclosure" />
                     ) : (
-                      <ChevronDown size={13} />
+                      <ChevronDown size={14} className="gantt-disclosure" />
                     )}
                     <StatusIcon status={group.id} />
                     <strong>{group.name}</strong>
@@ -654,23 +729,31 @@ export default function GanttView({ project, items }: { project: Project; items:
                 </div>
                 {!collapsed.has(group.id) &&
                   group.items.map((item) => {
-                    const dates = preview?.id === item.id ? preview.dates : item;
+                    const dragging = preview?.id === item.id;
+                    const dates = dragging ? preview.dates : item;
                     const range = scheduleRange(dates)!;
-                    const left = Math.max(0, (range.start - origin) * cell + 4);
-                    const right = Math.min(width, (range.end - origin + 1) * cell - 4);
+                    const left = Math.max(0, (range.start - origin) * cell + BAR_INSET);
+                    const right = Math.min(width, (range.end - origin + 1) * cell - BAR_INSET);
                     const inView = range.end >= origin && range.start < origin + actualCount;
                     const point = !dates.startDate || !dates.dueDate;
+                    const isCritical = hasCritical && critical.criticalIds.has(item.id);
+                    const conflict = links.some(
+                      (link) =>
+                        link.state === 'conflict' &&
+                        (link.blocker.id === item.id || link.dependent.id === item.id),
+                    );
                     return (
                       <div
-                        className={`gantt-pair gantt-item-row ${preview?.id === item.id ? 'is-dragging' : ''} ${hasCritical && critical.criticalIds.has(item.id) ? 'is-critical' : ''}`}
+                        className={`gantt-pair gantt-item-row ${dragging ? `is-dragging is-${preview.edge === 'move' ? 'moving' : 'resizing'}` : ''} ${editing?.id === item.id ? 'is-selected' : ''} ${isCritical ? 'is-critical' : ''}`}
                         key={item.id}
                         data-item-id={item.id}
                       >
                         <div className="gantt-label">
                           <button className="gantt-item-name" onClick={() => openItem(item.id)}>
-                            <span>{item.identifier}</span>
+                            <StatusIcon status={item.status} />
+                            <span className="gantt-key">{item.identifier}</span>
                             <strong>{item.title}</strong>
-                            {hasCritical && critical.criticalIds.has(item.id) && (
+                            {isCritical && (
                               <GitBranch
                                 size={12}
                                 className="gantt-critical-icon"
@@ -681,7 +764,7 @@ export default function GanttView({ project, items }: { project: Project; items:
                           {dependencyBadge(item)}
                           <Avatar
                             user={data.users.find((user) => user.id === item.assigneeId)}
-                            size={22}
+                            size={20}
                           />
                           <button
                             className="gantt-date-button"
@@ -695,20 +778,29 @@ export default function GanttView({ project, items }: { project: Project; items:
                           {inView ? (
                             <button
                               disabled={busy}
-                              className={`gantt-bar ${point ? 'is-point' : ''} ${isDone(item) ? 'is-complete' : ''} ${links.some((link) => link.state === 'conflict' && (link.blocker.id === item.id || link.dependent.id === item.id)) ? 'has-conflict' : ''}`}
+                              data-status={item.status}
+                              className={`gantt-bar ${point ? 'is-point' : ''} ${isDone(item) ? 'is-complete' : ''} ${conflict ? 'has-conflict' : ''} ${right - left < 56 ? 'is-narrow' : ''}`}
                               style={
-                                {
-                                  left,
-                                  width: Math.max(12, right - left),
-                                  '--bar-color': group.color,
-                                } as CSSProperties
+                                point
+                                  ? { left: (range.start - origin + 0.5) * cell }
+                                  : dragging && preview.edge !== 'move'
+                                    ? {
+                                        // Resizing follows the pointer on the dragged edge.
+                                        left:
+                                          preview.edge === 'start'
+                                            ? `calc(${left}px + var(--drag-dx, 0px))`
+                                            : left,
+                                        width: `calc(${Math.max(12, right - left)}px ${preview.edge === 'start' ? '-' : '+'} var(--drag-dx, 0px))`,
+                                      }
+                                    : { left, width: Math.max(12, right - left) }
                               }
                               aria-label={`Schedule ${item.title}: ${dates.startDate ? shortDate(dates.startDate) : 'No start date'} to ${dates.dueDate ? shortDate(dates.dueDate) : 'No due date'}`}
-                              title={`${item.title}${showCritical && critical.float.has(item.id) ? ` · ${critical.float.get(item.id)}d float${critical.criticalIds.has(item.id) ? ' · Critical path' : ''}` : ''}\n${dates.startDate || 'No start'} → ${dates.dueDate || 'No due date'}\nDrag to move. Click to edit dates.`}
+                              title={`${item.title}${showCritical && critical.float.has(item.id) ? ` · ${critical.float.get(item.id)}d float${critical.criticalIds.has(item.id) ? ' · Critical path' : ''}` : ''}\n${dates.startDate || 'No start'} → ${dates.dueDate || 'No due date'}\nDrag to move. Drag edges to resize. Click to edit dates.`}
                               onPointerDown={(event) => begin(event, item)}
                               onPointerMove={move}
                               onPointerUp={finish}
-                              onPointerCancel={() => {
+                              onPointerCancel={(event) => {
+                                settle(event.currentTarget);
                                 drag.current = null;
                                 setPreview(null);
                                 suppressClick.current = true;
@@ -720,7 +812,10 @@ export default function GanttView({ project, items }: { project: Project; items:
                             >
                               <span className="gantt-handle start" data-edge="start" />
                               {point ? (
-                                <Diamond size={12} fill="currentColor" />
+                                <>
+                                  <i className="gantt-point" aria-hidden="true" />
+                                  <span className="gantt-point-label">{item.title}</span>
+                                </>
                               ) : (
                                 <>
                                   {item.status === 'done' && <Check size={12} />}
@@ -735,10 +830,18 @@ export default function GanttView({ project, items }: { project: Project; items:
                                 </>
                               )}
                               <span className="gantt-handle end" data-edge="end" />
+                              {dragging && (
+                                <span className="gantt-drag-readout" aria-hidden="true">
+                                  {dates.startDate && dates.dueDate
+                                    ? `${shortDate(dates.startDate)} – ${shortDate(dates.dueDate)}`
+                                    : shortDate(dates.dueDate || dates.startDate || null)}
+                                </span>
+                              )}
                             </button>
                           ) : (
                             <button
                               className={`gantt-offscreen ${range.end < origin ? 'before' : 'after'}`}
+                              title="Scroll to this item"
                               onClick={() => reset(range.start - 4)}
                             >
                               {range.end < origin ? <ChevronLeft size={12} /> : null}
@@ -758,48 +861,44 @@ export default function GanttView({ project, items }: { project: Project; items:
                   <button
                     className="gantt-label"
                     aria-expanded={!collapsed.has('unscheduled')}
-                    onClick={() =>
-                      setCollapsed((old) => {
-                        const next = new Set(old);
-                        if (next.has('unscheduled')) next.delete('unscheduled');
-                        else next.add('unscheduled');
-                        return next;
-                      })
-                    }
+                    onClick={() => toggleGroup('unscheduled')}
                   >
                     {collapsed.has('unscheduled') ? (
-                      <ChevronRight size={13} />
+                      <ChevronRight size={14} className="gantt-disclosure" />
                     ) : (
-                      <ChevronDown size={13} />
+                      <ChevronDown size={14} className="gantt-disclosure" />
                     )}
-                    <CalendarDays size={14} />
+                    <CalendarDays size={14} className="gantt-group-icon" />
                     <strong>Unscheduled</strong>
                     <small>{unscheduled.length}</small>
                   </button>
-                  <div className="gantt-track gantt-unscheduled-hint">
-                    A place for work that’s still taking shape
-                  </div>
+                  <div className="gantt-track" />
                 </div>
                 {!collapsed.has('unscheduled') &&
                   unscheduled.map((item) => (
-                    <div key={item.id} className="gantt-pair gantt-item-row" data-item-id={item.id}>
+                    <div
+                      key={item.id}
+                      className={`gantt-pair gantt-item-row ${editing?.id === item.id ? 'is-selected' : ''}`}
+                      data-item-id={item.id}
+                    >
                       <div className="gantt-label">
                         <button className="gantt-item-name" onClick={() => openItem(item.id)}>
-                          <span>{item.identifier}</span>
+                          <StatusIcon status={item.status} />
+                          <span className="gantt-key">{item.identifier}</span>
                           <strong>{item.title}</strong>
                         </button>
                         {dependencyBadge(item)}
                         <Avatar
                           user={data.users.find((user) => user.id === item.assigneeId)}
-                          size={22}
+                          size={20}
                         />
-                        <button className="gantt-date-button" onClick={() => edit(item)}>
+                        <button className="gantt-date-button is-empty" onClick={() => edit(item)}>
                           Set dates
                         </button>
                       </div>
                       <div className="gantt-track">
                         <button className="gantt-schedule-button" onClick={() => edit(item)}>
-                          <Plus size={13} />
+                          <Plus size={14} />
                           Schedule item
                         </button>
                       </div>
@@ -810,7 +909,7 @@ export default function GanttView({ project, items }: { project: Project; items:
             {!visible.length && (
               <div className="gantt-empty">
                 <EmptyState
-                  title={search ? 'No matching work items' : 'Make room for what’s next'}
+                  title={search ? 'No matching work items' : 'Nothing on the timeline yet'}
                   description={
                     search
                       ? 'Try another search or include completed items.'
@@ -831,14 +930,6 @@ export default function GanttView({ project, items }: { project: Project; items:
           </div>
         </div>
       </div>
-      <footer className="gantt-footer">
-        <span>
-          <i className="gantt-legend-bar" />
-          Date range <Diamond size={11} />
-          Single date
-        </span>
-        <span>Drag to move · Drag edges to resize · Click to edit dates</span>
-      </footer>
       {editing && (
         <Modal
           title="Schedule work item"
@@ -853,114 +944,126 @@ export default function GanttView({ project, items }: { project: Project; items:
               void save(editing, draft);
             }}
           >
-            <div className="gantt-schedule-item">
-              <StatusIcon status={editing.status} />
-              <span>
-                <small>{editing.identifier}</small>
+            <div className="gantt-form-body">
+              <div className="gantt-schedule-item">
+                <StatusIcon status={editing.status} />
+                <span className="gantt-key">{editing.identifier}</span>
                 <strong>{editing.title}</strong>
-              </span>
-            </div>
-            <div className="gantt-date-fields">
-              <label>
-                Start date
-                <input
-                  type="date"
-                  value={draft.startDate || ''}
-                  max={draft.dueDate || undefined}
-                  onChange={(event) =>
-                    setDraft({ ...draft, startDate: event.target.value || null })
-                  }
-                />
-              </label>
-              <label>
-                Due date
-                <input
-                  type="date"
-                  value={draft.dueDate || ''}
-                  min={draft.startDate || undefined}
-                  onChange={(event) => setDraft({ ...draft, dueDate: event.target.value || null })}
-                />
-              </label>
-            </div>
-            <p>Use both dates for a duration, or one date for a single point on the timeline.</p>
-            {(scheduleError || draftConflicts.length > 0) && (
-              <div className="gantt-schedule-warning" role="alert">
-                <AlertTriangle size={15} />
-                <span>
-                  {scheduleError || 'This schedule overlaps linked work.'}
-                  {draftConflicts.map((link) => (
-                    <span key={link.relation.id}>
-                      {link.dependent.identifier} must start after {link.blocker.identifier}{' '}
-                      finishes on {shortDate(link.blocker.dueDate)}.
-                    </span>
-                  ))}
-                </span>
               </div>
-            )}
-            <div className="gantt-dependency-details">
-              <div>
-                <strong>Dependencies</strong>
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={() => {
-                    setEditing(null);
-                    openItem(editing.id);
-                  }}
-                >
-                  Manage relationships
-                </button>
+              <div
+                className="gantt-date-fields"
+                title="Use both dates for a duration, or one date for a single point on the timeline."
+              >
+                <div className="field">
+                  <span>Start date</span>
+                  <DateField
+                    variant="field"
+                    aria-label="Start date"
+                    placeholder="No start date"
+                    value={draft.startDate || ''}
+                    max={draft.dueDate || undefined}
+                    rangeStart={draft.startDate || undefined}
+                    rangeEnd={draft.dueDate || undefined}
+                    onChange={(value) => setDraft({ ...draft, startDate: value || null })}
+                  />
+                </div>
+                <div className="field">
+                  <span>Due date</span>
+                  <DateField
+                    variant="field"
+                    aria-label="Due date"
+                    placeholder="No due date"
+                    value={draft.dueDate || ''}
+                    min={draft.startDate || undefined}
+                    rangeStart={draft.startDate || undefined}
+                    rangeEnd={draft.dueDate || undefined}
+                    onChange={(value) => setDraft({ ...draft, dueDate: value || null })}
+                  />
+                </div>
               </div>
-              {draftLinks
-                .filter(
+              {(scheduleError || draftConflicts.length > 0) && (
+                <div className="gantt-schedule-warning" role="alert">
+                  <AlertTriangle size={15} />
+                  <span>
+                    {scheduleError || 'This schedule overlaps linked work.'}
+                    {draftConflicts.map((link) => (
+                      <span key={link.relation.id}>
+                        {link.dependent.identifier} must start after {link.blocker.identifier}{' '}
+                        finishes on {shortDate(link.blocker.dueDate)}.
+                      </span>
+                    ))}
+                  </span>
+                </div>
+              )}
+              <div className="gantt-dependency-details">
+                <div className="gantt-dependency-heading">
+                  <strong>Dependencies</strong>
+                  <button
+                    type="button"
+                    className="button ghost sm"
+                    onClick={() => {
+                      setEditing(null);
+                      openItem(editing.id);
+                    }}
+                  >
+                    Manage relationships
+                  </button>
+                </div>
+                {draftLinks
+                  .filter(
+                    (link) => link.blocker.id === editing.id || link.dependent.id === editing.id,
+                  )
+                  .map((link) => {
+                    const incoming = link.dependent.id === editing.id;
+                    const other = incoming ? link.blocker : link.dependent;
+                    return (
+                      <button
+                        type="button"
+                        key={link.relation.id}
+                        className="gantt-dependency-detail"
+                        onClick={() => {
+                          setEditing(null);
+                          openItem(other.id);
+                        }}
+                      >
+                        <StatusIcon status={other.status} />
+                        <span className="gantt-dependency-title">
+                          <strong>{other.title}</strong>
+                          <small>
+                            {incoming ? 'Blocked by' : 'Blocks'} {other.identifier}
+                            {other.projectId !== editing.projectId ? ' in another project' : ''}
+                          </small>
+                        </span>
+                        <span className={`gantt-dependency-state ${link.state}`}>
+                          {link.state === 'resolved'
+                            ? 'Resolved'
+                            : link.state === 'conflict'
+                              ? 'Date conflict'
+                              : link.state === 'undated'
+                                ? 'Needs dates'
+                                : 'Waiting'}
+                          <small>
+                            {incoming
+                              ? `Due ${shortDate(other.dueDate) || 'not set'}`
+                              : `Starts ${shortDate(other.startDate || other.dueDate) || 'not set'}`}
+                          </small>
+                        </span>
+                      </button>
+                    );
+                  })}
+                {!draftLinks.some(
                   (link) => link.blocker.id === editing.id || link.dependent.id === editing.id,
-                )
-                .map((link) => {
-                  const incoming = link.dependent.id === editing.id;
-                  const other = incoming ? link.blocker : link.dependent;
-                  return (
-                    <button
-                      type="button"
-                      key={link.relation.id}
-                      className="gantt-dependency-detail"
-                      onClick={() => {
-                        setEditing(null);
-                        openItem(other.id);
-                      }}
-                    >
-                      <StatusIcon status={other.status} />
-                      <span>
-                        <small>
-                          {incoming ? 'Blocked by' : 'Blocks'} {other.identifier}
-                          {other.projectId !== editing.projectId ? ' · Other project' : ''}
-                        </small>
-                        <strong>{other.title}</strong>
-                      </span>
-                      <span className={`gantt-dependency-state ${link.state}`}>
-                        {link.state === 'resolved'
-                          ? 'Resolved'
-                          : link.state === 'conflict'
-                            ? 'Date conflict'
-                            : link.state === 'undated'
-                              ? 'Needs dates'
-                              : 'Waiting'}
-                        <small>
-                          {incoming
-                            ? `Due ${shortDate(other.dueDate) || 'not set'}`
-                            : `Starts ${shortDate(other.startDate || other.dueDate) || 'not set'}`}
-                        </small>
-                      </span>
-                    </button>
-                  );
-                })}
-              {!draftLinks.some(
-                (link) => link.blocker.id === editing.id || link.dependent.id === editing.id,
-              ) && <p>No blocking relationships. Add them in the task’s Relationships section.</p>}
+                ) && (
+                  <p className="gantt-form-hint">
+                    No blocking relationships. Add them in the task’s Relationships section.
+                  </p>
+                )}
+              </div>
             </div>
-            <div className="gantt-schedule-actions">
+            <div className="modal-footer gantt-schedule-actions">
               <button
                 type="button"
-                className="text-button"
+                className="button ghost lg"
                 disabled={busy}
                 onClick={() => setDraft({ startDate: null, dueDate: null })}
               >
@@ -968,13 +1071,13 @@ export default function GanttView({ project, items }: { project: Project; items:
               </button>
               <button
                 type="button"
-                className="button"
+                className="button lg"
                 disabled={busy}
                 onClick={() => setEditing(null)}
               >
                 Cancel
               </button>
-              <button className="button primary" disabled={busy || draftConflicts.length > 0}>
+              <button className="button primary lg" disabled={busy || draftConflicts.length > 0}>
                 {busy ? 'Saving…' : 'Save schedule'}
               </button>
             </div>

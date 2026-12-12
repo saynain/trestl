@@ -297,7 +297,7 @@ export default function CanvasEditor({
         }
       >
         <button
-          className="button"
+          className="button ghost canvas-back"
           aria-label="Canvases"
           disabled={busy}
           onClick={() => void switchCanvas()}
@@ -363,7 +363,7 @@ export default function CanvasEditor({
             ]
           }
         </span>
-        <div className="canvas-theme-switch" role="group" aria-label="Canvas appearance">
+        <div className="segmented canvas-theme-switch" role="group" aria-label="Canvas appearance">
           <button
             type="button"
             aria-label="Light canvas"
@@ -387,7 +387,7 @@ export default function CanvasEditor({
         </div>
         {queue.isShared && (
           <button
-            className="button"
+            className="button ghost"
             aria-label="Copy canvas link"
             title="Copy link for people with access to this project"
             onClick={async () => {
@@ -404,7 +404,7 @@ export default function CanvasEditor({
           </button>
         )}
         <button
-          className="button"
+          className="button ghost"
           disabled={busy || queue.status === 'saving'}
           onClick={saveCopy}
           title="Save as a new canvas"
@@ -563,7 +563,7 @@ export default function CanvasEditor({
                 Cancel
               </button>
               <button
-                className="button danger"
+                className="button danger solid"
                 disabled={busy || queue.status === 'saving'}
                 onClick={async () => {
                   setBusy(true);

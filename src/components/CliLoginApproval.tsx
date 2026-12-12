@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Check, Terminal } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { api, post } from '../lib/api';
 import { Brand } from './ui';
+import './auth.css';
 
 type Pending = { code: string; name: string; scope: 'read' | 'write'; expiresAt: string };
 export default function CliLoginApproval({ email }: { email: string }) {
@@ -41,12 +42,14 @@ export default function CliLoginApproval({ email }: { email: string }) {
   }
   return (
     <div className="auth-page">
-      <div className="auth-brand">
-        <Brand />
-      </div>
       <main className="auth-card" aria-labelledby="cli-login-title">
-        <div className="auth-symbol">{approved ? <Check size={23} /> : <Terminal size={23} />}</div>
-        <h1 id="cli-login-title">{approved ? 'CLI approved' : 'Connect your terminal'}</h1>
+        <div className="auth-brand">
+          <Brand small />
+        </div>
+        <h1 id="cli-login-title">
+          {approved && <Check className="auth-title-icon" size={18} aria-hidden="true" />}
+          {approved ? 'CLI approved' : 'Connect your terminal'}
+        </h1>
         {approved ? (
           <>
             <p>
@@ -65,14 +68,7 @@ export default function CliLoginApproval({ email }: { email: string }) {
             {pending ? (
               <>
                 <p>Check that this code matches the one in your terminal:</p>
-                <p
-                  style={{
-                    fontFamily: 'monospace',
-                    fontSize: 28,
-                    letterSpacing: '0.12em',
-                    textAlign: 'center',
-                  }}
-                >
+                <p className="auth-code">
                   <strong>{pending.code}</strong>
                 </p>
                 <p>
@@ -96,7 +92,11 @@ export default function CliLoginApproval({ email }: { email: string }) {
             ) : (
               !error && <p>Checking your sign-in request…</p>
             )}
-            {error && <p role="alert">{error}</p>}
+            {error && (
+              <p role="alert" className="form-error">
+                {error}
+              </p>
+            )}
             <a className="button auth-submit" href="/">
               Cancel
             </a>

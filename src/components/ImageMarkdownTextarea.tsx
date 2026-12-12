@@ -1,4 +1,11 @@
-import { useRef, useState, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
+import {
+  useRef,
+  useState,
+  type ComponentProps,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
 import { ImagePlus } from 'lucide-react';
 import { api } from '../lib/api';
 import { MentionTextarea } from './MentionTextarea';
@@ -7,6 +14,12 @@ type Props = Omit<ComponentProps<typeof MentionTextarea>, 'value' | 'onChange' |
   value: string;
   setValue: Dispatch<SetStateAction<string>>;
   onBusyChange?: (busy: boolean) => void;
+  /** Shown in place of the textarea (for example a Markdown preview); the toolbar stays. */
+  preview?: ReactNode;
+  /** Toolbar content after the attach button, on the left. */
+  leading?: ReactNode;
+  /** Toolbar content on the right, such as Cancel and Save. */
+  children?: ReactNode;
 };
 
 const accepted = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
@@ -20,7 +33,15 @@ function imageMarkdown(name: string, url: string) {
   return `![${label}](${url})`;
 }
 
-export function ImageMarkdownTextarea({ value, setValue, onBusyChange, ...props }: Props) {
+export function ImageMarkdownTextarea({
+  value,
+  setValue,
+  onBusyChange,
+  preview,
+  leading,
+  children,
+  ...props
+}: Props) {
   const root = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -62,8 +83,10 @@ export function ImageMarkdownTextarea({ value, setValue, onBusyChange, ...props 
 
   return (
     <div className="image-markdown-editor" ref={root}>
+      {preview}
       <MentionTextarea
         {...props}
+        hidden={!!preview || props.hidden}
         value={value}
         onChange={(event) => setValue(event.target.value)}
         onPaste={(event) => {
@@ -91,13 +114,21 @@ export function ImageMarkdownTextarea({ value, setValue, onBusyChange, ...props 
         />
         <button
           type="button"
-          className="image-markdown-upload"
+          className="icon-button sm image-markdown-upload"
           disabled={busy}
+          aria-label={busy ? 'Uploading image…' : 'Add image'}
+          title="Add image, or paste a screenshot"
           onClick={() => picker.current?.click()}
         >
-          <ImagePlus size={14} aria-hidden="true" /> {busy ? 'Uploading…' : 'Add image'}
+          <ImagePlus size={15} aria-hidden="true" />
         </button>
-        <span className="muted">or paste a screenshot</span>
+        {busy && (
+          <span className="image-markdown-busy" role="status">
+            Uploading…
+          </span>
+        )}
+        {leading}
+        {children && <span className="image-markdown-end">{children}</span>}
       </div>
       {error && (
         <p className="image-markdown-error" role="alert">

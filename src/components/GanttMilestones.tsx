@@ -7,6 +7,10 @@ import { useApp } from '../lib/context';
 import { dateAt, dayNumber } from '../lib/gantt';
 import { shortDate } from '../lib/model';
 import { Modal } from './ui';
+import { DateField } from './DateField';
+
+/** Height of one milestone lane; keep in sync with gantt.css. */
+const LANE = 24;
 
 export default function GanttMilestones({
   milestones,
@@ -47,14 +51,14 @@ export default function GanttMilestones({
     .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!) || a.id.localeCompare(b.id))
     .map((m) => {
       const x = (dayNumber(m.dueDate!) - origin + 0.5) * cell;
-      let lane = ends.findIndex((end) => end < x - 16);
+      let lane = ends.findIndex((end) => end < x - 12);
       if (lane < 0) lane = ends.length;
-      ends[lane] = x + Math.min(200, m.title.length * 6 + 65);
+      ends[lane] = x + Math.min(196, m.title.length * 6.5 + 56);
       return { milestone: m, x, lane };
     })
     // Keep DOM order stable while dragging past another marker.
     .sort((a, b) => a.milestone.id.localeCompare(b.milestone.id));
-  const height = Math.max(53, ends.length * 30 + 20);
+  const height = Math.max(LANE + 12, ends.length * LANE + 12);
   useLayoutEffect(() => {
     onHeight(height);
   }, [height, onHeight]);
@@ -128,7 +132,7 @@ export default function GanttMilestones({
           onClick={() => setListing(true)}
           aria-label="Manage milestones"
         >
-          <Diamond size={14} />
+          <Diamond size={14} className="gantt-group-icon" />
           <strong>Milestones</strong>
           <small>{milestones.length}</small>
         </button>
@@ -138,7 +142,7 @@ export default function GanttMilestones({
               key={m.id}
               disabled={busy}
               className={`gantt-milestone ${m.completed ? 'is-complete' : ''} ${preview?.id === m.id ? 'is-dragging' : ''}`}
-              style={{ left: x, top: 16 + lane * 30 }}
+              style={{ left: x, top: 6 + lane * LANE }}
               aria-label={`Milestone ${m.title}, ${shortDate(m.dueDate)}${m.completed ? ', completed' : ''}`}
               title={`${m.title} · ${shortDate(m.dueDate)}\nDrag to move · Click to edit`}
               onPointerDown={(e) => begin(e, m)}
@@ -154,10 +158,19 @@ export default function GanttMilestones({
                 suppress.current = false;
               }}
             >
-              <Diamond size={13} fill="currentColor" />
-              <span>
-                {m.title} · {m.progress?.done ?? 0}/{m.progress?.total ?? 0}
-                {preview?.id === m.id && <small>{shortDate(m.dueDate)}</small>}
+              <i className="gantt-milestone-diamond" aria-hidden="true" />
+              <span className="gantt-milestone-label">
+                {m.title}
+                {preview?.id === m.id ? (
+                  <small>{shortDate(m.dueDate)}</small>
+                ) : (
+                  // A milestone with no items has no progress to show.
+                  !!m.progress?.total && (
+                    <small>
+                      {m.progress.done}/{m.progress.total}
+                    </small>
+                  )
+                )}
               </span>
             </button>
           ))}
@@ -169,7 +182,11 @@ export default function GanttMilestones({
         </div>
       </div>
       {listing && (
-        <Modal title="Project milestones" onClose={() => setListing(false)}>
+        <Modal
+          title="Project milestones"
+          className="gantt-milestones-dialog"
+          onClose={() => setListing(false)}
+        >
           <MilestoneList milestones={milestones} onEdit={edit} />
         </Modal>
       )}
@@ -192,42 +209,47 @@ export default function GanttMilestones({
               });
             }}
           >
-            <label className="gantt-milestone-name">
-              Milestone name
-              <input
-                value={draft.title}
-                required
-                maxLength={240}
-                onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-              />
-            </label>
-            <div className="gantt-date-fields">
-              <label>
-                Milestone date
+            <div className="gantt-form-body">
+              <label className="field">
+                Milestone name
                 <input
-                  type="date"
-                  value={draft.dueDate}
-                  onChange={(e) => setDraft({ ...draft, dueDate: e.target.value })}
+                  className="input"
+                  value={draft.title}
+                  required
+                  maxLength={240}
+                  onChange={(e) => setDraft({ ...draft, title: e.target.value })}
                 />
               </label>
-              <label className="gantt-milestone-completed">
-                <input
-                  type="checkbox"
-                  checked={draft.completed}
-                  onChange={(e) => setDraft({ ...draft, completed: e.target.checked })}
-                />
-                Completed
-              </label>
+              <div className="gantt-date-fields">
+                <div className="field">
+                  <span>Milestone date</span>
+                  <DateField
+                    variant="field"
+                    aria-label="Milestone date"
+                    placeholder="No date"
+                    value={draft.dueDate}
+                    onChange={(value) => setDraft({ ...draft, dueDate: value })}
+                  />
+                </div>
+                <label className="check-field gantt-milestone-completed">
+                  <input
+                    type="checkbox"
+                    checked={draft.completed}
+                    onChange={(e) => setDraft({ ...draft, completed: e.target.checked })}
+                  />
+                  Completed
+                </label>
+              </div>
+              {error && (
+                <p role="alert" className="form-error">
+                  {error} Close and reopen this milestone to load its latest version.
+                </p>
+              )}
             </div>
-            {error && (
-              <p role="alert" className="conflict">
-                {error} Close and reopen this milestone to load its latest version.
-              </p>
-            )}
-            <div className="gantt-schedule-actions">
+            <div className="modal-footer gantt-schedule-actions">
               <button
                 type="button"
-                className="text-button"
+                className="button ghost lg"
                 disabled={busy}
                 onClick={() => setDraft({ ...draft, dueDate: '' })}
               >
@@ -235,13 +257,13 @@ export default function GanttMilestones({
               </button>
               <button
                 type="button"
-                className="button"
+                className="button lg"
                 disabled={busy}
                 onClick={() => setEditing(null)}
               >
                 Cancel
               </button>
-              <button className="button primary" disabled={busy || !draft.title.trim()}>
+              <button className="button primary lg" disabled={busy || !draft.title.trim()}>
                 {busy ? 'Saving…' : 'Save milestone'}
               </button>
             </div>

@@ -1,0 +1,151 @@
+/* Sign-in, first-run setup, loading screen and CLI login approval: a 360px column on the frame. */
+/*
+ * The column sits optically centred: the free space splits 38:62 above and below it, so its
+ * middle lands a little above the window's centre in any window height, browser or desktop.
+ */
+.auth-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 48px 16px;
+  background: var(--frame);
+  color: var(--text);
+}
+.auth-page::before,
+.auth-page::after {
+  content: '';
+  flex: 38 1 0;
+}
+.auth-page::after {
+  flex-grow: 62;
+}
+.auth-card {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  width: 360px;
+  max-width: 100%;
+}
+.auth-brand {
+  margin-bottom: 32px;
+}
+.auth-card h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: var(--leading-xl);
+  letter-spacing: -0.01em;
+}
+.auth-title-icon {
+  color: var(--success);
+}
+.auth-card > p {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
+}
+.auth-card > p strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.auth-card > p.form-error {
+  color: var(--danger);
+}
+.auth-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 24px;
+}
+.auth-card .input {
+  height: 36px;
+  min-height: 36px;
+}
+.auth-card .check-field {
+  align-items: flex-start;
+  color: var(--text);
+}
+.auth-card .check-field input {
+  margin-top: 2px;
+}
+.auth-submit {
+  width: 100%;
+  height: 36px;
+  min-height: 36px;
+  margin-top: 24px;
+}
+.auth-card form .auth-submit {
+  margin-top: 8px;
+}
+.auth-submit + .auth-submit {
+  margin-top: 8px;
+}
+.auth-secondary {
+  align-self: center;
+  margin-top: 16px;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.auth-secondary:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.auth-card > p.auth-note {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+.auth-card > p.auth-code {
+  margin: 16px 0 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xl);
+  letter-spacing: 0.12em;
+  line-height: var(--leading-2xl);
+  text-align: center;
+}
+
+/* Loading and connection error screens (markup in App.tsx). */
+.loading-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 32px 16px;
+  background: var(--frame);
+  color: var(--muted);
+  text-align: center;
+}
+.loading-screen h2 {
+  color: var(--text);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: var(--leading-xl);
+  letter-spacing: -0.01em;
+}
+.loading-screen p {
+  max-width: 360px;
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
+}
+@media (max-width: 760px) {
+  /* Phones: the keyboard takes the lower half, so the column starts near the top. */
+  .auth-page::before {
+    flex-grow: 0;
+  }
+}

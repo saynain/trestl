@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import type { ServerVersion } from '../../shared/server-version';
 import { api } from '../lib/api';
+import { fullDateTime, shortDateTime } from '../lib/model';
 
 const labels: Record<ServerVersion['status'], string> = {
   'up-to-date': 'Up to date',
@@ -9,7 +10,7 @@ const labels: Record<ServerVersion['status'], string> = {
   unreleased: 'Development or unreleased build',
   unknown: 'Update status unknown',
 };
-const date = (value: string | null) => (value ? new Date(value).toLocaleString() : 'Not available');
+const date = (value: string | null) => shortDateTime(value) || 'Not available';
 
 export default function ServerVersionSettings() {
   const [version, setVersion] = useState<ServerVersion | null>(null);
@@ -42,80 +43,103 @@ export default function ServerVersionSettings() {
       setBusy(false);
     }
   }
+  const rows: [string, string, boolean?][] = version
+    ? [
+        ['Running version', version.running.version],
+        ['Build', version.running.buildId ?? 'Not available', true],
+        ['Commit', version.running.commit ?? 'Not available', true],
+        ['Built', date(version.running.builtAt)],
+      ]
+    : [];
   return (
-    <section className="settings-section" aria-busy={busy}>
-      <h2>Server version</h2>
-      <p>The version running on this webserver, compared with the latest stable Trestl release.</p>
-      {version && (
-        <>
-          <dl className="settings-workspace-details">
-            <div>
-              <dt>Running version</dt>
-              <dd>{version.running.version}</dd>
-            </div>
-            <div>
-              <dt>Build</dt>
-              <dd style={{ overflowWrap: 'anywhere' }}>
-                {version.running.buildId ?? 'Not available'}
-              </dd>
-            </div>
-            <div>
-              <dt>Commit</dt>
-              <dd style={{ overflowWrap: 'anywhere' }}>
-                {version.running.commit ?? 'Not available'}
-              </dd>
-            </div>
-            <div>
-              <dt>Built</dt>
-              <dd>{date(version.running.builtAt)}</dd>
-            </div>
-            <div>
-              <dt>Latest stable version</dt>
-              <dd>{version.latest?.version ?? 'Unavailable'}</dd>
-            </div>
-            <div>
-              <dt>Status</dt>
-              <dd role="status">{labels[version.status]}</dd>
-            </div>
-            <div>
-              <dt>Last checked</dt>
-              <dd>{date(version.checkedAt)}</dd>
-            </div>
-          </dl>
-          {version.message && (
-            <p className="settings-helper" role="status">
-              {version.message}
-            </p>
-          )}
-          {version.latest && (
-            <p>
-              <a href={version.latest.url} target="_blank" rel="noreferrer">
-                Release notes <ExternalLink size={14} aria-hidden="true" />
-              </a>
-            </p>
-          )}
-          {version.status === 'unreleased' && (
-            <p className="settings-helper">
-              This build is newer than the latest stable release or is not identified as an official
-              release build.
-            </p>
-          )}
-        </>
-      )}
-      {error && (
-        <p className="settings-error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="settings-form-actions">
-        <button className="button" disabled={busy} onClick={() => void refresh()}>
-          <RefreshCw size={15} aria-hidden="true" /> {busy ? 'Checking…' : 'Check for updates'}
+    <>
+      <header className="settings-page-header">
+        <div>
+          <h1>Server version</h1>
+          <p>The running version and the latest stable release.</p>
+        </div>
+        <button
+          className="button"
+          disabled={busy}
+          title="Checks GitHub Releases. Results are cached for 15 minutes; manual checks refresh at most once per minute. Updates are installed by your administrator."
+          onClick={() => void refresh()}
+        >
+          <RefreshCw size={15} aria-hidden="true" className={busy ? 'settings-spin' : ''} />
+          {busy ? 'Checking…' : 'Check for updates'}
         </button>
-      </div>
-      <p className="settings-helper">
-        Checks GitHub Releases. Results are cached for 15 minutes; manual checks refresh at most
-        once per minute. Updates are installed by your administrator.
-      </p>
-    </section>
+      </header>
+      <section className="settings-section" aria-busy={busy}>
+        {version && (
+          <>
+            <dl className="settings-rows">
+              {rows.map(([label, value, mono]) => (
+                <div className="settings-row" key={label}>
+                  <dt className="settings-row-label">
+                    <strong>{label}</strong>
+                  </dt>
+                  <dd className={`settings-row-value ${mono ? 'settings-mono' : ''}`}>{value}</dd>
+                </div>
+              ))}
+              <div className="settings-row">
+                <dt className="settings-row-label">
+                  <strong>Latest stable version</strong>
+                </dt>
+                <dd className="settings-row-value settings-version-latest">
+                  {version.latest ? (
+                    <>
+                      {version.latest.version}
+                      <a
+                        className="settings-link"
+                        href={version.latest.url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Release notes <ExternalLink size={12} aria-hidden="true" />
+                      </a>
+                    </>
+                  ) : (
+                    'Unavailable'
+                  )}
+                </dd>
+              </div>
+              <div className="settings-row">
+                <dt className="settings-row-label">
+                  <strong>Status</strong>
+                </dt>
+                <dd
+                  className={`settings-row-value settings-status ${version.status}`}
+                  role="status"
+                  title={
+                    version.status === 'unreleased'
+                      ? 'This build is newer than the latest stable release or is not identified as an official release build.'
+                      : undefined
+                  }
+                >
+                  {labels[version.status]}
+                </dd>
+              </div>
+              <div className="settings-row">
+                <dt className="settings-row-label">
+                  <strong>Last checked</strong>
+                </dt>
+                <dd className="settings-row-value" title={fullDateTime(version.checkedAt)}>
+                  {date(version.checkedAt)}
+                </dd>
+              </div>
+            </dl>
+            {version.message && (
+              <p className="settings-helper" role="status">
+                {version.message}
+              </p>
+            )}
+          </>
+        )}
+        {error && (
+          <p className="settings-error" role="alert">
+            {error}
+          </p>
+        )}
+      </section>
+    </>
   );
 }

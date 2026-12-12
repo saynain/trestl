@@ -51,16 +51,11 @@ export default function ThemeColorEditor({
           }}
         />
       </label>
-      <div className="theme-editor-modes" role="group" aria-label="Edit theme variant">
+      <div className="segmented theme-editor-modes" role="group" aria-label="Edit theme variant">
         {(['light', 'dark'] as const)
           .filter((m) => m === file.appearance || file.variants?.[m])
           .map((m) => (
-            <button
-              key={m}
-              className="button"
-              aria-pressed={active === m}
-              onClick={() => setMode(m)}
-            >
+            <button key={m} type="button" aria-pressed={active === m} onClick={() => setMode(m)}>
               {m === 'light' ? 'Light colors' : 'Dark colors'}
             </button>
           ))}
@@ -69,7 +64,7 @@ export default function ThemeColorEditor({
         {fields.map(([role, label]) => (
           <label className="field" key={role}>
             {label}
-            <span>
+            <span className="theme-color-input">
               <i style={{ background: validColor(colors[role]) ? colors[role] : 'transparent' }} />
               <input
                 className="input"

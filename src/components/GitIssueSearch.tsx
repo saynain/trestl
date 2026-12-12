@@ -132,7 +132,6 @@ export default function GitIssueSearch({
           </div>
         ) : !connections.length ? (
           <div className="confluence-search-empty">
-            <GitHubIcon size={25} />
             <h3>Connect your Git account</h3>
             <p>Save a GitHub or Gitea token once to reference issues in all your projects.</p>
             <button
@@ -204,7 +203,7 @@ export default function GitIssueSearch({
                   </a>
                 </div>
                 <p className="muted">
-                  {issue.repository} #{issue.number} · {issue.closed ? 'Closed' : 'Open'}
+                  {issue.repository} #{issue.number}, {issue.closed ? 'closed' : 'open'}
                 </p>
                 <p className="confluence-result-excerpt">
                   {issue.description || 'No description.'}

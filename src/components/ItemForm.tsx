@@ -1,9 +1,11 @@
 import { assigneeOptions } from '../lib/assignees';
 import { ImageMarkdownTextarea } from './ImageMarkdownTextarea';
 import { Select } from './Select';
+import { DateField } from './DateField';
+import { formatShortcut } from '../lib/shortcuts';
 import { useShortcuts, activateItemControl } from '../lib/keyboard';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Lock, Plus } from 'lucide-react';
+import { ChevronRight, UserRound } from 'lucide-react';
 import type { ItemType, Priority, Status, Visibility, WorkItem } from '../../shared/types';
 import { ApiError, api } from '../lib/api';
 import {
@@ -16,7 +18,7 @@ import {
 } from '../lib/drafts';
 import { useApp } from '../lib/context';
 import { priorities, statuses, types } from '../lib/model';
-import { Modal } from './ui';
+import { Modal, useAutoGrow } from './ui';
 import './item.css';
 
 interface CreationDraft {
@@ -179,13 +181,14 @@ export default function ItemForm({
       setSaving(false);
     }
   }
+  useAutoGrow(formRef, 'textarea.item-description-input', description);
   useShortcuts(
     'composer',
     {
-      composeStatus: () => activateItemControl(formRef.current, 'status'),
-      composePriority: () => activateItemControl(formRef.current, 'priority'),
-      composeAssignee: () => activateItemControl(formRef.current, 'assignee'),
-      composeProject: () => activateItemControl(formRef.current, 'project'),
+      composeStatus: () => activateItemControl(dialog(), 'status'),
+      composePriority: () => activateItemControl(dialog(), 'priority'),
+      composeAssignee: () => activateItemControl(dialog(), 'assignee'),
+      composeProject: () => activateItemControl(dialog(), 'project'),
       submit: () => {
         void submit();
       },
@@ -195,55 +198,68 @@ export default function ItemForm({
     },
     { root: formRef, enabled: !saving && !imageUploading },
   );
+  // Project and type sit in the dialog header, outside the form, so shortcuts search the dialog.
+  const dialog = () => formRef.current?.closest<HTMLElement>('[role="dialog"]') ?? null;
+  const context = (
+    <div className="item-form-context">
+      <Select
+        aria-label="Project"
+        className="chip"
+        disabled={saving}
+        shortcut="shift+p"
+        shortcutHint="ctrl+shift+j"
+        value={project}
+        onChange={(e) => setProject(e.target.value)}
+      >
+        <option value="">Personal inbox</option>
+        {data.projects
+          .filter((p) => p.status !== 'archived')
+          .map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+      </Select>
+      <ChevronRight className="item-form-separator" size={12} aria-hidden="true" />
+      <Select
+        aria-label="Work item type"
+        className="chip"
+        disabled={saving}
+        value={type}
+        onChange={(e) => setType(e.target.value as ItemType)}
+      >
+        {types.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </Select>
+      {parent && (
+        <span className="item-form-parent" title={parent.title}>
+          Subtask of <span className="item-key">{parent.identifier}</span>
+        </span>
+      )}
+      {recoveredDraft && (
+        <span className="item-form-recovered" role="status">
+          Recovered your unfinished draft.
+        </span>
+      )}
+    </div>
+  );
   return (
     <Modal
       title={parent ? `Add subtask to ${parent.identifier}` : 'New work item'}
       onClose={onClose}
+      className="item-composer-dialog"
+      header={context}
     >
       <form ref={formRef} className="item-form" onSubmit={submit}>
-        <fieldset disabled={saving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-          {recoveredDraft && (
-            <p className="muted" role="status">
-              Recovered your unfinished draft.
-            </p>
-          )}
-          <div className="form-context">
-            <Select
-              aria-label="Project"
-              className="select"
-              shortcut="shift+p"
-              shortcutHint="ctrl+shift+j"
-              value={project}
-              onChange={(e) => setProject(e.target.value)}
-            >
-              <option value="">Personal inbox</option>
-              {data.projects
-                .filter((p) => p.status !== 'archived')
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-            </Select>
-            <span className="muted">/</span>
-            <Select
-              aria-label="Work item type"
-              className="select"
-              value={type}
-              onChange={(e) => setType(e.target.value as ItemType)}
-            >
-              {types.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </Select>
-          </div>
+        <fieldset disabled={saving} className="item-form-body">
           <input
             className="item-title-input"
             autoFocus
             aria-label="Work item title"
-            placeholder="What needs to be done?"
+            placeholder="Title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             maxLength={240}
@@ -253,135 +269,126 @@ export default function ItemForm({
             projectId={project || null}
             className="item-description-input"
             aria-label="Description"
-            placeholder="Add a description, a thought, or some context…"
+            placeholder="Add a description…"
             value={description}
             setValue={setDescription}
             onBusyChange={setImageUploading}
-            rows={5}
+            rows={4}
+            leading={
+              <div className="item-form-properties" role="group" aria-label="Properties">
+                <Select
+                  aria-label="Status"
+                  className="pill"
+                  shortcut="s"
+                  shortcutHint="ctrl+shift+s"
+                  value={itemStatus}
+                  onChange={(e) => setStatus(e.target.value as Status)}
+                >
+                  {statuses.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  aria-label="Priority"
+                  className="pill"
+                  shortcut="p"
+                  shortcutHint="ctrl+shift+p"
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value as Priority)}
+                >
+                  {priorities.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  aria-label="Assignee"
+                  className="pill"
+                  shortcut="a"
+                  shortcutHint="ctrl+shift+a"
+                  placeholder="Assignee"
+                  icon={<UserRound size={14} />}
+                  value={assigneeId}
+                  onChange={(e) => setAssignee(e.target.value)}
+                >
+                  <option value="">Unassigned</option>
+                  {assigneeOptions(data.users).map((u) => (
+                    <option key={u.id} value={u.id} disabled={u.disabled}>
+                      {u.label}
+                    </option>
+                  ))}
+                </Select>
+                <DateField
+                  variant="pill"
+                  name="startDate"
+                  aria-label="Start date"
+                  placeholder="Start date"
+                  value={startDate}
+                  rangeStart={startDate}
+                  rangeEnd={dueDate}
+                  onChange={setStartDate}
+                />
+                <DateField
+                  variant="pill"
+                  name="dueDate"
+                  aria-label="Due date"
+                  placeholder="Due date"
+                  value={dueDate}
+                  rangeStart={startDate}
+                  rangeEnd={dueDate}
+                  onChange={setDueDate}
+                />
+                <DateField
+                  variant="pill"
+                  name="followUpDate"
+                  aria-label="Follow up on"
+                  placeholder="Follow up"
+                  value={followUpDate}
+                  onChange={setFollowUpDate}
+                />
+                {/* The default (workspace) is a quiet icon; only a private item spells it out. */}
+                <Select
+                  aria-label="Visibility"
+                  className={`pill ${visibility === 'workspace' ? 'icon-only' : ''}`}
+                  value={visibility}
+                  onChange={(e) => setVisibility(e.target.value as Visibility)}
+                >
+                  <option value="workspace">Workspace</option>
+                  <option value="private">Private · only you</option>
+                </Select>
+              </div>
+            }
           />
-          <div className="item-form-properties">
-            <label className="field">
-              Status
-              <Select
-                className="select"
-                shortcut="s"
-                shortcutHint="ctrl+shift+s"
-                value={itemStatus}
-                onChange={(e) => setStatus(e.target.value as Status)}
-              >
-                {statuses.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <label className="field">
-              Priority
-              <Select
-                className="select"
-                shortcut="p"
-                shortcutHint="ctrl+shift+p"
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as Priority)}
-              >
-                {priorities.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <label className="field">
-              Assignee
-              <Select
-                className="select"
-                shortcut="a"
-                shortcutHint="ctrl+shift+a"
-                value={assigneeId}
-                onChange={(e) => setAssignee(e.target.value)}
-              >
-                <option value="">Unassigned</option>
-                {assigneeOptions(data.users).map((u) => (
-                  <option key={u.id} value={u.id} disabled={u.disabled}>
-                    {u.label}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <label className="field">
-              Start date
-              <input
-                type="date"
-                name="startDate"
-                className="input"
-                value={startDate}
-                onInput={(e) => setStartDate(e.currentTarget.value)}
-                onChange={(e) => setStartDate(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              Due date
-              <input
-                type="date"
-                name="dueDate"
-                className="input"
-                value={dueDate}
-                onInput={(e) => setDueDate(e.currentTarget.value)}
-                onChange={(e) => setDueDate(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              Follow up on
-              <input
-                type="date"
-                name="followUpDate"
-                className="input"
-                value={followUpDate}
-                onInput={(e) => setFollowUpDate(e.currentTarget.value)}
-                onChange={(e) => setFollowUpDate(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              Visibility
-              <Select
-                className="select"
-                value={visibility}
-                onChange={(e) => setVisibility(e.target.value as Visibility)}
-              >
-                <option value="workspace">Workspace</option>
-                <option value="private">Private · only you</option>
-              </Select>
-            </label>
-          </div>
-          {visibility === 'private' && (
-            <p className="privacy-hint">
-              <Lock size={13} /> Only you can see this work item.
-            </p>
-          )}
           {error && (
             <div role="alert" className="form-error">
               {error}
             </div>
           )}
-          <footer className="item-form-footer">
-            <span className="muted">
-              Markdown supported <span className="shortcut-hint">⌘ / Ctrl ↵ to create</span>
-            </span>
-            <button type="button" className="button ghost" onClick={discardDraft}>
-              {title || description ? 'Discard draft' : 'Cancel'}
-            </button>
-            <button
-              type="submit"
-              title="Create work item; add Shift to the keyboard shortcut to keep composing"
-              className="button primary"
-              disabled={!title.trim() || saving || imageUploading}
-            >
-              <Plus size={14} />
-              {saving ? 'Creating…' : 'Create work item'}
-            </button>
-          </footer>
         </fieldset>
+        <footer className="modal-footer item-form-footer">
+          <span className="modal-footer-note item-form-hint">
+            <kbd>{formatShortcut('mod+enter')}</kbd> to create
+          </span>
+          <button
+            type="button"
+            className="button ghost lg"
+            disabled={saving}
+            onClick={discardDraft}
+          >
+            {title || description ? 'Discard draft' : 'Cancel'}
+          </button>
+          <button
+            type="submit"
+            title="Create work item; add Shift to the keyboard shortcut to keep composing"
+            className="button primary lg"
+            disabled={!title.trim() || saving || imageUploading}
+          >
+            {saving ? 'Creating…' : 'Create item'}
+          </button>
+        </footer>
       </form>
     </Modal>
   );

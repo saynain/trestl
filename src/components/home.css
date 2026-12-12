@@ -1,344 +1,573 @@
+/*
+ * Home: today's date, the capture field, section tabs and the personal work list in a centred
+ * column (.page-column). From a panel width of 1240px a quieter rail (your activity, coming up)
+ * sits beside it and the two are centred together within --page-max-wide.
+ */
 .home-page {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 38px 40px 48px;
+  container: home / inline-size;
+}
+.home-main {
+  min-width: 0;
+}
+.home-rail {
+  display: none;
+}
+@container home (min-width: 1240px) {
+  .home-layout {
+    --page-width: var(--page-max-wide);
+    display: grid;
+    grid-template-columns: minmax(0, var(--page-max)) 340px;
+    justify-content: center;
+    align-items: start;
+    column-gap: 48px;
+  }
+  .home-rail {
+    display: block;
+    min-width: 0;
+    /* Level with the date heading. */
+    padding-top: 2px;
+  }
+}
+.home-rail-section + .home-rail-section {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.home-rail-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+.home-rail-title > span {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.home-rail-link {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+.home-rail-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
 }
 .home-heading {
-  margin-bottom: 28px;
+  margin-bottom: 20px;
 }
 .home-heading h1 {
-  font-size: 28px;
-  line-height: 1.25;
+  font-size: var(--text-xl);
   font-weight: 600;
-  letter-spacing: -0.7px;
+  line-height: var(--leading-xl);
+  letter-spacing: -0.01em;
 }
 .home-heading p {
+  margin-top: 2px;
   color: var(--muted);
-  margin-top: 10px;
-  font-size: var(--text-md);
-  line-height: 1.5;
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Capture: one 40px field with its options inside the right edge. */
+.home-capture-block {
+  margin-bottom: 24px;
 }
 .home-capture {
-  padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  margin-bottom: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 6px 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  box-shadow: var(--shadow-xs);
+  cursor: text;
+  transition:
+    border-color var(--duration-hover),
+    box-shadow var(--duration-hover);
+}
+.home-capture:hover:not(:focus-within) {
+  border-color: var(--faint);
+}
+.home-capture:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+.home-capture-icon {
+  flex-shrink: 0;
+  color: var(--faint);
+}
+.home-capture:focus-within .home-capture-icon,
+.home-capture.has-text .home-capture-icon {
+  color: var(--text-2);
 }
 .home-capture-title {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
   font-size: var(--text-md);
-  min-height: 44px;
+  line-height: var(--leading-md);
+}
+.home-capture-title:focus {
+  outline: none;
+  box-shadow: none;
 }
 .home-capture-options {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 14px;
-}
-.home-capture-kinds {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.home-capture-kinds button {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  padding: 9px 12px;
-  border-radius: 5px;
-  color: var(--muted);
-}
-.home-capture-kinds button[aria-pressed='true'] {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.home-capture-date {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-left: auto;
-  font-size: var(--text-sm);
-}
-.home-capture-date input {
-  width: 145px;
-}
-.home-capture-hint {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 13px;
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
-.home-tabs {
-  display: flex;
-  border-bottom: 1px solid var(--border);
-  gap: 18px;
-  overflow-x: auto;
-}
-.home-tabs button {
-  padding: 12px 4px;
-  border-bottom: 2px solid transparent;
-  white-space: nowrap;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-}
-.home-tabs button.active {
-  border-color: var(--accent);
-  color: var(--text);
-  font-weight: 600;
-}
-.home-tabs button span {
-  font-size: var(--text-sm);
-  font-weight: 400;
-  padding: 2px 6px;
-  border-radius: 10px;
-  background: var(--surface);
-}
-.home-tabs button.active span {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.home-section-description {
-  color: var(--muted);
-  margin: 16px 0 20px;
-  line-height: 1.5;
-}
-.home-work-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
-}
-.home-work-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 72px;
-  padding: 12px 16px;
-}
-.home-work-row + .home-work-row {
-  border-top: 1px solid var(--border);
-}
-.home-work-row:hover {
-  background: var(--surface);
-}
-.home-complete {
-  width: 26px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  position: relative;
   flex-shrink: 0;
-  border-radius: 4px;
+  gap: 4px;
+  cursor: default;
 }
-.home-complete-check {
+.home-capture-kinds > button[aria-pressed='true'] {
+  background: var(--surface-active);
+  box-shadow: none;
+}
+.home-capture-kinds > button[aria-pressed='false'] > svg {
+  color: var(--faint);
+}
+.home-capture-kinds > button:hover > svg {
+  color: inherit;
+}
+.home-capture-date .date-field-trigger {
+  height: var(--control-sm);
+  font-size: var(--text-sm);
+}
+/* The submit button stays in the form so Enter adds; it shows once there is text. */
+.home-capture:not(.has-text) .home-capture-add {
   display: none;
-}
-.home-complete:hover > :first-child {
-  visibility: hidden;
-}
-.home-complete:hover .home-complete-check {
-  display: block;
-  position: absolute;
-  color: var(--accent);
-}
-.home-item-main {
-  text-align: left;
-  flex: 1;
-  min-width: 0;
-  padding: 5px 0;
-}
-.home-item-main strong {
-  display: block;
-  font-size: var(--text-md);
-  line-height: 1.5;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.home-item-main > span {
-  display: block;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: 1.6;
-  margin-top: 2px;
-}
-.home-item-dates {
-  text-align: right;
-  font-size: var(--text-sm);
-  color: var(--muted);
-  display: grid;
-  gap: 5px;
-  flex-shrink: 0;
-}
-.home-review-ready {
-  color: var(--accent);
-}
-.home-row-action {
-  font-size: var(--text-sm);
-}
-.home-scope-note {
-  margin-top: 20px;
-  font-size: var(--text-sm);
-  line-height: 1.6;
-  color: var(--muted);
-}
-@media (max-width: 1050px) {
-  .home-page {
-    padding: 28px 24px;
-  }
-  .home-capture-date {
-    margin-left: 0;
-  }
-}
-@media (max-width: 600px) {
-  .home-page {
-    padding: 26px 16px;
-  }
-  .home-heading h1 {
-    font-size: 25px;
-  }
-  .home-capture {
-    padding: 14px;
-  }
-  .home-capture-kinds {
-    width: 100%;
-  }
-  .home-capture-kinds button {
-    flex: 1;
-    justify-content: center;
-    padding: 9px 7px;
-  }
-  .home-capture-date {
-    flex: 1;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .home-capture-date input {
-    width: 140px;
-  }
-  .home-capture-options > .button {
-    align-self: flex-end;
-  }
-  .home-tabs {
-    gap: 13px;
-  }
-  .home-work-row {
-    display: grid;
-    grid-template-columns: 22px minmax(0, 1fr) auto;
-    gap: 6px 10px;
-    padding: 10px;
-  }
-  .home-item-main {
-    grid-column: 2 / -1;
-  }
-  .home-item-dates {
-    grid-column: 2;
-    text-align: left;
-  }
-  .home-row-action {
-    grid-column: 3;
-  }
 }
 .home-capture-receipt {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-  font-size: var(--text-sm);
-}
-.home-capture-receipt > span {
-  flex: 1;
-  min-width: 120px;
-  overflow-wrap: anywhere;
-}
-.home-item-priority {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  gap: 4px;
+  min-height: 32px;
+  margin-top: 6px;
+  padding-left: 12px;
   color: var(--muted);
   font-size: var(--text-sm);
+}
+.home-capture-receipt > svg {
+  flex-shrink: 0;
+  margin-right: 4px;
+  color: var(--success);
+}
+.home-capture-receipt > span {
+  min-width: 0;
+  margin-right: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.home-today-toggle {
+.home-capture-receipt strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.home-capture-error {
+  margin-top: 8px;
+}
+
+/* Section tabs: quiet underline tabs with counts. */
+.home-tabs {
+  position: relative;
+  display: flex;
+  gap: 20px;
+  margin-bottom: 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
+  scroll-padding-inline: 8px;
+}
+.home-tabs::-webkit-scrollbar {
+  display: none;
+}
+.home-tabs button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  height: 36px;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--text-ui);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color var(--duration-hover);
+}
+.home-tabs button:hover {
+  color: var(--text);
+}
+.home-tabs button.active {
+  color: var(--text);
+}
+/* One underline for the active tab: a 1px bar placed and widened with a transform. */
+.home-tabs-indicator {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  height: 2px;
+  background: var(--text);
+  transform-origin: left center;
+  pointer-events: none;
+}
+.home-tabs-indicator.is-ready {
+  transition: transform var(--dur-2, 150ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+.home-tabs button > span {
+  color: var(--faint);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.home-tabs button.active > span {
+  color: var(--muted);
+}
+/* An empty section's 0 recedes below the real counts. */
+.home-tabs button > span.is-zero {
+  color: var(--faint);
+  opacity: 0.6;
+}
+.home-tabs button > span.attention {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  line-height: 18px;
+  text-align: center;
+}
+
+/*
+ * Work rows: the row grammar at 40px. The row bleeds 12px so its hover fill reaches past the
+ * column, while the glyph and the hairline stay on the column's edges.
+ */
+.home-work-list {
+  margin: 0 -12px;
+  padding: 0;
+  list-style: none;
+}
+.home-work-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px 0 12px;
+  border-radius: var(--radius);
+}
+.home-work-row + .home-work-row::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: 12px;
+  left: 12px;
+  height: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+/* The hairline steps aside around a hovered or focused row. */
+.home-work-row:is(:hover, :focus-within)::after,
+.home-work-row:is(:hover, :focus-within) + .home-work-row::after {
+  opacity: 0;
+}
+.home-work-row:hover {
+  background: var(--surface);
+}
+.home-work-row:focus-within {
+  background: var(--surface-hover);
+}
+.home-work-row:has(.home-item-main:focus-visible)::before,
+.home-work-row.focused:focus-within::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent);
+}
+.home-item-main:focus-visible {
+  outline: none;
+}
+.home-complete {
+  position: relative;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  border-radius: 5px;
-  width: 32px;
-  height: 32px;
+  width: 20px;
+  height: 20px;
+  margin-left: -2px;
+  padding: 0;
+  border-radius: 50%;
+}
+/* The check and the status glyph share one grid cell, so the check sits centred on it. */
+.home-complete > * {
+  grid-area: 1 / 1;
+}
+.home-complete-check {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--status-done);
+  color: var(--bg);
+  opacity: 0;
+  transition: opacity var(--duration-hover);
+}
+.home-complete:hover:not(:disabled) .home-complete-check,
+.home-complete:focus-visible .home-complete-check {
+  opacity: 1;
+}
+/* Completing: the check fills, the title is struck through, then the row folds away. */
+.is-completing .home-complete-check {
+  opacity: 1;
+  animation: home-check-fill var(--dur-2, 150ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+@keyframes home-check-fill {
+  from {
+    transform: scale(0.6);
+  }
+}
+.home-item-main strong {
+  position: relative;
+}
+.home-item-main strong::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  pointer-events: none;
+}
+.is-completing .home-item-main strong {
   color: var(--muted);
+  transition: color var(--dur-2, 150ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
-.home-today-toggle[aria-pressed='true'] {
-  color: var(--accent);
-  background: var(--accent-soft);
+.is-completing .home-item-main strong::after {
+  transform: scaleX(1);
+  transition: transform var(--dur-2, 150ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 80ms;
 }
-.home-work-row:focus-within {
-  background: var(--surface);
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+.home-item-main {
+  display: flex;
+  align-items: baseline;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  align-self: stretch;
+  text-align: left;
 }
-.home-tabs {
-  scrollbar-width: thin;
-  scroll-padding-inline: 8px;
+.home-item-main strong {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--text-ui);
+  font-weight: 450;
+  line-height: 40px;
+  letter-spacing: -0.003em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-@media (max-width: 750px) {
-  .home-item-priority {
-    max-width: 22px;
-    overflow: hidden;
-  }
+.home-item-main > span {
+  flex: 0 10000 auto;
+  min-width: 48px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-@media (max-width: 600px) {
-  .home-heading {
-    margin-bottom: 18px;
+/*
+ * Hover actions float over the right-hand metadata instead of reserving room in every row, so
+ * a title only truncates when it really runs out of space.
+ */
+.home-row-actions {
+  position: absolute;
+  top: 0;
+  right: calc(8px + var(--control-sm) + 8px);
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+  background: inherit;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-hover);
+}
+.home-row-actions:empty {
+  display: none;
+}
+.home-work-row:hover .home-row-actions,
+.home-work-row:focus-within .home-row-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.home-item-priority {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.home-item-dates {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  gap: 10px;
+  /* Fixed width keeps the priority glyphs in one column whether or not a row
+     has a follow-up date ("⌛ 12 Dec  14 Dec" vs "14 Dec"). */
+  width: 116px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.home-item-dates > :last-child {
+  min-width: 44px;
+  text-align: right;
+}
+.home-item-dates .overdue {
+  color: var(--danger);
+}
+.home-item-dates .due-today {
+  color: var(--text);
+  font-weight: 500;
+}
+.home-review {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.home-review > svg {
+  color: var(--faint);
+}
+.home-review.ready {
+  color: var(--accent-text);
+  font-weight: 500;
+}
+.home-review.ready > svg {
+  color: currentColor;
+}
+.home-today-toggle {
+  opacity: 0;
+}
+.home-work-row:hover .home-today-toggle,
+.home-today-toggle:focus-visible,
+.home-today-toggle.pinned {
+  opacity: 1;
+}
+.home-today-toggle.pinned {
+  color: var(--warning);
+}
+.home-main > .empty-state {
+  padding-left: 0;
+}
+
+@media (hover: none) {
+  /* Touch has no hover: the actions stay in the row's flow, always visible. */
+  .home-row-actions {
+    position: static;
+    padding-left: 0;
+    pointer-events: auto;
   }
-  .home-heading h1 {
-    font-size: 22px;
-  }
-  .home-heading p {
-    margin-top: 6px;
-  }
-  .home-capture {
-    margin-bottom: 18px;
-  }
-  .home-work-row {
-    grid-template-columns: 22px minmax(0, 1fr) 32px;
-    position: relative;
-  }
-  .home-item-main {
-    grid-column: 2;
-  }
+  .home-row-actions,
   .home-today-toggle {
-    grid-column: 3;
-    grid-row: 1;
+    opacity: 1;
   }
-  .home-item-priority {
-    grid-column: 2;
-    grid-row: 2;
-    max-width: none;
-    overflow: visible;
+}
+
+@media (max-width: 760px) {
+  .home-heading {
+    margin-bottom: 16px;
   }
-  .home-item-dates {
-    grid-column: 2 / -1;
-    grid-row: 3;
-    display: flex;
+  /* The options move under the text on narrow screens, still inside the one field. */
+  .home-capture {
     flex-wrap: wrap;
-    gap: 8px;
+    row-gap: 0;
+    padding: 0 6px 6px 12px;
   }
-  .home-row-action {
-    grid-column: 2 / -1;
-    justify-self: start;
-    grid-row: 4;
+  .home-capture-title {
+    flex-basis: calc(100% - 32px);
+  }
+  .home-capture-options {
+    flex: 1 1 100%;
+    margin-left: -6px;
+  }
+  .home-capture-kinds > button > span {
+    display: none;
+  }
+  .home-capture-kinds > button {
+    padding: 0 7px;
+  }
+  .home-capture-add {
+    margin-left: auto;
   }
   .home-tabs {
-    border-inline-end: 3px solid var(--border);
+    gap: 16px;
+    margin-right: -16px;
+    padding-right: 16px;
+  }
+  .home-work-list {
+    margin: 0 -16px;
+  }
+  .home-work-row {
+    padding-left: 16px;
+  }
+  .home-item-main {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+  }
+  .home-item-main strong {
+    max-width: 100%;
+    line-height: var(--leading-ui);
+  }
+  .home-item-main > span {
+    max-width: 100%;
+    line-height: var(--leading-sm);
+  }
+  .home-work-row {
+    height: 48px;
+  }
+  .home-item-dates {
+    width: auto;
+  }
+  /* 32px touch targets without changing the 20px circle or the 48px row. */
+  .home-complete::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+  .home-capture-kinds > button,
+  .home-capture-date .date-field-trigger,
+  .home-row-actions .button,
+  .home-today-toggle {
+    min-width: var(--control-lg);
+    height: var(--control-lg);
+  }
+  .home-row-actions {
+    right: calc(8px + var(--control-lg) + 8px);
   }
 }

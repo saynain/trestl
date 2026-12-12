@@ -1,132 +1,387 @@
-.board-hint {
-  margin: 0 9px 10px;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: 1.6;
+/*
+ * Board: a --surface canvas below the toolbar, borderless 288px columns, cards you pick up.
+ * Also the Customize board dialog (BoardSettings.tsx).
+ */
+.board-columns {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 0;
+  padding: 12px 16px 24px;
+  overflow-x: auto;
+  background: var(--surface);
 }
-.board-column > header > .icon-button.board-column-handle {
-  margin-left: -4px;
-  flex-shrink: 0;
-  cursor: grab;
-  touch-action: none;
+.board-view .work-footer {
+  background: var(--surface);
 }
-.board-column > header > strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.board-columns > .empty-state {
+  padding: 12px 4px;
+}
+
+/* Columns */
+.board-column {
+  display: flex;
+  flex: 0 0 288px;
+  flex-direction: column;
+  width: 288px;
+  min-width: 0;
+  border-radius: var(--radius-md);
+  transition: background-color var(--duration-hover);
+}
+.board-column.drop-ready {
+  background: var(--surface-hover);
 }
 .board-column.column-dragging {
   opacity: 0.45;
 }
-.board-drop-before {
-  box-shadow: 0 -3px 0 var(--accent) !important;
+.board-column-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--radius);
 }
+.board-column-header > strong {
+  overflow: hidden;
+  font-size: var(--text-ui);
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.board-column-count {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.board-column-actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity var(--duration-hover);
+}
+.board-column:hover .board-column-actions,
+.board-column-actions:focus-within {
+  opacity: 1;
+}
+.board-column-handle {
+  cursor: grab;
+  touch-action: none;
+}
+.board-column-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 0 8px;
+}
+
+/* Cards */
+.board-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  box-shadow: var(--shadow-xs);
+  color: var(--text);
+  cursor: grab;
+  touch-action: pan-y;
+  transition:
+    border-color var(--duration-hover),
+    box-shadow var(--duration-hover);
+}
+.board-card:hover {
+  border-color: var(--border-strong);
+}
+.board-card:focus {
+  outline: none;
+}
+.board-card:focus-visible {
+  border-color: var(--border-strong);
+  box-shadow:
+    var(--shadow-xs),
+    0 0 0 2px var(--accent);
+}
+/* Drag: the card stays in the column as a quiet slot at its drop position while a lifted
+   copy (.board-ghost, appended to body) follows the pointer. */
+.board-card.is-placeholder {
+  border-color: transparent;
+  background: var(--surface-active);
+  box-shadow: none;
+}
+.board-card.is-placeholder > * {
+  visibility: hidden;
+}
+.board-ghost {
+  position: fixed;
+  z-index: 200;
+  pointer-events: none;
+  will-change: transform;
+}
+.board-ghost > .board-ghost-card {
+  height: 100%;
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-pop);
+  cursor: grabbing;
+  transform: rotate(2deg);
+}
+/* The column that just received a card: a brief wash on its header. */
+.board-column.is-landed .board-column-header {
+  animation: board-landed 700ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+@keyframes board-landed {
+  from {
+    background: var(--surface-active);
+  }
+}
+.board-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 16px;
+  margin-bottom: 4px;
+  color: var(--muted);
+}
+.board-card-key {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.board-card-meta > .priority-icon {
+  margin-left: auto;
+}
+.board-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--text-ui);
+  font-weight: 500;
+  line-height: var(--leading-ui);
+  letter-spacing: -0.003em;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.board-card-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.board-card-progress svg {
+  color: var(--faint);
+}
+.board-card > .source-badge-line {
+  margin-top: 4px;
+}
+.board-card-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 10px;
+  color: var(--muted);
+}
+.board-card-footer > .status-control {
+  margin-right: -2px;
+}
+.board-card-tags {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  height: 20px;
+  overflow: hidden;
+}
+.board-card-date {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.board-card-date svg {
+  color: var(--faint);
+}
+.board-card-date.overdue,
+.board-card-date.overdue svg {
+  color: var(--danger);
+}
+.board-card-date.due-today {
+  color: var(--text);
+  font-weight: 500;
+}
+.board-card-footer > .avatar {
+  margin-left: auto;
+}
+.board-add {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: var(--radius);
+  color: var(--faint);
+  font-size: var(--text-ui);
+  transition:
+    background-color var(--duration-hover),
+    color var(--duration-hover);
+}
+.board-add:hover,
+.board-add:focus-visible {
+  background: var(--surface-hover);
+  color: var(--text-2);
+}
+
+/* Compact cards */
 .board-compact .board-card {
-  padding: 9px 10px;
+  padding: 8px 10px;
 }
-.board-compact .board-card h3 {
-  min-height: 0;
-  line-height: 1.4;
-}
-.board-compact .board-card-meta {
-  margin-bottom: 5px;
-}
-.board-compact .board-labels {
-  margin: 6px 0;
+.board-compact .board-card-title {
+  -webkit-line-clamp: 2;
 }
 .board-compact .board-card-footer {
   margin-top: 6px;
 }
-.board-settings-body {
-  padding: 20px 24px;
+
+.board-dragging,
+.board-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
 }
-.board-settings-body > p {
-  font-size: var(--text-sm);
-  line-height: 1.6;
-  margin: 0 0 14px;
+
+@media (max-width: 760px) {
+  .board-columns {
+    gap: 8px;
+    padding: 8px 12px 24px;
+    scroll-snap-type: x proximity;
+    scroll-padding: 0 12px;
+  }
+  .board-column {
+    flex-basis: 85vw;
+    width: 85vw;
+    scroll-snap-align: start;
+  }
+  .board-column-actions {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .board-column-actions {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .board-card {
+    transition: none;
+  }
+  .board-ghost > .board-ghost-card {
+    transform: none;
+  }
+}
+
+/* Customize board dialog */
+.board-settings-body {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px 20px;
+}
+.board-settings-note {
+  margin-bottom: 16px;
+  color: var(--muted);
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
 }
 .board-settings-body h3 {
-  font-size: var(--text-ui);
-  margin: 20px 0 8px;
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: var(--leading-sm);
+}
+.board-settings-body h3:not(:first-of-type) {
+  margin-top: 20px;
 }
 .board-settings-columns {
-  display: grid;
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
 }
 .board-settings-column {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  height: 40px;
+  border-bottom: 1px solid var(--border);
 }
-.board-settings-column > label {
-  flex: 1;
-  min-width: 0;
-}
-.board-settings-column > label > span {
-  display: block;
-  font-size: var(--text-sm);
-  color: var(--muted);
-  margin-bottom: 3px;
+.board-settings-column:last-child {
+  border-bottom: 0;
 }
 .board-settings-column .input {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
+  min-height: var(--control);
+  padding: 3px 8px;
+  border-color: transparent;
+  background: transparent;
 }
-.board-settings-column > .icon-button {
-  flex-shrink: 0;
+.board-settings-column .input:hover:not(:focus) {
+  border-color: var(--border-strong);
 }
-.board-settings .check-field {
-  margin-top: 12px;
+.board-settings-column .icon-button:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
-.board-settings .modal-footer {
-  padding: 16px 24px;
-  border-top: 1px solid var(--border);
+.board-settings-alert {
+  margin-top: 8px;
+  color: var(--danger);
+  font-size: var(--text-ui);
+}
+.board-settings-body .check-field {
+  min-height: 32px;
+  color: var(--text);
+}
+.board-settings-body .check-field small {
+  margin-top: 0;
+}
+.board-settings-footer {
   display: flex;
+  align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  height: 52px;
+  padding: 0 12px 0 20px;
+  border-top: 1px solid var(--border);
+}
+.board-settings-footer > .button {
+  height: var(--control-lg);
+  min-height: var(--control-lg);
+  padding: 0 12px;
+}
+.board-settings-footer > .button:first-child {
+  margin-left: -12px;
 }
 @media (max-width: 600px) {
   .board-settings-body {
-    padding: 16px;
-  }
-  .board-hint {
-    font-size: var(--text-sm);
+    padding: 12px 16px 16px;
   }
   .board-settings-column {
-    gap: 5px;
-  }
-  .board-view .work-toolbar {
-    flex-wrap: wrap;
+    gap: 6px;
   }
 }
-@media (max-width: 600px) {
-  .board-view .work-toolbar {
-    height: auto;
-    min-height: 80px;
-    padding-top: 10px;
-    padding-bottom: 10px;
-  }
-  .board-view .work-toolbar > .list-search {
-    flex: 1 0 calc(100% - 90px);
-  }
-  .board-view .work-toolbar > .toolbar-spacer {
-    display: none;
-  }
-  .board-view .work-toolbar > .save-view-button {
-    margin-left: auto;
-  }
-  .board-settings .modal-footer {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    padding: 12px 16px;
-  }
-  .board-settings .modal-footer > .toolbar-spacer {
-    display: none;
-  }
-  .board-settings .modal-footer > button:first-child {
-    grid-column: 1 / -1;
-    justify-self: start;
-  }
-  .board-settings .modal-footer > button:nth-last-child(2) {
-    justify-self: end;
-  }
+/* Keep the trailing padding when the board scrolls horizontally. */
+.board-columns::after {
+  content: '';
+  flex: 0 0 4px;
+  align-self: stretch;
 }

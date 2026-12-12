@@ -1,65 +1,74 @@
+/* Project access: the header trigger (placed by the shell) and the people dialog. */
 .project-access-trigger {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  padding: 3px 6px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
+  border-radius: var(--radius);
   cursor: pointer;
-}
-.project-access-trigger:hover {
-  background: var(--surface);
-  color: var(--text);
 }
 .project-access-trigger:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: 1px;
+}
+.project-access-count {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 .project-access-avatars {
   display: inline-flex;
-  padding-left: 3px;
+  padding-left: 2px;
 }
 .project-access-avatars .avatar + .avatar {
   margin-left: -4px;
 }
 .project-access-summary {
-  padding: 0 24px 24px;
-  font-size: var(--text-ui);
-}
-.project-access-dialog {
-  color: var(--text);
+  padding: 16px 20px 8px;
 }
 .project-access-summary p {
-  line-height: 1.6;
-  margin: 12px 0;
+  color: var(--text-2);
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
 }
 .project-access-list {
-  list-style: none;
+  max-height: min(360px, 50vh);
+  margin: 0;
   padding: 0;
-  margin: 20px 0;
+  overflow-y: auto;
+  list-style: none;
 }
 .project-access-list li {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 0;
+  gap: 8px;
+  height: var(--row);
+  padding: 0 20px;
   border-bottom: 1px solid var(--border);
+  font-size: var(--text-ui);
 }
-.project-access-identity {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  overflow-wrap: anywhere;
+.project-access-list li:last-child {
+  border-bottom: 0;
 }
-.project-access-identity strong {
+.project-access-list strong {
+  flex-shrink: 0;
+  max-width: 50%;
+  overflow: hidden;
   font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.project-access-identity > span {
+.project-access-email {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   color: var(--muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-access-role {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
