@@ -32,14 +32,14 @@ import { filterRoadmapReferences, roadmapUpdate, validateRoadmapReferences } fro
 import Fastify, { type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import { registerDesktopGateway } from './desktop-gateway.ts';
-import { registerMcp } from './mcp/protocol.ts';
+import { registerMcp, signInFreePath } from './mcp/protocol.ts';
 import { oauthApiRoutes } from './mcp/tools.ts';
 import { resolveBearer } from './bearer.ts';
 import { actsThrough, viaFields, viaFor, viaOf } from './attribution.ts';
 import { registerOAuth } from './oauth/routes.ts';
 import { revokeUserGrants } from './oauth/grants.ts';
 import type { FetchOptions } from './oauth/clients.ts';
-import rateLimit from '@fastify/rate-limit';
+import rateLimit, { normalizeIP } from '@fastify/rate-limit';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { z } from 'zod';
 import { openDatabase, makeStore, type Store, type Database } from './db.ts';
@@ -345,7 +345,20 @@ export async function createApp(
     options: { maxPayload: 8 * 1024 * 1024, perMessageDeflate: false },
   });
   if (options.desktopToken) registerDesktopGateway(app, options.desktopToken);
-  await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
+  // 300 a minute per address for every route without a limit of its own. Behind a sign-in
+  // proxy everyone shares the proxy's address, so requests to the paths it lets through
+  // without sign-in count in buckets of their own and cannot use up signed-in traffic's:
+  // the icons (3000 a minute), and anything else on the MCP and OAuth paths that has no
+  // route limit, such as a GET that reaches the static files (300 a minute).
+  const bucketOf = (request: FastifyRequest) => signInFreePath(request.url);
+  await app.register(rateLimit, {
+    max: (request) => (bucketOf(request) === 'icon' ? 3000 : 300),
+    timeWindow: '1 minute',
+    keyGenerator: (request) => {
+      const bucket = bucketOf(request);
+      return bucket ? `${normalizeIP(request.ip)} ${bucket}` : normalizeIP(request.ip);
+    },
+  });
   app.addHook('onClose', async () => db.close());
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof z.ZodError)

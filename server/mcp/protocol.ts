@@ -85,6 +85,23 @@ export function serverOnlyPath(url: string) {
   );
 }
 
+const iconPaths = new Set([
+  '/favicon.ico',
+  '/favicon.png',
+  '/favicon.svg',
+  '/apple-touch-icon.png',
+]);
+/**
+ * Paths a sign-in proxy lets through without a session (docs/proxy-auth.md): the icons
+ * AI apps fetch, and the MCP and OAuth endpoints. Null for everything else, including
+ * /api/ and the consent page /oauth/authorize.
+ */
+export function signInFreePath(url: string): 'icon' | 'public' | null {
+  const path = url.split('?')[0];
+  if (iconPaths.has(path)) return 'icon';
+  return serverOnlyPath(path) && !path.startsWith('/api/') ? 'public' : null;
+}
+
 const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
 /** Browsers send Origin; non-browser clients usually do not, and are accepted. */
 async function originAllowed(context: Pick<AppContext, 'store'>, origin: string) {
@@ -521,7 +538,10 @@ export function registerMcp(app: FastifyInstance, ctx: AppContext, options: { de
           .header('Access-Control-Allow-Origin', origin)
           .header('Access-Control-Expose-Headers', 'WWW-Authenticate');
     });
-    scope.options('/mcp', { config: { rateLimit: false } }, async (request, reply) => {
+    // Preflights and the 405 answers have no accounting of their own, so a route limit
+    // each, apart from the app-wide one (behind a proxy, everyone shares an address).
+    const answerOnly = { config: { rateLimit: { max: 300, timeWindow: '1 minute' } } };
+    scope.options('/mcp', answerOnly, async (request, reply) => {
       if (request.headers.origin === undefined)
         return reply.code(204).header('Allow', 'POST').send();
       if (!(await corsOrigin(request)))
@@ -554,6 +574,7 @@ export function registerMcp(app: FastifyInstance, ctx: AppContext, options: { de
       scope.route({
         method,
         url: '/mcp',
+        ...answerOnly,
         handler: async (_request, reply) =>
           reply
             .code(405)

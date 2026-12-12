@@ -51,6 +51,8 @@ endpoint.
   address is over that, only tokens that worked in the last minute or two are still looked
   up; everything else gets `429` with `Retry-After` before the body is read. The body limit is
   512 KB (a 100,000-character description in a non-Latin script is about 300 KB).
+  `OPTIONS`, `GET` and `DELETE` on `/mcp` have a limit of their own: 300 a minute per address
+  each.
 
 The server advertises `tools`, `resources` and `prompts` (none of the lists change during a
 connection) and the MCP Apps extension `io.modelcontextprotocol/ui`. Its `instructions` tell
@@ -388,6 +390,12 @@ settings, administration and the rest. Personal API tokens are not limited this 
 
 The discovery documents under `/.well-known/` have their own limit (3,000 a minute per
 address), so a busy client still finds them, and `Cache-Control: public, max-age=300`.
+The token endpoint has its own limit of 120 a minute per address, revocation 60 a minute,
+registration 10 a minute, and each of their `OPTIONS` preflights 300 a minute.
+The icons (`/favicon.ico`, `/favicon.png`, `/favicon.svg`, `/apple-touch-icon.png`) share a
+limit of 3,000 a minute per address. None of these, nor anything else on the MCP and OAuth
+paths, counts against the app-wide 300 a minute, so behind a proxy (one address for
+everyone) they cannot use up the allowance of signed-in people.
 
 ### Rules the server enforces
 
