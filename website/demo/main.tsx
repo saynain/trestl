@@ -6,6 +6,7 @@ import '../../src/styles/base.css';
 import '../../src/styles/primitives.css';
 import '../../src/styles/shell.css';
 import '../../src/lib/themes/themes.css';
+import './demo.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from '../../src/App';

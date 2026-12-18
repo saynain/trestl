@@ -1,0 +1,35 @@
+/* Let scrolling continue down the website at either edge of the demo. */
+.page-scroll,
+.sidebar-scroll {
+  overscroll-behavior-y: auto;
+}
+
+/* Leave room for the project name and view labels in a phone-sized demo. */
+@media (max-width: 480px) {
+  .topbar:has(.topbar-switch) {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    height: auto;
+    padding-block: 6px;
+  }
+
+  .topbar-switch {
+    order: 1;
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
+  .topbar-switch .segmented {
+    width: 100%;
+  }
+
+  .topbar-switch .segmented > button:has(svg) {
+    flex: 1;
+    gap: 6px;
+    font-size: var(--text-sm);
+  }
+
+  .work-toolbar .toolbar-spacer {
+    display: none;
+  }
+}

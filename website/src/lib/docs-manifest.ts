@@ -90,6 +90,14 @@ export const docPages = [
     description: 'Configure a GitHub App for your self-hosted installation.',
   },
   {
+    slug: 'integrations/mcp',
+    title: 'AI clients (MCP)',
+    group: 'Integrations',
+    icon: 'code',
+    file: 'docs/mcp.md',
+    description: 'Connect AI clients and coding agents to Trestl with the Model Context Protocol.',
+  },
+  {
     slug: 'integrations/cli',
     title: 'CLI & agents',
     group: 'Integrations',

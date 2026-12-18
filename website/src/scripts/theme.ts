@@ -12,7 +12,7 @@ function apply() {
   document.documentElement.dataset.theme = theme;
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', theme === 'dark' ? '#191c19' : '#f6f4ef');
+    ?.setAttribute('content', theme === 'dark' ? '#040f1d' : '#faf7f1');
   toggle?.setAttribute('aria-checked', String(theme === 'dark'));
   toggle?.setAttribute('title', `Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`);
 }
