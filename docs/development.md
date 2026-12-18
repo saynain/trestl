@@ -86,6 +86,14 @@ then removes only its own containers and volume:
 pnpm test:docker
 ```
 
+The cross-process tests each start two Trestl servers and an isolated PostgreSQL
+17 container. They require Docker and run separately from `pnpm test`.
+
+```sh
+pnpm test:canvas:postgres
+pnpm test:activity:postgres
+```
+
 For the optional Raycast extension:
 
 ```sh

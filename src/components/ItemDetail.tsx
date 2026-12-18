@@ -1,3 +1,4 @@
+import { AgentHint } from './AgentStrip';
 import { ParentSelect, ParentPicker, HierarchyMenu } from './ParentPicker';
 import { ImageMarkdownTextarea } from './ImageMarkdownTextarea';
 import { DateField } from './DateField';
@@ -166,6 +167,7 @@ function ItemHeader({
           )}
           <ChevronRight className="item-crumb-separator" size={12} aria-hidden="true" />
           <span className="item-key">{item.identifier}</span>
+          <AgentHint id={item.id} />
           {TypeIcon && (
             <span className="item-chip">
               <TypeIcon size={13} aria-hidden="true" />
@@ -346,10 +348,12 @@ export default function ItemDetail({
   const actionRoot = useRef<HTMLDivElement>(null);
   const [editField, setEditField] = useState<'title' | 'description'>('title');
   const [detail, setDetail] = useState<Detail | null>(null);
+  const hasTarget =
+    !!activityId && detail?.item.id === id && detail.activity.some((a) => a.id === activityId);
   useEffect(() => {
-    if (detail?.item.id === id && activityId)
+    if (hasTarget)
       document.getElementById(`activity-${activityId}`)?.scrollIntoView({ block: 'center' });
-  }, [detail?.item.id, id, activityId]);
+  }, [hasTarget, id, activityId]);
   const [error, setError] = useState('');
   const [saving, setSavingState] = useState(false);
   // Blocks a second save before React re-renders with `saving` (the properties rail stays
@@ -377,18 +381,48 @@ export default function ItemDetail({
   const [showRelation, setShowRelation] = useState(false);
   const [relationTarget, setRelationTarget] = useState('');
   const [relationKind, setRelationKind] = useState('blocks');
+  const loadVersion = useRef(0);
+  const restoreEdit = useRef(true);
   const reload = useCallback(async () => {
-    const next = await api<Detail>(`/items/${id}`);
-    if (currentId.current === id)
+    const version = ++loadVersion.current;
+    try {
+      const next = await api<Detail>(`/items/${id}`);
+      if (currentId.current !== id || version !== loadVersion.current) return next;
       setDetail((current) =>
         current?.item.id === id && (current.item.revision ?? 0) > (next.item.revision ?? 0)
           ? current
           : next,
       );
-    return next;
-  }, [id]);
+      // The first successful response can be a live refresh that overtook the initial request.
+      if (restoreEdit.current) {
+        restoreEdit.current = false;
+        setError('');
+        const draft = readDraft(editKey, isEditDraft);
+        const base = draft?.base || next.item;
+        if (draft && hasDraftChanges(draft, base) && !next.item.source) {
+          editBase.current = { title: base.title, description: base.description };
+          setTitle(draft.title);
+          setDescription(draft.description);
+          setEditRevision(draft.revision);
+          setEditing(true);
+        } else clearDraft(editKey);
+      }
+      return next;
+    } catch (error) {
+      if (
+        currentId.current === id &&
+        version === loadVersion.current &&
+        (restoreEdit.current ||
+          (error instanceof ApiError && [401, 403, 404].includes(error.status)))
+      ) {
+        setDetail(null);
+        setError(message(error));
+      }
+      throw error;
+    }
+  }, [id, editKey]);
   useEffect(() => {
-    let alive = true;
+    restoreEdit.current = true;
     setDetail(null);
     setError('');
     setEditing(false);
@@ -402,28 +436,15 @@ export default function ItemDetail({
     setShowRelation(false);
     setShowParent(false);
     setShowLink(false);
-    api<Detail>(`/items/${id}`)
-      .then((next) => {
-        if (alive) {
-          setDetail(next);
-          const draft = readDraft(editKey, isEditDraft);
-          const base = draft?.base || next.item;
-          if (draft && hasDraftChanges(draft, base) && !next.item.source) {
-            editBase.current = { title: base.title, description: base.description };
-            setTitle(draft.title);
-            setDescription(draft.description);
-            setEditRevision(draft.revision);
-            setEditing(true);
-          } else clearDraft(editKey);
-        }
-      })
-      .catch((err) => {
-        if (alive) setError(message(err));
-      });
+    // The editor and comment drafts are reset only on navigation, never by SSE.
+    const update = () => void reload().catch(() => {});
+    update();
+    window.addEventListener('trestl:agent-change', update);
     return () => {
-      alive = false;
+      loadVersion.current++;
+      window.removeEventListener('trestl:agent-change', update);
     };
-  }, [id, editKey, commentKey, commentRetryKey]);
+  }, [id, editKey, commentKey, commentRetryKey, reload]);
   useEffect(() => {
     if (editing && detail?.item.id === id) persistEditDraft();
   }, [editKey, id, editing, title, description, editRevision, detail?.item.id]);
@@ -610,7 +631,14 @@ export default function ItemDetail({
   async function saveTextEdit() {
     if (!title.trim() || descriptionUploading || saving) return;
     const changes = draftTextChanges({ title, description }, editBase.current);
-    if (!Object.keys(changes).length || (await update(changes, editRevision))) finishEditing();
+    // A live status/assignment change can safely advance a text-only draft.
+    // Preserve the original revision guard if an edited field itself changed.
+    const compatible =
+      item &&
+      (changes.title === undefined || item.title === editBase.current.title) &&
+      (changes.description === undefined || item.description === editBase.current.description);
+    const revision = compatible ? (item.revision ?? editRevision) : editRevision;
+    if (!Object.keys(changes).length || (await update(changes, revision))) finishEditing();
   }
   async function reapplyChanges() {
     if (!conflict || saving) return;
@@ -1393,7 +1421,11 @@ export default function ItemDetail({
                     const CommentSourceIcon =
                       entry.source?.provider === 'github' ? GitHubIcon : GitFork;
                     return entry.kind === 'event' ? (
-                      <li key={entry.id} className="item-event">
+                      <li
+                        key={entry.id}
+                        id={`activity-${entry.id}`}
+                        className={`item-event ${entry.id === activityId ? 'notification-target' : ''}`}
+                      >
                         <span className="item-event-icon">
                           <ActivityIcon body={entry.body} />
                         </span>

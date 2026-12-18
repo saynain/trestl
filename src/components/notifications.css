@@ -164,7 +164,8 @@
   margin-top: 8px;
   margin-left: -10px;
 }
-.item-comment.notification-target {
+.item-comment.notification-target,
+.item-event.notification-target {
   border-radius: var(--radius-xs);
   outline: 2px solid var(--accent);
   outline-offset: 8px;

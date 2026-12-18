@@ -21,6 +21,8 @@
     "start": "node --env-file-if-exists=.env --import tsx server/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts cli/cli.test.mjs tests/*.test.mjs",
+    "test:canvas:postgres": "node --import tsx --test tests/canvas-collaboration.postgres.ts",
+    "test:activity:postgres": "node --import tsx --test tests/agent-activity.postgres.ts",
     "test:docker": "node scripts/test-docker.mjs",
     "cli": "node --import tsx cli/index.ts",
     "format": "prettier --write src server shared cli scripts tests vite.config.ts",
@@ -72,7 +74,8 @@
     "esbuild": "^0.28",
     "prettier": "^3.9.10",
     "typescript": "^7.0.2",
-    "vite": "^6.1.0"
+    "vite": "^6.1.0",
+    "ws": "^8.21.3"
   },
   "engines": {
     "node": ">=22.9.0"

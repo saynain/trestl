@@ -522,6 +522,7 @@ export async function revokeToken(db: Database, token: string, clientId?: string
 }
 
 interface AccessTokenOwner {
+  clientKind: 'registered' | 'metadata';
   userId: string;
   workspaceId: string;
   scope: Scope;
@@ -549,11 +550,12 @@ export async function resolveAccessToken(
       workspace_id: string;
       resource: string;
       last_used_at: Date | string | null;
+      client_id: string;
       grant_expires_at: Date | string | null;
       client_name: string;
     }>(
       `SELECT t.scope, t.expires_at, t.grant_id, g.user_id, g.workspace_id, g.resource, g.last_used_at,
-         g.expires_at AS grant_expires_at, g.client_name
+         g.expires_at AS grant_expires_at, g.client_name, g.client_id
        FROM oauth_tokens t JOIN oauth_grants g ON g.id=t.grant_id
        WHERE t.hash=$1 AND t.kind='access' AND g.revoked_at IS NULL`,
       [hash(token)],
@@ -570,6 +572,7 @@ export async function resolveAccessToken(
     workspaceId: row.workspace_id,
     scope: row.scope,
     grantId: row.grant_id,
+    clientKind: clientKindOf(row.client_id),
     clientName: row.client_name,
   };
 }

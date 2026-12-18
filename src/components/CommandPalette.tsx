@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  Activity,
   Home,
   Keyboard,
   SlidersHorizontal,
@@ -133,6 +134,14 @@ export default function CommandPalette({
       shortcut: hint('settings'),
       icon: <Settings size={16} />,
       run: () => navigate('settings'),
+    },
+    {
+      id: 'agent-activity',
+      kind: 'command',
+      label: 'Agent activity',
+      detail: 'MCP history',
+      icon: <Activity size={16} />,
+      run: () => navigate('agent-activity'),
     },
     {
       id: 'connect',

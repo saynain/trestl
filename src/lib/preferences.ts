@@ -9,6 +9,7 @@ export interface Favorite {
 export interface UiPreferences {
   itemLayout: ItemLayout;
   zenMode: boolean;
+  hideAgentHints?: boolean;
   favorites: Favorite[];
 }
 export const defaultUiPreferences: UiPreferences = {
@@ -39,6 +40,7 @@ export function readUiPreferences(user: Profile): UiPreferences {
           ? saved.itemLayout
           : 'side-panel',
       zenMode: saved?.zenMode === true,
+      ...(saved?.hideAgentHints === true ? { hideAgentHints: true } : {}),
       favorites,
     };
   } catch {

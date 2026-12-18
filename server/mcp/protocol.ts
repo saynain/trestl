@@ -37,6 +37,7 @@ import {
   viewNameOf,
   views,
 } from './apps.ts';
+import type { ActivityService } from './activity.ts';
 import { prompts } from './prompts.ts';
 
 const modernProtocol = '2026-07-28';
@@ -124,6 +125,7 @@ async function originAllowed(context: Pick<AppContext, 'store'>, origin: string)
 
 /** What one HTTP request knows about its caller; read by the per-request server factory. */
 interface CallState {
+  workspace: string;
   request: FastifyRequest;
   bearer: Bearer;
   canWrite: boolean;
@@ -166,7 +168,11 @@ function declaresApps(message: Message): boolean | undefined {
   return !!ui && (!Array.isArray(ui.mimeTypes) || ui.mimeTypes.includes(appMimeType));
 }
 
-export function registerMcp(app: FastifyInstance, ctx: AppContext, options: { desktop: boolean }) {
+export function registerMcp(
+  app: FastifyInstance,
+  ctx: AppContext,
+  options: { desktop: boolean; activity: ActivityService },
+) {
   const version = serverBuild().version;
   const sdkLogger = {
     debug: (...args: unknown[]) => app.log.debug({ args }, 'MCP SDK'),
@@ -209,25 +215,34 @@ export function registerMcp(app: FastifyInstance, ctx: AppContext, options: { de
   }
 
   async function runTool(tool: ToolDefinition, input: unknown, state: CallState) {
+    const call = options.activity.begin(state.workspace, state.bearer, tool.name);
     if (tool.write && !state.canWrite) {
+      call.finish('denied');
       if (state.bearer.kind === 'oauth') state.insufficientScope = true;
       return toolError(readOnlyMessage);
     }
     try {
-      const result = await tool.run(input as never, {
-        api: api(state),
-        canWrite: state.canWrite,
-        viewerId: state.bearer.userId,
-        webUrl: (hash) => `${state.origin}/${hash}`,
-        connection: () => describeConnection(ctx.db, state.bearer),
-        version,
-        display: state.display,
-      });
+      const result = await call.run(() =>
+        tool.run(input as never, {
+          api: api(state),
+          canWrite: state.canWrite,
+          viewerId: state.bearer.userId,
+          webUrl: (hash) => `${state.origin}/${hash}`,
+          connection: () => describeConnection(ctx.db, state.bearer),
+          version,
+          display: state.display,
+        }),
+      );
+      call.finish(tool.write ? 'unchanged' : 'read', result.data);
       return {
         content: [{ type: 'text' as const, text: result.text }],
         structuredContent: result.data as Record<string, unknown>,
       };
     } catch (error) {
+      const status = error instanceof ApiError ? error.status : 0;
+      call.finish(
+        status === 409 ? 'conflict' : status === 401 || status === 403 ? 'denied' : 'failed',
+      );
       if (error instanceof ApiError) {
         if (error.status === 401) state.unauthorized = true;
         if (error.status === 403 && /read-only/i.test(error.message)) {
@@ -443,14 +458,16 @@ export function registerMcp(app: FastifyInstance, ctx: AppContext, options: { de
         : undefined;
     const tool = [...tools, ...appTools].find((candidate) => candidate.name === calledTool);
     // A read-only OAuth grant may step up: answer with a scope challenge, not a tool error.
-    if (tool?.write && !canWrite && bearer.kind === 'oauth')
+    if (tool?.write && !canWrite && bearer.kind === 'oauth') {
+      options.activity.begin(site!.workspaceId, bearer, tool.name).finish('denied');
       return reply
         .header('WWW-Authenticate', await challenge('insufficient_scope'))
         .code(403)
         .send(rpcError(message.id, -32001, readOnlyMessage));
-
+    }
     const apps = declaresApps(message);
     const state: CallState = {
+      workspace: site!.workspaceId,
       request,
       bearer,
       canWrite,

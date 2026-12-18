@@ -1,3 +1,4 @@
+import { AgentHint } from './AgentStrip';
 import { ParentPicker, HierarchyMenu } from './ParentPicker';
 import { childProgress, parentBoardItems } from '../lib/hierarchy';
 import { assigneeOptions } from '../lib/assignees';
@@ -985,6 +986,7 @@ export default function WorkList({
           <span className={`work-row-title ${isDone(item) ? 'completed-title' : ''}`}>
             {item.title}
           </span>
+          <AgentHint id={item.id} />
           {node.childCount > 0 && (
             <button
               className="tree-toggle tree-count"
@@ -1652,6 +1654,7 @@ export default function WorkList({
                   >
                     <div className="board-card-meta">
                       <span className="board-card-key">{item.identifier}</span>
+                      <AgentHint id={item.id} />
                       {item.visibility === 'private' && (
                         <LockKeyhole size={12} aria-label="Private" />
                       )}

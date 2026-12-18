@@ -144,6 +144,16 @@ The native Raycast extension includes **Search Work Items**, **My Work**, **Sear
 
 Claude, ChatGPT, Claude Code, Codex, Cursor, VS Code and other MCP clients can use your projects and work items as you. Open **Connect** (the plug button at the bottom of the sidebar) for the steps for each app with your installation's address filled in; apps you connect are listed there and can be revoked at any time. See [Trestl for AI clients](mcp.md).
 
+### Agent activity
+
+Recent MCP activity appears above the sidebar footer for five minutes. Expand it to see recent calls or select the connection name to open **Agent activity**. You can also open it from the account menu, **Connect** or the command palette.
+
+**Changes** groups updates to the same item from one connection. Expand a group to see what changed and open the item, original comment or linked pull request. **All activity** adds reads, searches, retries, conflicts and errors. Filter by project, connection, time or tool. **Since last visit** uses this browser’s last visit. There is nothing to acknowledge.
+
+The **via** link on a recently changed item opens its history. You can hide those links under **Filters**. When a connected app updates an open item, Trestl keeps your unsaved edits and comment draft.
+
+This is your personal history for up to 30 days. A connection name identifies the app or token used. Several agents can share a token. Direct CLI commands and API requests stay out of this view. See [Agent activity in the MCP guide](mcp.md#agent-activity) for storage and privacy settings.
+
 ## API and repository connections
 
 The API lives under `/api/v1`. Send `Authorization: Bearer <token>` for integrations and scripts. The browser uses an HTTP-only session cookie. The [OpenAPI document](http://localhost:4317/api/v1/openapi.json) is served by the running app at `/api/v1/openapi.json` and describes the endpoint contract.

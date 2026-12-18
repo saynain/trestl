@@ -54,7 +54,8 @@ workflows remain available.
    canvas to the connected editors and acknowledges the sender's batch.
    Clients combine that snapshot with their own newer pending edits.
 5. Cursors and selections use separate presence messages throttled to 50 ms.
-   Presence stays in server memory and is not written to the database.
+   The server combines bursts into one update per room. Cursor and selection
+   data stay in memory while all editors connect to the same server.
 
 If a connection drops before acknowledgement, the client keeps both that batch
 and any newer edits. It reconnects with increasing delays of one to ten seconds,
@@ -66,15 +67,40 @@ in memory only; it is not an offline disk backup.
 
 The existing Fastify server hosts the WebSocket endpoint alongside the API.
 
-- Keep one Trestl app instance, as required by the existing deployment model.
-  Rooms and presence are in memory; the database stores committed canvases.
-  Multiple live replicas need a shared room/presence backplane before scaling.
+- Keep the [single-replica deployment](../deploy/README.md) while repository
+  synchronization still runs independently in each process. Canvas collaboration
+  itself supports editors connected to different servers sharing PostgreSQL.
+  It needs no sticky sessions or separate coordination service.
+- Canvas and [Agent activity](mcp.md#live-updates-across-server-processes) share
+  one PostgreSQL listener per server. Use a direct connection or session pooling
+  for `DATABASE_URL`. Embedded PGlite uses local rooms only.
 - The reverse proxy must forward WebSocket upgrades on `/api/`, preserve the
   original Host/Origin information, and allow long-lived connections. HTTPS
   deployments use `wss:` automatically. Configure `APP_ORIGIN` as usual.
 - The Vite development proxy forwards upgrades too. No additional port is used.
 - Heartbeats run every 15 seconds. Connections refresh every five minutes to
   renew upstream authentication, and reconnect after server restarts.
+
+## How servers coordinate
+
+Live edits lock the target canvas row and merge against its latest saved version.
+Different canvases can merge changes concurrently. REST mutations, including
+project permissions and canvas links, still coordinate with live saves.
+After commit, servers send a notification with an opaque routing key, a random
+server ID and a change flag. Each receiving server checks local editors' access
+and reads the latest saved scene. A one-second check catches missed messages.
+
+PostgreSQL reserves one slot per connection in the unlogged `canvas_peers` table.
+The 40-editor limit applies across all servers combined. A server renews its
+slots every 10 seconds and releases them on disconnect or graceful shutdown.
+After a crash, abandoned slots expire after 35 seconds. Editors reconnect if
+their slots expire or the table is cleared during database recovery.
+
+When a room spans servers, the same table temporarily holds each editor's
+display name, ID, color, cursor, button and selected element IDs. This data can
+reach database storage. Trestl clears it when the room returns to one server
+and prunes expired rows. Presence updates leave the saved drawing, activity
+history and workspace refresh counter unchanged.
 
 ## Synchronization and access
 
@@ -109,9 +135,13 @@ syncing and leaves a download option for any local unsaved work.
 - `shared/canvas-collaboration.ts` defines the protocol and element merge rules.
 - `server/canvas-collaboration.ts` handles authenticated rooms, database saves,
   broadcasts, and access revalidation.
+- `server/canvas-presence.ts` manages editor slots and shared presence.
+- `server/live-signals.ts` delivers refresh notifications across servers.
 - `website/demo/canvas-collaboration.ts` keeps the public demo local to its frame.
 
 Run `node --import tsx --test tests/canvas-collaboration.test.ts` for merge,
 client recovery, two-user socket, persistence, and access regression coverage.
+With Docker available, run `pnpm test:canvas:postgres` to exercise two independent
+servers against a temporary PostgreSQL 17 database.
 The full checks remain `pnpm typecheck`, `pnpm test`, `pnpm build`, and
 `pnpm format:check`.

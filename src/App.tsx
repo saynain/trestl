@@ -5,6 +5,8 @@ import OAuthConsent from './components/OAuthConsent';
 const WeeklyReview = lazy(() =>
   import('./components/ProjectUpdates').then((module) => ({ default: module.WeeklyReview })),
 );
+import { RecentActivity } from './components/AgentStrip';
+const AgentActivity = lazy(() => import('./components/AgentActivity'));
 import Notifications, { NotificationBell } from './components/Notifications';
 const Canvases = lazy(() => import('./components/Canvases'));
 const GanttView = lazy(() => import('./components/GanttView'));
@@ -27,6 +29,7 @@ import {
 } from './lib/project-picker';
 import { applyBootstrapItems } from './lib/bootstrap';
 import {
+  Activity,
   Archive,
   Bell,
   Bookmark,
@@ -481,25 +484,27 @@ export default function App() {
     project?.name ||
     view?.name ||
     (itemPage && (pageItem?.identifier ?? 'Work item')) ||
-    (route.page === 'people'
-      ? 'People'
-      : route.page === 'notifications'
-        ? 'Notifications'
-        : route.page === 'home'
-          ? 'Home'
-          : route.page === 'projects'
-            ? 'Projects'
-            : route.page === 'my-work'
-              ? 'My work'
-              : route.page === 'settings'
-                ? 'Administration'
-                : route.page === 'account-settings'
-                  ? 'Account settings'
-                  : route.page === 'connect'
-                    ? 'Connect'
-                    : route.page === 'inbox'
-                      ? 'Inbox'
-                      : 'Work items');
+    (route.page === 'agent-activity'
+      ? 'Agent activity'
+      : route.page === 'people'
+        ? 'People'
+        : route.page === 'notifications'
+          ? 'Notifications'
+          : route.page === 'home'
+            ? 'Home'
+            : route.page === 'projects'
+              ? 'Projects'
+              : route.page === 'my-work'
+                ? 'My work'
+                : route.page === 'settings'
+                  ? 'Administration'
+                  : route.page === 'account-settings'
+                    ? 'Account settings'
+                    : route.page === 'connect'
+                      ? 'Connect'
+                      : route.page === 'inbox'
+                        ? 'Inbox'
+                        : 'Work items');
   const ancestors = project
     ? projectAncestors(data.projects, project)
     : itemProject
@@ -508,31 +513,33 @@ export default function App() {
   const section = project ? projectSection(route.tab) : undefined;
   const PageIcon = itemPage
     ? null
-    : route.page === 'home'
-      ? HomeIcon
-      : route.page === 'inbox'
-        ? Inbox
-        : route.page === 'my-work'
-          ? CircleCheck
-          : route.page === 'notifications'
-            ? Bell
-            : route.page === 'projects'
-              ? FolderOpen
-              : route.page === 'people'
-                ? Users
-                : route.page === 'settings'
-                  ? SettingsIcon
-                  : route.page === 'account-settings'
-                    ? UserRound
-                    : route.page === 'connect'
-                      ? Plug
-                      : view?.filters.type === 'idea'
-                        ? Lightbulb
-                        : view?.filters.followUp
-                          ? Hourglass
-                          : view
-                            ? Bookmark
-                            : Layers;
+    : route.page === 'agent-activity'
+      ? Activity
+      : route.page === 'home'
+        ? HomeIcon
+        : route.page === 'inbox'
+          ? Inbox
+          : route.page === 'my-work'
+            ? CircleCheck
+            : route.page === 'notifications'
+              ? Bell
+              : route.page === 'projects'
+                ? FolderOpen
+                : route.page === 'people'
+                  ? Users
+                  : route.page === 'settings'
+                    ? SettingsIcon
+                    : route.page === 'account-settings'
+                      ? UserRound
+                      : route.page === 'connect'
+                        ? Plug
+                        : view?.filters.type === 'idea'
+                          ? Lightbulb
+                          : view?.filters.followUp
+                            ? Hourglass
+                            : view
+                              ? Bookmark
+                              : Layers;
   const closeItem = () => {
     if (itemPage) {
       const back = itemReturn.current;
@@ -626,7 +633,7 @@ export default function App() {
     }
   }
   return (
-    <AppContext.Provider
+    <WorkspaceProvider
       value={{
         data,
         refresh,
@@ -842,6 +849,8 @@ export default function App() {
                   <People userId={route.id} />
                 ) : route.page === 'connect' ? (
                   <Connect key={data.user.id} tab={route.tab} />
+                ) : route.page === 'agent-activity' ? (
+                  <AgentActivity key={data.user.id} itemId={route.id} tab={route.tab} />
                 ) : route.page === 'notifications' ? (
                   <Notifications key={`${data.user.id}:${data.workspace?.id}`} tab={route.tab} />
                 ) : route.page === 'home' ? (
@@ -993,6 +1002,14 @@ export default function App() {
         )}
       </Suspense>
       <AppToaster hidden={presentingRoadmap} />
+    </WorkspaceProvider>
+  );
+}
+
+function WorkspaceProvider({ value, children }: React.ComponentProps<typeof AppContext.Provider>) {
+  return (
+    <AppContext.Provider value={value}>
+      <RecentActivity key={value?.data.user.id}>{children}</RecentActivity>
     </AppContext.Provider>
   );
 }

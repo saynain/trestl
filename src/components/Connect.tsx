@@ -1050,7 +1050,10 @@ export default function Connect({ tab }: { tab?: string }) {
         <h1>Connect to Trestl</h1>
         <p>
           Use your projects and work items from Claude, ChatGPT, your coding tools and the command
-          line.
+          line.{' '}
+          <a className="connect-inline-link" href="#/agent-activity">
+            View agent activity
+          </a>
         </p>
       </header>
       {infoError ? (

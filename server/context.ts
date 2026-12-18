@@ -17,6 +17,7 @@ declare module 'fastify' {
   interface FastifyRequest {
     user: User | null;
     authMode: 'local' | 'google' | 'oidc' | 'proxy';
+    authRevision: string | null;
     sessionMethod: string | null;
     tokenScope: string | null;
   }

@@ -32,6 +32,7 @@ import { favoriteEntries } from '../lib/navigation';
 import { openProject, readProjectHistory } from '../lib/project-picker';
 import { projectSection, workTab, type ProjectSection } from '../lib/project-sections';
 import { formatShortcut, shortcuts } from '../lib/shortcuts';
+import AgentStrip from './AgentStrip';
 import { FavoritesDialog } from './Favorites';
 import { Avatar, Brand, ProjectIcon } from './ui';
 import { post } from '../lib/api';
@@ -388,6 +389,7 @@ export default function Sidebar({
             )}
           </section>
         </div>
+        <AgentStrip key={data.user.id} dismiss={onDismiss} />
         <div className="sidebar-footer">
           <div
             className="sidebar-account"
@@ -425,6 +427,15 @@ export default function Sidebar({
                 >
                   <Activity size={15} />
                   My activity
+                </button>
+                <button
+                  className="menu-item"
+                  onClick={() => {
+                    setAccountMenu(false);
+                    go('agent-activity');
+                  }}
+                >
+                  <Activity size={15} /> Agent activity
                 </button>
                 <button
                   className="menu-item"

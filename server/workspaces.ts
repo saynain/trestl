@@ -33,7 +33,11 @@ export async function workspaceUser(
   );
   return result.rows[0]?.data ?? null;
 }
-export async function workspaceMembers(s: Store, workspaceId: string): Promise<User[]> {
+export async function workspaceMembers(
+  s: Store,
+  workspaceId: string,
+  userIds?: string[],
+): Promise<User[]> {
   return (
     await s.query<{ data: User }>(
       `
@@ -41,8 +45,9 @@ export async function workspaceMembers(s: Store, workspaceId: string): Promise<U
     FROM entities u JOIN entities m ON m.collection='memberships' AND m.data->>'userId'=u.id
     JOIN entities w ON w.collection='workspaces' AND w.id=m.data->>'workspaceId'
     WHERE u.collection='users' AND w.id=$1
-      AND (w.data->>'kind'='shared' OR w.data->>'ownerId'=u.id) ORDER BY u.id`,
-      [workspaceId],
+      AND (w.data->>'kind'='shared' OR w.data->>'ownerId'=u.id)
+      ${userIds ? 'AND u.id=ANY($2::text[])' : ''} ORDER BY u.id`,
+      userIds ? [workspaceId, userIds] : [workspaceId],
     )
   ).rows.map((r) => r.data);
 }

@@ -9,6 +9,7 @@
  * it is never interpolated into a tool description.
  */
 import { z } from 'zod';
+import { recordProject } from './activity.ts';
 import type { Activity, WorkItem } from '../../shared/types.ts';
 import { authorVia } from '../../shared/via.ts';
 import type { Connection } from '../bearer.ts';
@@ -392,6 +393,7 @@ export async function itemPage(
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(query))
     if (value !== undefined) search.set(key, String(value));
+  if (typeof query.projectId === 'string') recordProject(query.projectId);
   const result = await api<{ data: WorkItem[]; nextCursor?: string }>('GET', `${path}?${search}`);
   return {
     data: result.data.map(summary),

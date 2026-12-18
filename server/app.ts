@@ -26,6 +26,7 @@ import {
 } from '../shared/work-queue.ts';
 import { registerProjectTransfer } from './project-transfer.ts';
 import { registerCanvases } from './canvases.ts';
+import { liveSignals } from './live-signals.ts';
 import { registerCanvasCollaboration } from './canvas-collaboration.ts';
 import websocket from '@fastify/websocket';
 import { filterRoadmapReferences, roadmapUpdate, validateRoadmapReferences } from './roadmap.ts';
@@ -33,6 +34,16 @@ import Fastify, { type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import { registerDesktopGateway } from './desktop-gateway.ts';
 import { registerMcp, signInFreePath } from './mcp/protocol.ts';
+import {
+  createActivityService,
+  inMcpTool,
+  recordEffect,
+  recordHistory,
+  recordItem,
+  recordReplay,
+  recordTarget,
+} from './mcp/activity.ts';
+import { registerActivity } from './mcp/activity-routes.ts';
 import { oauthApiRoutes } from './mcp/tools.ts';
 import { resolveBearer } from './bearer.ts';
 import { actsThrough, viaFields, viaFor, viaOf } from './attribution.ts';
@@ -319,8 +330,9 @@ export async function createApp(
     bodyLimit: 1024 * 1024,
     trustProxy: process.env.TRUST_PROXY === 'true',
   });
+  const databaseUrl = options.databaseUrl ?? process.env.DATABASE_URL;
   const db = await openDatabase({
-    databaseUrl: options.databaseUrl ?? process.env.DATABASE_URL,
+    databaseUrl,
     dataDir: options.dataDir ?? process.env.DATA_DIR,
   });
   await initializeCliLogin(db);
@@ -333,6 +345,7 @@ export async function createApp(
   );
   app.decorateRequest('user', null);
   app.decorateRequest('authMode', 'local');
+  app.decorateRequest('authRevision', null);
   app.decorateRequest('sessionMethod', null);
   app.decorateRequest('tokenScope', null);
   await app.register(cookie);
@@ -352,6 +365,10 @@ export async function createApp(
   // route limit, such as a GET that reaches the static files (300 a minute).
   const bucketOf = (request: FastifyRequest) => signInFreePath(request.url);
   await app.register(rateLimit, {
+    // The MCP limiter already counted the authenticated tool call. Its in-process
+    // requests share that budget and must not consume the browser's IP quota.
+    allowList: (request) =>
+      inMcpTool() && oauthApiRoutes.includes(`${request.method} ${request.routeOptions.url ?? ''}`),
     max: (request) => (bucketOf(request) === 'icon' ? 3000 : 300),
     timeWindow: '1 minute',
     keyGenerator: (request) => {
@@ -425,8 +442,10 @@ export async function createApp(
     now,
   };
   app.decorate('context', ctx);
+  const signals = liveSignals(app, db, databaseUrl);
+  const activity = await createActivityService(app, db, signals.activity);
   const mutate = async <T>(fn: (s: Store, tx: Database) => Promise<T>): Promise<T> =>
-    db.transaction(async (tx) => {
+    activity.mutate(async (tx) => {
       await tx.query(
         "SELECT id FROM entities WHERE collection='system' AND id='mutation-lock' FOR UPDATE",
       );
@@ -629,6 +648,7 @@ export async function createApp(
           ? { ...environmentProxy, installationId: site.workspaceId }
           : null
       : null;
+    request.authRevision = configured?.revision ?? null;
     request.authMode = configured?.mode ?? (proxyAuth ? 'proxy' : 'local');
     const authorization = request.headers.authorization;
     const bearer = authorization?.match(/^Bearer (.+)$/i)?.[1];
@@ -852,7 +872,8 @@ export async function createApp(
         : process.env.APP_ORIGIN || `http://localhost:${process.env.PORT ?? 4317}`,
     options.desktopToken ? { onPending: options.onDesktopCliLogin ?? (() => {}) } : undefined,
   );
-  registerMcp(app, ctx, { desktop: !!options.desktopToken });
+  registerMcp(app, ctx, { desktop: !!options.desktopToken, activity });
+  const streams = registerActivity(app, ctx, activity);
   registerOAuth(app, ctx, {
     desktop: !!options.desktopToken,
     clientMetadata: options.oauthClientMetadata,
@@ -861,6 +882,7 @@ export async function createApp(
   app.post('/api/v1/auth/logout', async (request, reply) => {
     if (request.cookies.trestl_session)
       await db.query('DELETE FROM sessions WHERE hash=$1', [hash(request.cookies.trestl_session)]);
+    streams.disconnect(requireUser(request).id);
     reply.clearCookie(profileCookie(requireUser(request).id), { path: '/' });
     reply.clearCookie('trestl_session', { path: '/' });
     return {
@@ -1513,7 +1535,7 @@ export async function createApp(
         409,
         'Idempotency key was already used with different input. Use a new key for a new operation.',
       );
-    await checkedItem(s, user, record.itemId);
+    recordReplay(await checkedItem(s, user, record.itemId));
     return record.result;
   };
   app.post('/api/v1/items', async (request, reply) => {
@@ -1553,6 +1575,7 @@ export async function createApp(
       };
       await validateItem(s, u, item);
       const result = await s.put('items', item);
+      recordItem(result);
       await bindImages(tx, u, item.id, item.description);
       await saveMentions(s, u, item, item.description);
       if (retry) await s.put('idempotency', { ...retry, itemId: item.id, result });
@@ -1574,9 +1597,12 @@ export async function createApp(
     const visible = await visibleData(u);
     return {
       item,
-      activity: (await store.list<Activity>('activity'))
-        .filter((a) => a.itemId === item.id)
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+      activity: (
+        await store.query<{ data: Activity }>(
+          "SELECT data FROM entities WHERE collection='activity' AND data->>'itemId'=$1 ORDER BY data->>'createdAt',id",
+          [item.id],
+        )
+      ).rows.map((row) => row.data),
       relations,
       projectRelations: visible.projectRelations.filter((r) => r.itemId === item.id),
       links: visible.links.filter((l) => l.itemId === item.id),
@@ -1640,6 +1666,7 @@ export async function createApp(
     if (item.projectId !== old.projectId)
       item.identifier = await nextItemIdentifier(tx, item.projectId, workspaceOf(item));
     const saved = await s.put('items', item, expectedRevision);
+    recordItem(saved, old);
     if (input.description !== undefined) {
       await bindImages(tx, u, item.id, item.description);
       await saveMentions(s, u, item, item.description, old.description);
@@ -1647,8 +1674,8 @@ export async function createApp(
     const changes = Object.entries(input)
       .filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(old[k as keyof WorkItem]))
       .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : (v ?? 'cleared')}`);
-    if (event || changes.length)
-      await s.put('activity', {
+    if (event || changes.length) {
+      const history = await s.put('activity', {
         id: id(),
         itemId: item.id,
         userId: u.id,
@@ -1657,6 +1684,8 @@ export async function createApp(
         body: event ?? changes.join(' · '),
         createdAt: now(),
       });
+      recordHistory(history.id);
+    }
     if (undoCompletion && old.status === 'done' && item.status !== 'done') {
       const occurrence = await s.get<{ id: string; itemId: string }>('recurrences', item.id);
       const next = occurrence && (await s.get<WorkItem>('items', occurrence.itemId));
@@ -1750,6 +1779,7 @@ export async function createApp(
           updatedAt: now(),
         };
         await s.put('items', next);
+        recordEffect('recurring');
         await s.put('recurrenceAnchors', { id: next.id, startDay, dueDay, followUpDay });
         await s.put('recurrences', { id: recurrenceKey, itemId: next.id });
         await s.put('activity', {
@@ -1890,6 +1920,7 @@ export async function createApp(
       body,
       createdAt: now(),
     });
+    recordEffect('comment', comment.id);
     await bindImages(tx, u, item.id, body);
     await saveMentions(s, u, item, body, '', comment.id);
     return comment;
@@ -1902,6 +1933,7 @@ export async function createApp(
       const retry = retryContext(request, u, `comment:${item.id}`, input);
       const previous = await replay(s, u, retry);
       if (previous) return previous;
+      recordTarget(item);
       const result = await addComment(s, tx, u, item, input.body);
       if (retry) await s.put('idempotency', { ...retry, itemId: item.id, result });
       return result;
@@ -2106,6 +2138,7 @@ export async function createApp(
             url: input.pullRequestUrl,
             kind: 'repository',
           }));
+        if (!existing) recordEffect('pullRequest', result.link.id);
       }
       if (input.comment) result.comment = await addComment(s, tx, u, result.item, input.comment);
       return result;
@@ -2409,6 +2442,7 @@ export async function createApp(
         await tx.query('DELETE FROM tokens WHERE user_id=$1', [target.id]);
         await revokeUserGrants(tx, target.id);
         await tx.query('DELETE FROM sessions WHERE user_id=$1', [target.id]);
+        streams.disconnect(target.id);
       }
       return { ok: true };
     });
@@ -2478,7 +2512,7 @@ export async function createApp(
   });
   registerProjectTransfer(app, ctx, mutate);
   registerCanvases(app, ctx, mutate);
-  registerCanvasCollaboration(app, ctx, mutate);
+  await registerCanvasCollaboration(app, ctx, signals.canvas);
   if (options.integrations !== false) {
     await registerIntegrations(app, ctx);
     await registerConfluence(app, ctx);

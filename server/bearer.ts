@@ -18,6 +18,7 @@ export interface Bearer {
   kind: 'api' | 'oauth';
   /** The OAuth grant the access token belongs to (kind `oauth` only). */
   grantId?: string;
+  clientKind?: 'registered' | 'metadata';
   /** The personal API token's row (kind `api` only). */
   tokenId?: string;
   /** The token's name, or the app's name for an OAuth grant. Recorded with changes. */
@@ -120,6 +121,7 @@ export async function resolveBearer(
       scope: owner.scope,
       kind: 'oauth',
       grantId: owner.grantId,
+      clientKind: owner.clientKind,
       name: owner.clientName,
     }
   );

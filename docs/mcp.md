@@ -603,6 +603,56 @@ it never contains a token.
 Older entries have no `via`. Project export and import do not carry it: imported entries are
 marked as imported instead.
 
+### Agent activity
+
+Open **Agent activity** through **Connect**, the account menu or the command palette. This
+personal history covers authenticated tool calls through `/mcp`, including `trestl mcp`.
+Ordinary CLI commands and direct REST requests retain their usual attribution on items.
+A connection identifies a grant or token. The same token may serve multiple local clients,
+and an app can supply its own name. Trestl cannot identify the model or conversation.
+
+- **Changes** records committed effects in the same transaction as the work. Each row
+  can link to the original work-item history. A retry that replays a saved response
+  or a save with no meaningful changes produces no additional change.
+- **All activity** includes reads and diagnostics. Repeated reads can be combined.
+  These records are buffered and may be lost under load or on an abrupt shutdown.
+  This view is for troubleshooting and is unsuitable as a compliance audit log.
+- Only the signed-in account can access its history. Bearer tokens cannot read it.
+  Trestl checks access to items, projects and their ancestors when retrieving a page.
+  Titles, project names and pull request links come from the currently accessible work.
+  The history stores connection metadata, tool, time, outcome, count, related IDs,
+  enum and date changes, and flags for fields such as title or description. It omits
+  tool arguments, search text, comment bodies, credentials and raw errors.
+- Activity is stored separately from item history and project exports. History covers
+  up to 30 days. Background cleanup runs in batches. `MCP_ACTIVITY_LIMIT` sets the
+  target maximum rows per user (default 50000), keeping changes ahead of diagnostics.
+  Set `MCP_ACTIVITY_READS=false` to stop recording successful reads. Existing rows
+  expire normally. Restart the server after changing either setting.
+- Keep proxy buffering off for `/api/v1/agent-activity/stream`. The live stream sends
+  only refresh signals. The browser fetches details after connecting and falls back
+  to polling if streaming is unavailable.
+
+### Live updates across server processes
+
+Servers using the same PostgreSQL database relay refresh signals through
+[`LISTEN`](https://www.postgresql.org/docs/current/sql-listen.html) and
+[`NOTIFY`](https://www.postgresql.org/docs/current/sql-notify.html). Allow one extra
+PostgreSQL connection per Trestl server. The listener requires a persistent session
+through `DATABASE_URL`. Use a direct connection or session pooling. Desktop and
+embedded PGlite installations deliver signals locally.
+
+Each server batches signals after commit. PostgreSQL receives an opaque routing key,
+a random server ID and a change flag. Browsers retrieve details through the normal
+permission checks. During a listener outage, connected browsers recheck history every
+15 seconds and again on reconnect. Signals are best-effort. If a sender stops between
+commit and broadcast, the saved change remains available on the next refresh.
+
+[Canvas collaboration](canvas-collaboration.md#how-servers-coordinate) shares this
+listener. Keep the [single-replica deployment](../deploy/README.md) for repository
+reconciliation. To test activity delivery
+and recovery with two independent processes, run `pnpm test:activity:postgres` with
+Docker available. It creates and removes a temporary PostgreSQL 17 container.
+
 ## Prompts
 
 Three short workflow prompts a person can pick in their client. They take no arguments.
