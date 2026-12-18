@@ -57,6 +57,7 @@ const flags: Record<string, string> = {
   comment: 'Added comment',
   pullRequest: 'Linked pull request',
   recurring: 'Created recurring follow-up',
+  canvasLinks: 'Removed canvas links',
 };
 const fields: Record<string, string> = {
   status: 'Status',

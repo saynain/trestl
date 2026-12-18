@@ -1,4 +1,5 @@
 import { AgentHint } from './AgentStrip';
+import { CanvasBacklinks } from './CanvasBacklinks';
 import { ParentSelect, ParentPicker, HierarchyMenu } from './ParentPicker';
 import { ImageMarkdownTextarea } from './ImageMarkdownTextarea';
 import { DateField } from './DateField';
@@ -1269,6 +1270,7 @@ export default function ItemDetail({
                   )}
                 </section>
               )}
+              <CanvasBacklinks kind="item" id={item.id} />
               {(detail!.links.length > 0 || showLink || (item.externalUrl && !source)) && (
                 <section className="item-section" aria-label="Resources">
                   <div className="item-section-heading">

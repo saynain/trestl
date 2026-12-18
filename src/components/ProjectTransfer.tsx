@@ -230,6 +230,7 @@ export function ImportProject() {
                           activity: 'history entries',
                           projectUpdates: 'project updates',
                           canvasCollections: 'canvas collections',
+                          canvasLinks: 'canvas links',
                         }[key] ?? key}
                       </span>
                     ))}

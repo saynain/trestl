@@ -131,6 +131,19 @@ export const projectPackage = z
     milestones: z
       .array(z.object({ id, projectId: id, title, dueDate: date, completed: z.boolean() }).strip())
       .max(10000),
+    canvasLinks: z
+      .array(
+        z
+          .object({
+            canvasId: id,
+            elementId: z.string().min(1).max(200),
+            kind: z.enum(['item', 'milestone']),
+            targetId: id,
+          })
+          .strip(),
+      )
+      .max(20000)
+      .default([]),
     canvasCollections: z
       .array(
         z.object({ id, projectId: id, name: title, createdAt: stamp, updatedAt: stamp }).strip(),
@@ -144,6 +157,7 @@ export const projectPackage = z
             projectId: id,
             title,
             collectionId: id.nullable().optional(),
+            defaultView: z.enum(['drawing', 'map']).optional(),
             scene: canvasScene,
             createdBy: id,
             updatedBy: id,
@@ -285,5 +299,24 @@ export function validatePackage(data: ProjectPackage): string | null {
     )
   )
     return 'Invalid canvas collection or author';
+  const canvasNodes = new Map(
+    data.canvases.map((c) => [
+      c.id,
+      {
+        projectId: c.projectId,
+        elements: new Set(c.scene.elements.filter((e) => !e.isDeleted).map((e) => e.id)),
+      },
+    ]),
+  );
+  for (const link of data.canvasLinks) {
+    const canvas = canvasNodes.get(link.canvasId);
+    const target = link.kind === 'item' ? items.get(link.targetId) : milestones.get(link.targetId);
+    if (
+      !canvas ||
+      !canvas.elements.delete(link.elementId) ||
+      target?.projectId !== canvas.projectId
+    )
+      return 'Invalid or duplicate canvas link';
+  }
   return null;
 }

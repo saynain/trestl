@@ -21,6 +21,7 @@ export class CanvasCollaboration {
   readonly isShared = true;
   draft: CanvasDraft;
   revision: number;
+  linksRevision: number;
   status: SaveStatus = 'saved';
   connection: 'connecting' | 'live' | 'offline' | 'blocked' = 'connecting';
   error: Error | undefined;
@@ -49,6 +50,7 @@ export class CanvasCollaboration {
   ) {
     this.base = this.draft = { title: canvas.title, scene: canvas.scene };
     this.revision = canvas.revision;
+    this.linksRevision = canvas.linksRevision ?? 0;
   }
   get dirty() {
     return !!this.flight || hasChanges(this.pending);
@@ -147,6 +149,7 @@ export class CanvasCollaboration {
       }
       if (message.canvas.revision >= this.revision) {
         this.revision = message.canvas.revision;
+        this.linksRevision = message.canvas.linksRevision ?? 0;
         this.base = { title: message.canvas.title, scene: message.canvas.scene };
       }
       this.draft = mergeCanvas(
@@ -161,6 +164,11 @@ export class CanvasCollaboration {
       if (message.clientId && this.latestPresence) this.schedulePresence();
     }
     this.notify();
+  }
+  /** Fold a REST snapshot into the same revision stream as socket scenes. */
+  acceptSnapshot(canvas: ProjectCanvas) {
+    if (this.stopped || this.connection === 'blocked' || canvas.revision <= this.revision) return;
+    this.receive({ type: 'scene', canvas });
   }
   update(next: CanvasDraft) {
     const changes = canvasChanges(this.draft, next);

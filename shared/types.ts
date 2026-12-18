@@ -231,6 +231,8 @@ export interface Bootstrap {
   links: ResourceLink[];
   milestones: Milestone[];
   canvases?: CanvasSummary[];
+  /** Only links whose canvas and target are both visible to this user. */
+  canvasLinks?: CanvasLink[];
 }
 export interface ItemDetail {
   item: WorkItem;
@@ -264,7 +266,25 @@ export interface CanvasScene {
     }
   >;
 }
+export interface CanvasLink {
+  id: string;
+  workspaceId: string;
+  canvasId: string;
+  elementId: string;
+  kind: 'item' | 'milestone';
+  targetId: string;
+}
+
+export type CanvasLinkAction = { elementId: string } & (
+  | { kind: 'item' | 'milestone'; targetId: string }
+  | { kind: 'createItem'; title: string; milestoneId?: string | null; parentElementId?: string }
+  | { kind: 'createMilestone'; title: string; dueDate?: string | null }
+  | { kind: 'unlink'; linkId: string }
+);
+
 export interface ProjectCanvas {
+  defaultView?: 'drawing' | 'map';
+  linksRevision?: number;
   id: string;
   projectId: string;
   workspaceId: string;

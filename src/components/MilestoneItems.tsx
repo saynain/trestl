@@ -1,3 +1,4 @@
+import { CanvasBacklinks } from './CanvasBacklinks';
 import { ChevronRight } from 'lucide-react';
 import type { Milestone } from '../../shared/types';
 import { useApp } from '../lib/context';
@@ -36,6 +37,7 @@ export function MilestoneItems({ milestone }: { milestone: Milestone }) {
   );
   return (
     <div className="milestone-items">
+      <CanvasBacklinks kind="milestone" id={milestone.id} />
       {items.length > 0 && <MilestoneProgress milestone={milestone} />}
       {items.length ? (
         <ul>

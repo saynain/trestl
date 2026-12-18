@@ -297,6 +297,7 @@ test('moves and completions include side effects and follow current project perm
   });
   assert.equal(createProject.statusCode, 201, createProject.body);
   const item = (await call(auth.writer, 'create_work_item', create)).data.item as WorkItem;
+  await store.put('canvasLinks', { id: 'canvas-link', kind: 'item', targetId: item.id });
   const initial = await store.put('items', {
     ...item,
     milestoneId: '12345678-1234-4234-8234-123456789abc',
@@ -318,7 +319,7 @@ test('moves and completions include side effects and follow current project perm
   assert.equal(events.length, 3);
   assert.deepEqual(
     events[1].changes?.map((c) => c.field),
-    ['projectId', 'milestoneId', 'identifier'],
+    ['projectId', 'milestoneId', 'identifier', 'canvasLinks'],
   );
   assert.deepEqual(
     events[0].changes?.map((c) => c.field),

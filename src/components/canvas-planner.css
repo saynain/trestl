@@ -1,0 +1,527 @@
+/* The editor stays mounted to receive scene updates while planning. */
+.canvas-drawing[aria-hidden='true'] {
+  position: absolute;
+  inset: var(--header-height) 0 0;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.canvas-editor .canvas-map-switch {
+  flex-shrink: 0;
+}
+.canvas-planner {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-ui);
+  background: var(--bg);
+  color: var(--text);
+}
+.mm-bar,
+.mm-rail,
+.mm-buttons,
+.mm-details,
+.mm-hint,
+.mm-relations,
+.mm-zoom,
+.mm-meta,
+.mm-check,
+.canvas-pin {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.mm-spacer {
+  flex: 1;
+}
+.mm-bar {
+  flex: none;
+  min-height: 42px;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.mm-bar .segmented > button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.mm-bar .picker-trigger {
+  font-size: var(--text-sm);
+}
+.mm-stage {
+  position: relative;
+  background-color: var(--bg);
+  color: var(--text);
+  flex: 1;
+  min-height: 70px;
+  background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--text) 13%, transparent) 0.8px,
+      transparent 1px
+    )
+    0 0/18px 18px;
+}
+.mm-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  cursor: grab;
+  scroll-padding: 40px;
+  user-select: none;
+}
+.mm-viewport:active {
+  cursor: grabbing;
+}
+.mm-sizer {
+  min-width: 100%;
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+}
+.mm-plane {
+  position: relative;
+  transform-origin: top left;
+}
+.mm-wires {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.mm-node {
+  position: absolute;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+}
+.mm-target {
+  width: 100%;
+  min-height: 52px;
+  padding: 9px 13px;
+  position: relative;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    box-shadow 0.12s,
+    border-color 0.12s,
+    background 0.12s;
+}
+.mm-target[draggable='true'] {
+  cursor: grab;
+}
+.mm-target[draggable='true']:active {
+  cursor: grabbing;
+}
+.mm-target:hover {
+  background: var(--surface);
+}
+.mm-root .mm-target,
+.mm-topic .mm-target,
+.mm-idea .mm-target {
+  font:
+    19px/1.24 Excalifont,
+    'Comic Sans MS',
+    cursive;
+  text-align: center;
+  padding: 7px 11px;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+.mm-root .mm-target {
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg));
+  border: 2px solid var(--accent);
+  border-radius: 48% 52% 49% 51% / 55% 49% 51% 45%;
+  font-size: 23px;
+  padding: 10px 17px;
+  min-height: 78px;
+  transform: rotate(-1deg);
+}
+.mm-root .mm-target:before {
+  content: '';
+  position: absolute;
+  inset: 1px -3px -1px 0;
+  border-radius: 50%;
+  border: 1px solid var(--accent);
+  transform: rotate(2deg);
+  pointer-events: none;
+}
+.mm-ink,
+.mm-root-text,
+.mm-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+}
+.mm-topic .mm-target {
+  color: var(--branch);
+  font-size: 21px;
+}
+.mm-topic .mm-ink {
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+  padding-bottom: 5px;
+}
+.mm-idea .mm-ink {
+  width: fit-content;
+  max-width: 100%;
+  margin: auto;
+  background: linear-gradient(
+      178deg,
+      transparent 49%,
+      color-mix(in srgb, #efbe35 32%, transparent) 50% 95%,
+      transparent 96%
+    )
+    0 0 / 100% 1.24em;
+  padding: 0 3px;
+}
+.mm-work .mm-target,
+.mm-phase .mm-target {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-xs);
+  display: grid;
+  gap: 5px;
+}
+.mm-phase .mm-target {
+  border-color: color-mix(in srgb, var(--branch) 48%, var(--border));
+}
+.mm-phase .mm-meta {
+  color: var(--branch);
+}
+.mm-label {
+  font-size: var(--text-ui);
+  font-weight: 550;
+  line-height: 17px;
+}
+.mm-target[aria-pressed='true'],
+.mm-drop .mm-target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+.mm-idea .mm-target[aria-pressed='true'] {
+  background: color-mix(in srgb, #efbe35 7%, var(--bg));
+}
+.mm-target:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.mm-meta {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  line-height: 16px;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.mm-meta code,
+.mm-details code,
+.canvas-pin code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.mm-meta span:not(.status-icon),
+.mm-details strong,
+.canvas-pin span:not(.status-icon) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.mm-meta b {
+  margin-left: auto;
+  border-radius: 50%;
+  padding: 1px 4px;
+  font-size: 10px;
+  color: var(--text-2);
+  background: var(--surface-active);
+}
+.mm-blocked {
+  color: var(--danger);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mm-fold {
+  position: absolute;
+  left: calc(100% + 6px);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  color: var(--text-2);
+  border-radius: 50%;
+  font: var(--text-xs) var(--font-mono);
+}
+.mm-fold:hover,
+.mm-fold[aria-expanded='false'] {
+  color: var(--branch);
+  border-color: var(--branch);
+}
+.mm-zoom {
+  position: absolute;
+  bottom: 14px;
+  left: 16px;
+  gap: 2px;
+  padding: 2px;
+  background: var(--bg);
+  box-shadow: var(--shadow-pop);
+  border-radius: var(--radius-md);
+}
+.mm-scale {
+  min-width: 45px;
+  font: var(--text-xs) var(--font-mono);
+  color: var(--text-2);
+}
+.mm-first {
+  position: absolute;
+  top: calc(50% + 64px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.mm-rail {
+  padding: 5px 16px;
+  overflow-x: auto;
+  flex: none;
+  border-block: 1px solid var(--border);
+  white-space: nowrap;
+  gap: 14px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.mm-rail button,
+.mm-relations button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-2);
+  padding: 5px 3px;
+  border-radius: var(--radius);
+  font-size: var(--text-sm);
+}
+.mm-rail button:hover,
+.mm-relations button:hover {
+  background: var(--surface);
+}
+.mm-rail progress,
+.mm-phase progress {
+  height: 5px;
+  width: 52px;
+  accent-color: var(--success);
+}
+.mm-phase progress {
+  width: 100%;
+}
+.mm-inspector {
+  padding: 10px 16px 14px;
+  min-height: 94px;
+  overflow: auto;
+  max-height: 40%;
+  flex: none;
+}
+.mm-details,
+.mm-buttons,
+.mm-relations {
+  flex-wrap: wrap;
+  gap: 6px 9px;
+  min-height: 30px;
+}
+.mm-details,
+.mm-hint,
+.mm-note {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.mm-details strong {
+  font-size: var(--text-md);
+  color: var(--text);
+  max-width: 70ch;
+  font-weight: 600;
+}
+.mm-buttons {
+  margin-top: 6px;
+}
+.mm-check {
+  align-items: baseline;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.mm-check input {
+  flex: none;
+  accent-color: var(--accent);
+}
+.mm-review {
+  max-height: 35vh;
+  overflow: auto;
+  border-block: 1px solid var(--border);
+}
+.mm-review label {
+  padding: 8px 0;
+}
+.mm-review small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.mm-form {
+  min-width: 0;
+  overflow: auto;
+  font-size: var(--text-ui);
+}
+.mm-form p {
+  overflow-wrap: anywhere;
+}
+.mm-note,
+.mm-inspector [role='alert'] {
+  padding-top: 8px;
+}
+.mm-form [role='alert'],
+.mm-inspector [role='alert'] {
+  color: var(--danger);
+}
+.canvas-pins {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.canvas-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+  max-width: 214px;
+  height: 23px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-xs);
+  background: var(--bg);
+  font-size: var(--text-xs);
+  gap: 5px;
+  color: var(--text-2);
+}
+.canvas-pin[hidden] {
+  display: none;
+}
+.canvas-pin:hover {
+  border-color: var(--accent);
+}
+.canvas-link-selection {
+  position: absolute;
+  z-index: 4;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  box-shadow: var(--shadow-pop);
+}
+@media (max-width: 760px) {
+  .canvas-link-selection {
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    white-space: nowrap;
+  }
+  .canvas-editor-header .canvas-map-switch {
+    padding: 0 6px;
+  }
+  .canvas-editor-header .canvas-title > input {
+    min-width: 0;
+  }
+  .mm-bar {
+    gap: 4px;
+    padding: 5px 8px;
+  }
+  .mm-bar .button,
+  .mm-bar .segmented > button,
+  .mm-inspector .button {
+    font-size: var(--text-sm);
+    padding: 0 7px;
+    min-height: 32px;
+  }
+  .mm-rail {
+    padding: 3px 8px;
+  }
+  .mm-inspector {
+    padding: 7px 10px 10px;
+  }
+  .mm-details,
+  .mm-buttons {
+    gap: 5px;
+  }
+  .mm-bar .segmented svg,
+  .mm-details > .mm-spacer,
+  .mm-buttons > .mm-spacer {
+    display: none;
+  }
+  .mm-zoom {
+    bottom: 8px;
+    left: 8px;
+  }
+  .mm-fold {
+    width: 28px;
+    height: 28px;
+  }
+  .mm-hint {
+    display: none;
+  }
+  .mm-buttons:empty {
+    display: none;
+  }
+  .mm-bar .button svg {
+    display: none;
+  }
+  .mm-form .canvas-form-actions {
+    flex-wrap: wrap;
+  }
+}
+
+/* Match the independent drawing theme while leaving Trestl's controls in the app theme. */
+.canvas-editor[data-canvas-theme='dark'] .mm-stage {
+  --bg: #15161a;
+  --text: #e8eaed;
+  --text-2: #b3b8c1;
+  --muted: #a5aab3;
+  --surface: #1a1c20;
+  --surface-active: #292c33;
+  --border-strong: #40434a;
+  --accent: #e8805a;
+  --accent-text: #f0926e;
+  --info: #7aa2f7;
+  --success: #4cc38a;
+  --status-review: #9d86e9;
+  --warning: #e0a44a;
+  --status-done: #4cc38a;
+}
+:root[data-theme='dark'] .canvas-editor[data-canvas-theme='light'] .mm-stage {
+  --bg: #fff;
+  --text: #16181d;
+  --text-2: #454a54;
+  --muted: #6a707c;
+  --surface: #f6f7f8;
+  --surface-active: #e5e7eb;
+  --border-strong: #d5d8dd;
+  --accent: #c2502c;
+  --accent-text: #ad4320;
+  --info: #3d6fd1;
+  --success: #2e8b57;
+  --status-review: #7a5bd3;
+  --warning: #b9771b;
+  --status-done: #2e8b57;
+}
+.mm-details .mm-original {
+  max-width: 280px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}

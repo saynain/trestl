@@ -38,8 +38,16 @@ class EditorBoundary extends Component<
   }
 }
 
-export default function Canvases({ project, canvasId }: { project: Project; canvasId?: string }) {
-  const { refresh } = useApp();
+export default function Canvases({
+  project,
+  canvasId,
+  mapRoute,
+}: {
+  project: Project;
+  canvasId?: string;
+  mapRoute?: string;
+}) {
+  const { data, refresh } = useApp();
   const [canvases, setCanvases] = useState<CanvasSummary[]>([]);
   const [collections, setCollections] = useState<CanvasCollection[]>([]);
   const [collectionFilter, setCollectionFilter] = useState('all');
@@ -50,6 +58,7 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
   const [canvas, setCanvas] = useState<ProjectCanvas>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [mindMap, setMindMap] = useState(false);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState('');
   const importInput = useRef<HTMLInputElement>(null);
@@ -69,6 +78,7 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
     setError('');
     setTitle('');
     setNewCollectionId(selectedCollection?.id || '');
+    setMindMap(false);
     setCreating(true);
   };
   useEffect(() => {
@@ -129,6 +139,7 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
           <CanvasEditor
             key={canvas.id}
             canvas={canvas}
+            mapRoute={mapRoute}
             project={project}
             onClose={() => open()}
             onOpen={open}
@@ -352,6 +363,7 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
               try {
                 const result = await post<ProjectCanvas>(base, {
                   title: title.trim(),
+                  ...(mindMap ? { defaultView: 'map' } : {}),
                   collectionId: newCollectionId || null,
                 });
                 setCreating(false);
@@ -363,6 +375,16 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
               }
             }}
           >
+            {data.canvasLinks && (
+              <div className="segmented" role="group" aria-label="Start in">
+                <button type="button" aria-pressed={!mindMap} onClick={() => setMindMap(false)}>
+                  Drawing
+                </button>
+                <button type="button" aria-pressed={mindMap} onClick={() => setMindMap(true)}>
+                  Mind map
+                </button>
+              </div>
+            )}
             <label className="field">
               Canvas name
               <input
@@ -370,7 +392,7 @@ export default function Canvases({ project, canvasId }: { project: Project; canv
                 className="input"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="System architecture"
+                placeholder={mindMap ? 'Launch plan' : 'System architecture'}
                 maxLength={240}
                 required
               />

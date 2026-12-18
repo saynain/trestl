@@ -6,6 +6,7 @@ import {
   Download,
   Folder,
   MoreHorizontal,
+  Network,
   Pencil,
   PencilRuler,
   Trash2,
@@ -157,7 +158,14 @@ export default function CanvasCard({
           <ArrowUpRight className="canvas-open-arrow" size={18} aria-hidden="true" />
         </div>
         <div className="canvas-card-label">
-          <strong>{item.title}</strong>
+          <strong>
+            {item.defaultView === 'map' && (
+              <>
+                <Network size={14} aria-label="Mind map" />{' '}
+              </>
+            )}
+            {item.title}
+          </strong>
           <span className="canvas-card-meta">
             <span>
               Edited{' '}
@@ -212,6 +220,8 @@ export default function CanvasCard({
                     await post<ProjectCanvas>(base, {
                       title: `${original.title.slice(0, 233)} (copy)`,
                       scene: original.scene,
+                      copyLinksFrom: original.id,
+                      defaultView: original.defaultView,
                       collectionId: original.collectionId ?? null,
                     });
                     onChange();

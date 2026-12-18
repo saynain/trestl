@@ -25,6 +25,11 @@ import {
   repositoryName,
 } from '../shared/work-queue.ts';
 import { registerProjectTransfer } from './project-transfer.ts';
+import {
+  registerCanvasLinks,
+  removeCanvasLinks,
+  repairMissingCanvasTargets,
+} from './canvas-links.ts';
 import { registerCanvases } from './canvases.ts';
 import { liveSignals } from './live-signals.ts';
 import { registerCanvasCollaboration } from './canvas-collaboration.ts';
@@ -75,6 +80,7 @@ import type {
   Workspace,
   ProjectCanvas,
   CanvasSummary,
+  CanvasLink,
   CanvasCollection,
   Project,
   ProjectUpdate,
@@ -340,6 +346,7 @@ export async function createApp(
   await store.put('system', { id: 'mutation-lock' });
   await migrateWorkspaces(db);
   await migrateInstallation(db);
+  await repairMissingCanvasTargets(db);
   await db.query(
     "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS auth_method TEXT NOT NULL DEFAULT 'local'",
   );
@@ -962,7 +969,7 @@ export async function createApp(
       allUpdates,
       allProjectRelations,
       allNotifications,
-      allCanvases,
+      canvasRecords,
     ] = await Promise.all([
       source.listWorkspace<Project>('projects', workspaceId),
       source.listWorkspace<WorkItem>('items', workspaceId),
@@ -974,13 +981,21 @@ export async function createApp(
       relatedCollection<ProjectUpdate>('projectUpdates', 'project'),
       relatedCollection<ProjectRelation>('projectRelations', 'item'),
       source.listWorkspace<MentionNotification>('notifications', workspaceId),
-      source
-        .query<{ data: CanvasSummary }>(
-          "SELECT data - 'scene' AS data FROM entities WHERE collection='canvases' AND COALESCE(data->>'workspaceId','default')=$1",
-          [workspaceId],
-        )
-        .then((result) => result.rows.map((row) => row.data)),
+      // Keep this a single metadata read, without any drawing or image data.
+      source.query<
+        | { collection: 'canvases'; data: CanvasSummary }
+        | { collection: 'canvasLinks'; data: CanvasLink }
+      >(
+        "SELECT collection, data - 'scene' AS data FROM entities WHERE collection IN ('canvases','canvasLinks') AND COALESCE(data->>'workspaceId','default')=$1",
+        [workspaceId],
+      ),
     ]);
+    const allCanvases: CanvasSummary[] = [],
+      allCanvasLinks: CanvasLink[] = [];
+    for (const row of canvasRecords.rows) {
+      if (row.collection === 'canvases') allCanvases.push(row.data);
+      else allCanvasLinks.push(row.data);
+    }
     const projectsById = new Map(allProjects.map((project) => [project.id, project]));
     const itemsById = new Map(allItems.map((item) => [item.id, item]));
     const projectAccess = new Map<string, boolean>(),
@@ -1026,6 +1041,10 @@ export async function createApp(
     const visibleMilestones = allMilestones
       .filter((milestone) => projectVisible(milestone.projectId))
       .sort(compareMilestones);
+    const canvasProjects = new Map(
+      allCanvases.filter((c) => projectVisible(c.projectId)).map((c) => [c.id, c.projectId]),
+    );
+    const milestoneProjects = new Map(visibleMilestones.map((m) => [m.id, m.projectId]));
     const referenceAccess = {
       projectIds: new Set(projects.map((project) => project.id)),
       itemIds: new Set(items.map((item) => item.id)),
@@ -1045,6 +1064,13 @@ export async function createApp(
           ? { ...project, roadmap: filterRoadmapReferences(project.roadmap, referenceAccess) }
           : project,
       ),
+      canvasLinks: allCanvasLinks.filter((link) => {
+        const projectId = canvasProjects.get(link.canvasId);
+        if (!projectId) return false;
+        return link.kind === 'item'
+          ? itemsById.get(link.targetId)?.projectId === projectId && itemVisible(link.targetId)
+          : milestoneProjects.get(link.targetId) === projectId;
+      }),
       canvases: allCanvases.filter(
         (canvas) => sameWorkspace(user, canvas) && projectVisible(canvas.projectId),
       ),
@@ -1415,7 +1441,10 @@ export async function createApp(
       for (const m of await s.list<Milestone>('milestones'))
         if (m.projectId === p.id) await s.remove('milestones', m.id);
       for (const canvas of await s.list<ProjectCanvas>('canvases'))
-        if (canvas.projectId === p.id) await s.remove('canvases', canvas.id);
+        if (canvas.projectId === p.id) {
+          await removeCanvasLinks(s, 'canvas', canvas.id);
+          await s.remove('canvases', canvas.id);
+        }
       for (const collection of await s.list<CanvasCollection>('canvasCollections'))
         if (collection.projectId === p.id) await s.remove('canvasCollections', collection.id);
       for (const update of await s.list<ProjectUpdate>('projectUpdates'))
@@ -1426,7 +1455,13 @@ export async function createApp(
     });
     return reply.code(204).send();
   });
-  const validateItem = async (s: Store, u: User, item: WorkItem, previous?: WorkItem) => {
+  const validateItem = async (
+    s: Store,
+    u: User,
+    item: WorkItem,
+    previous?: WorkItem,
+    validatedParents?: ReadonlySet<string>,
+  ) => {
     if (item.startDate && item.dueDate && item.startDate > item.dueDate)
       fail(400, 'Start date must be on or before the due date');
     if (item.projectId) await checkedProject(s, u, item.projectId);
@@ -1442,7 +1477,9 @@ export async function createApp(
       if (assignee.disabledAt && item.assigneeId !== previous?.assigneeId)
         fail(400, 'This account is disabled. Choose an active assignee.');
     }
-    if (item.parentId) {
+    // A newly created item cannot introduce a cycle through a parent already
+    // authorized in the same locked planning transaction.
+    if (item.parentId && (previous || !validatedParents?.has(item.parentId))) {
       await checkedItem(s, u, item.parentId);
       let parent = item.parentId;
       const seen = new Set([item.id]);
@@ -1538,6 +1575,48 @@ export async function createApp(
     recordReplay(await checkedItem(s, user, record.itemId));
     return record.result;
   };
+  const createWorkItem = async (
+    s: Store,
+    tx: Database,
+    u: User,
+    input: z.infer<typeof itemInput>,
+    validatedParents?: ReadonlySet<string>,
+  ) => {
+    const stamp = now();
+    const item: WorkItem = {
+      id: id(),
+      identifier: await nextItemIdentifier(tx, input.projectId ?? null, workspaceOf(u)),
+      description: '',
+      projectId: null,
+      milestoneId: null,
+      parentId: null,
+      type: 'task',
+      status: 'todo',
+      priority: 'none',
+      assigneeId: null,
+      startDate: null,
+      dueDate: null,
+      followUpDate: null,
+      recurrence: null,
+      labels: [],
+      visibility: 'workspace',
+      creatorId: u.id,
+      creationActorId: u.id,
+      workspaceId: workspaceOf(u),
+      createdAt: stamp,
+      updatedAt: stamp,
+      completedAt: input.status === 'done' ? stamp : null,
+      position: Date.now(),
+      ...input,
+      ...(viaFor(u) ? { createdVia: viaFor(u) } : {}),
+    };
+    await validateItem(s, u, item, undefined, validatedParents);
+    const result = await s.put('items', item);
+    recordItem(result);
+    await bindImages(tx, u, item.id, item.description);
+    await saveMentions(s, u, item, item.description);
+    return result;
+  };
   app.post('/api/v1/items', async (request, reply) => {
     const u = requireUser(request),
       input = itemInput.parse(request.body);
@@ -1545,40 +1624,8 @@ export async function createApp(
     const result = await mutate(async (s, tx) => {
       const previous = await replay(s, u, retry);
       if (previous) return previous;
-      const stamp = now();
-      const item: WorkItem = {
-        id: id(),
-        identifier: await nextItemIdentifier(tx, input.projectId ?? null, workspaceOf(u)),
-        description: '',
-        projectId: null,
-        milestoneId: null,
-        parentId: null,
-        type: 'task',
-        status: 'todo',
-        priority: 'none',
-        assigneeId: null,
-        startDate: null,
-        dueDate: null,
-        followUpDate: null,
-        recurrence: null,
-        labels: [],
-        visibility: 'workspace',
-        creatorId: u.id,
-        creationActorId: u.id,
-        workspaceId: workspaceOf(u),
-        createdAt: stamp,
-        updatedAt: stamp,
-        completedAt: input.status === 'done' ? stamp : null,
-        position: Date.now(),
-        ...input,
-        ...(viaFor(u) ? { createdVia: viaFor(u) } : {}),
-      };
-      await validateItem(s, u, item);
-      const result = await s.put('items', item);
-      recordItem(result);
-      await bindImages(tx, u, item.id, item.description);
-      await saveMentions(s, u, item, item.description);
-      if (retry) await s.put('idempotency', { ...retry, itemId: item.id, result });
+      const result = await createWorkItem(s, tx, u, input);
+      if (retry) await s.put('idempotency', { ...retry, itemId: result.id, result });
       return result;
     });
     return reply.code(201).send(result);
@@ -1667,6 +1714,8 @@ export async function createApp(
       item.identifier = await nextItemIdentifier(tx, item.projectId, workspaceOf(item));
     const saved = await s.put('items', item, expectedRevision);
     recordItem(saved, old);
+    if (item.projectId !== old.projectId && (await removeCanvasLinks(s, 'item', item.id)))
+      recordEffect('canvasLinks');
     if (input.description !== undefined) {
       await bindImages(tx, u, item.id, item.description);
       await saveMentions(s, u, item, item.description, old.description);
@@ -1695,6 +1744,7 @@ export async function createApp(
             `SELECT EXISTS (
               SELECT 1 FROM entities e WHERE
                 (e.collection IN ('activity','links','relations','projectRelations') AND (e.data->>'itemId'=$1 OR e.data->>'targetId'=$1))
+                OR (e.collection='canvasLinks' AND e.data->>'kind'='item' AND e.data->>'targetId'=$1)
                 OR (e.collection='items' AND e.data->>'parentId'=$1)
                 OR (e.collection='projects' AND EXISTS (
                   SELECT 1 FROM jsonb_array_elements(COALESCE(e.data->'roadmap'->'features','[]'::jsonb)) feature
@@ -1905,6 +1955,7 @@ export async function createApp(
         if (r.itemId === item.id) await s.remove('projectRelations', r.id);
       for (const n of await s.list<MentionNotification>('notifications'))
         if (n.itemId === item.id) await s.remove('notifications', n.id);
+      await removeCanvasLinks(s, 'item', item.id);
       await s.remove('items', item.id);
     });
     return reply.code(204).send();
@@ -2275,6 +2326,7 @@ export async function createApp(
         (await s.list<WorkItem>('items')).some((item) => item.milestoneId === m.id)
       )
         fail(409, 'Unlink work items before moving this milestone to another project');
+      if (next.projectId !== m.projectId) await removeCanvasLinks(s, 'milestone', m.id);
       return s.put('milestones', next);
     });
   });
@@ -2286,6 +2338,7 @@ export async function createApp(
       for (const item of await s.list<WorkItem>('items'))
         if (item.milestoneId === m.id)
           await s.put('items', { ...item, milestoneId: null, updatedAt: now() });
+      await removeCanvasLinks(s, 'milestone', m.id);
       await s.remove('milestones', m.id);
     });
     return reply.code(204).send();
@@ -2512,6 +2565,7 @@ export async function createApp(
   });
   registerProjectTransfer(app, ctx, mutate);
   registerCanvases(app, ctx, mutate);
+  registerCanvasLinks(app, ctx, mutate, createWorkItem);
   await registerCanvasCollaboration(app, ctx, signals.canvas);
   if (options.integrations !== false) {
     await registerIntegrations(app, ctx);

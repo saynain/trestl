@@ -54,12 +54,46 @@ function newer(a: CanvasElement, b: CanvasElement): CanvasElement {
   return canvasFingerprint(a) >= canvasFingerprint(b) ? a : b;
 }
 
+// A simultaneous drag may win the element version tie with a snapshot
+// predating a new branch. Treat live arrow endpoints as authoritative for
+// their reverse bindings. Never resurrect a removed arrow or mutate a draft.
+function restoreBranchBindings(elements: Map<string, CanvasElement>) {
+  const required = new Map<string, Set<string>>();
+  for (const edge of elements.values()) {
+    if (
+      edge.type !== 'arrow' ||
+      edge.isDeleted ||
+      (edge.customData as { trestlBranch?: unknown } | undefined)?.trestlBranch !== true
+    )
+      continue;
+    for (const binding of [edge.startBinding, edge.endBinding]) {
+      const endpoint = (binding as { elementId?: unknown } | null)?.elementId;
+      if (typeof endpoint !== 'string') continue;
+      const arrows = required.get(endpoint) ?? new Set<string>();
+      arrows.add(edge.id);
+      required.set(endpoint, arrows);
+    }
+  }
+  for (const [id, missing] of required) {
+    const shape = elements.get(id);
+    if (!shape || shape.isDeleted) continue;
+    const bindings = Array.isArray(shape.boundElements) ? shape.boundElements : [];
+    for (const ref of bindings) missing.delete(ref?.id);
+    if (missing.size)
+      elements.set(id, {
+        ...shape,
+        boundElements: [...bindings, ...Array.from(missing, (id) => ({ id, type: 'arrow' }))],
+      });
+  }
+}
+
 export function mergeCanvas(draft: CanvasDraft, changes: CanvasChanges): CanvasDraft {
   const elements = new Map(draft.scene.elements.map((element) => [element.id, element]));
   for (const element of changes.elements) {
     const previous = elements.get(element.id);
     elements.set(element.id, previous ? newer(previous, element) : element);
   }
+  if (changes.elements.length) restoreBranchBindings(elements);
   const ordered = [...elements.values()];
   const referencedFiles = new Set(
     ordered

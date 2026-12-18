@@ -1,3 +1,4 @@
+import { detachRemovedElements } from './canvas-links.ts';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -425,9 +426,11 @@ export async function registerCanvasCollaboration(
                 canvasFingerprint(merged)
               )
                 return current;
+              const detached = await detachRemovedElements(store, current, merged.scene);
               return store.put('canvases', {
                 ...current,
                 ...merged,
+                ...(detached ? { linksRevision: current.revision + 1 } : {}),
                 revision: current.revision + 1,
                 updatedBy: peer.user.id,
                 updatedAt: ctx.now(),

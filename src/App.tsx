@@ -895,6 +895,7 @@ export default function App() {
                         key={`${data.user.id}:${project.id}`}
                         project={project}
                         canvasId={route.tab.split('/')[1]}
+                        mapRoute={route.tab.split('/').slice(2).join('/')}
                       />
                     ) : project && route.tab === 'resources' ? (
                       <Resources project={project} />

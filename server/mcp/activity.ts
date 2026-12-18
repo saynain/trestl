@@ -70,7 +70,10 @@ export function recordItem(item: WorkItem, before?: WorkItem) {
   } else changes.push({ field: 'created' });
   entry.record.changes = changes;
 }
-export function recordEffect(field: 'comment' | 'pullRequest' | 'recurring', id?: string) {
+export function recordEffect(
+  field: 'comment' | 'pullRequest' | 'recurring' | 'canvasLinks',
+  id?: string,
+) {
   const record = current.getStore()?.entry.record;
   if (!record) return;
   (record.changes ??= []).push({ field });

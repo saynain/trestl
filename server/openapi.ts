@@ -1,3 +1,4 @@
+import { canvasLinkBody } from './canvas-links.ts';
 import { z } from 'zod';
 import { projectPackage, importOptions } from './project-transfer-schema.ts';
 
@@ -357,9 +358,23 @@ schemas.MentionNotification = {
     readAt: { type: 'string', format: 'date-time', nullable: true },
   },
 };
+schemas.CanvasLink = {
+  type: 'object',
+  required: ['id', 'canvasId', 'workspaceId', 'elementId', 'kind', 'targetId'],
+  properties: {
+    id: uuid,
+    canvasId: uuid,
+    workspaceId: string,
+    elementId: string,
+    kind: { type: 'string', enum: ['item', 'milestone'] },
+    targetId: uuid,
+  },
+};
 schemas.Bootstrap = {
   type: 'object',
   properties: {
+    canvases: { type: 'array', items: ref('CanvasSummary') },
+    canvasLinks: { type: 'array', items: ref('CanvasLink') },
     notifications: { type: 'array', items: ref('MentionNotification') },
     authMode: { type: 'string', enum: ['local', 'google', 'oidc', 'proxy'] },
     workspace: ref('Workspace'),
@@ -1504,6 +1519,8 @@ const canvasSceneSchema = object(
 );
 schemas.CanvasScene = canvasSceneSchema;
 const canvasMetadata = {
+  defaultView: { type: 'string', enum: ['drawing', 'map'] },
+  linksRevision: { type: 'integer' },
   id: uuid,
   projectId: uuid,
   workspaceId: string,
@@ -1515,7 +1532,16 @@ const canvasMetadata = {
   createdAt: { ...string, format: 'date-time' },
   updatedAt: { ...string, format: 'date-time' },
 };
-const requiredCanvasMetadata = Object.keys(canvasMetadata).filter((key) => key !== 'collectionId');
+operation(
+  '/projects/{projectId}/canvases/{canvasId}/links',
+  'post',
+  'Link, create or unlink work in one transaction. Optionally place new shapes with existing work and return the committed canvas.',
+  object({ revision: { type: 'integer' }, canvas: ref('ProjectCanvas') }, ['revision']),
+  z.toJSONSchema(canvasLinkBody),
+);
+const requiredCanvasMetadata = Object.keys(canvasMetadata).filter(
+  (key) => key !== 'collectionId' && key !== 'linksRevision' && key !== 'defaultView',
+);
 schemas.CanvasSummary = object(canvasMetadata, requiredCanvasMetadata);
 schemas.ProjectCanvas = object({ ...canvasMetadata, scene: ref('CanvasScene') }, [
   ...requiredCanvasMetadata,
@@ -1536,6 +1562,8 @@ operation(
     {
       title: canvasMetadata.title,
       scene: ref('CanvasScene'),
+      defaultView: canvasMetadata.defaultView,
+      copyLinksFrom: uuid,
       collectionId: canvasMetadata.collectionId,
     },
     ['title'],

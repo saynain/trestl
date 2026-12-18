@@ -55,6 +55,35 @@ test('element merging converges for concurrent edits and retains deletion tombst
   assert.equal(mergeCanvas(deleted, a).scene.elements.find((e) => e.id === 'a')?.isDeleted, true);
 });
 
+test('a winning peer drag retains live branch bindings without mutating the peer edit', () => {
+  const edge = {
+    ...box('edge'),
+    type: 'arrow',
+    customData: { trestlBranch: true },
+    startBinding: { elementId: 'a' },
+    endBinding: { elementId: 'b' },
+  };
+  const branch = { id: 'edge', type: 'arrow' };
+  const parent = { ...box('a', 2), boundElements: [branch] };
+  const ordinary = { ...edge, id: 'ordinary', customData: {} };
+  const placed = {
+    ...blank,
+    scene: { ...blank.scene, elements: [parent, box('b'), edge, ordinary] },
+  };
+  const other = { id: 'other', type: 'arrow' };
+  const drag = { ...box('a', 2, 40, 10), boundElements: [other] };
+  const merged = mergeCanvas(placed, delta(drag));
+  assert.equal(merged.scene.elements[0].x, 40);
+  assert.deepEqual(merged.scene.elements[0].boundElements, [other, branch]);
+  assert.deepEqual(merged.scene.elements[1].boundElements, [branch]);
+  assert.deepEqual(drag.boundElements, [other]);
+  assert.deepEqual(mergeCanvas(merged, delta(drag)), merged);
+  const removed = { ...edge, version: 3, isDeleted: true };
+  const after = mergeCanvas(merged, delta(box('a', 3), box('b', 3), removed));
+  assert.equal(after.scene.elements[0].boundElements, undefined);
+  assert.equal(after.scene.elements[1].boundElements, undefined);
+});
+
 test('restored shape defaults do not create edits or a render/save echo loop', () => {
   const original = mergeCanvas(blank, delta(box('restored')));
   const restored = {
@@ -404,6 +433,83 @@ test(
         },
       );
       await t.test(
+        'live editors receive a link revision without private work, and deleting a shape detaches its link',
+        async () => {
+          const current = (await call('GET', `${path}/${canvas.id}`)).json<ProjectCanvas>();
+          const item = (
+            await call('POST', '/items', {
+              title: 'Private launch plan',
+              projectId: project.id,
+              visibility: 'private',
+            })
+          ).json();
+          const linked = await call('POST', `${path}/${canvas.id}/links`, {
+            expectedRevision: current.revision,
+            actions: [{ kind: 'item', elementId: 'b', targetId: item.id }],
+          });
+          assert.equal(linked.statusCode, 200, linked.body);
+          const revision = linked.json().revision;
+          const update = await colleague.wait(sceneAt(revision));
+          assert.equal(update.canvas.linksRevision, revision);
+          assert(!JSON.stringify(update).includes(item.id));
+          assert(!JSON.stringify(update).includes(item.title));
+          assert.equal((await call('GET', '/bootstrap')).json().canvasLinks.length, 1);
+          alice.send(5, delta({ ...box('b', 10, 0), isDeleted: true } as ReturnType<typeof box>));
+          const removed = await colleague.wait(sceneAt(revision + 1));
+          assert.equal(removed.canvas.linksRevision, revision + 1);
+          assert.deepEqual((await call('GET', '/bootstrap')).json().canvasLinks, []);
+          assert.equal((await call('GET', '/items/' + item.id)).statusCode, 200);
+        },
+      );
+      await t.test(
+        'placing existing work during a peer drag preserves both the edit and the new connector',
+        async () => {
+          const base = path + '/' + canvas.id;
+          const item = (
+            await call('POST', '/items', {
+              title: 'Review release',
+              projectId: project.id,
+            })
+          ).json();
+          const current = (await call('GET', base)).json<ProjectCanvas>();
+          alice.send(6, delta(box('parent'), box('other')));
+          const reviewed = await colleague.wait(sceneAt(current.revision + 1));
+          colleague.send(4, delta(box('other', 2, 75)));
+          await alice.wait(sceneAt(reviewed.canvas.revision + 1));
+
+          const placed = await call('POST', base + '/links', {
+            expectedRevision: reviewed.canvas.revision,
+            actions: [{ kind: 'item', elementId: 'child', targetId: item.id }],
+            placement: [
+              {
+                ...box('child'),
+                type: 'text',
+                text: 'Work item',
+                customData: { trestlMap: { idea: true, parentId: 'parent' } },
+                boundElements: [{ id: 'connector', type: 'arrow' }],
+              },
+              {
+                ...box('connector'),
+                type: 'arrow',
+                customData: { trestlBranch: true },
+                startBinding: { elementId: 'parent' },
+                endBinding: { elementId: 'child' },
+              },
+            ],
+          });
+          assert.equal(placed.statusCode, 200, placed.body);
+          // A queued move from the peer contains no knowledge of the connector.
+          colleague.send(5, delta(box('parent', 3, 120)));
+          const merged = (await alice.wait(sceneAt(placed.json().revision + 1))).canvas;
+          const byId = new Map(merged.scene.elements.map((e) => [e.id, e]));
+          assert.equal(byId.get('other')?.x, 75);
+          assert.equal(byId.get('parent')?.x, 120);
+          assert.deepEqual(byId.get('parent')?.boundElements, [{ id: 'connector', type: 'arrow' }]);
+          assert.equal(merged.linksRevision, placed.json().revision);
+          assert.equal((await call('GET', '/bootstrap')).json().canvasLinks.length, 1);
+        },
+      );
+      await t.test(
         'unauthenticated, cross-origin, private-project and read-only connections are rejected',
         async () => {
           await assert.rejects(injectWS(endpoint), /401/);
@@ -499,3 +605,39 @@ test(
     }
   },
 );
+
+test('an atomic placement applies once, keeps pending edits and cannot replace newer peer state', () => {
+  const socket = new FakeSocket();
+  const queue = new CanvasCollaboration(
+    blank,
+    () => {},
+    () => {},
+    () => socket as unknown as WebSocket,
+  );
+  queue.start();
+  try {
+    socket.receive({ type: 'scene', canvas: blank, clientId: 'local' });
+    const placed = {
+      ...blank,
+      ...mergeCanvas(blank, delta(box('placed'))),
+      revision: 2,
+      linksRevision: 2,
+    };
+    queue.acceptSnapshot(placed);
+    assert.equal(queue.linksRevision, 2);
+    assert.equal(queue.dirty, false);
+    assert.equal(socket.sent.length, 0);
+    queue.update(mergeCanvas(queue.draft, delta(box('pending'))));
+    const newer = { ...placed, ...mergeCanvas(placed, delta(box('other'))), revision: 3 };
+    socket.receive({ type: 'scene', canvas: newer });
+    queue.acceptSnapshot(placed);
+    assert.equal(queue.revision, 3);
+    assert.equal(queue.dirty, true);
+    assert.deepEqual(
+      queue.draft.scene.elements.map((s) => s.id),
+      ['placed', 'other', 'pending'],
+    );
+  } finally {
+    queue.dispose();
+  }
+});

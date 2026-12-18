@@ -14,6 +14,7 @@ import type {
   Relation,
   ProjectCanvas,
   CanvasCollection,
+  CanvasLink,
   User,
 } from '../shared/types.ts';
 import type { ProjectImportPreview, ProjectImportResult } from '../shared/project-transfer.ts';
@@ -152,6 +153,7 @@ export function registerProjectTransfer(
         ...projectUpdates.map((update) => update.authorId),
         ...canvases.flatMap((c) => [c.createdBy, c.updatedBy]),
       ]);
+      const exportedCanvases = new Set(canvases.map((c) => c.id));
       const result = parse({
         format: 'trestl-project',
         version: 1,
@@ -181,6 +183,11 @@ export function registerProjectTransfer(
         ),
         milestones,
         canvases,
+        canvasLinks: (await s.listWorkspace<CanvasLink>('canvasLinks', workspaceOf(user))).filter(
+          (l) =>
+            exportedCanvases.has(l.canvasId) &&
+            (l.kind === 'item' ? itemIds : exportedAccess.milestoneIds).has(l.targetId),
+        ),
         canvasCollections: (await s.list<CanvasCollection>('canvasCollections')).filter(
           (c) => selected.has(c.projectId) && sameWorkspace(user, c),
         ),
@@ -246,6 +253,7 @@ export function registerProjectTransfer(
           'relations',
           'milestones',
           'canvases',
+          'canvasLinks',
           'canvasCollections',
         ].map((key) => [key, (data[key as keyof ProjectPackage] as unknown[]).length]),
       ),
@@ -429,16 +437,26 @@ export function registerProjectTransfer(
             workspaceId,
             revision: 1,
           });
+        const linkedCanvases = new Set(data.canvasLinks.map((l) => l.canvasId));
         for (const c of data.canvases)
           await s.put<ProjectCanvas>('canvases', {
             ...c,
             id: canvasIds.get(c.id)!,
+            ...(linkedCanvases.has(c.id) ? { linksRevision: 1 } : {}),
             projectId: projectIds.get(c.projectId)!,
             workspaceId,
             collectionId: c.collectionId ? collectionIds.get(c.collectionId)! : null,
             createdBy: user.id,
             updatedBy: user.id,
             revision: 1,
+          });
+        for (const link of data.canvasLinks)
+          await s.put<CanvasLink>('canvasLinks', {
+            ...link,
+            id: id(),
+            workspaceId,
+            canvasId: canvasIds.get(link.canvasId)!,
+            targetId: (link.kind === 'item' ? itemIds : milestoneIds).get(link.targetId)!,
           });
         const result = {
           projectId: projectIds.get(data.rootProjectId)!,

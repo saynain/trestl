@@ -28,6 +28,26 @@ Each person's zoom, pan, selection, and light/dark appearance remain local.
 Undo/redo uses the local editor's history; receiving an edit does not add the
 other person's action to that history.
 
+## Planning together
+
+**Share** copies a link to the current drawing or mind map view. [Mind map ideas](user-guide.md#planning-with-mind-maps)
+use ordinary drawing elements, so edits arrive through the same live session.
+Each person can switch grouping and collapse branches independently. Cursors
+and selection outlines appear in the drawing view.
+
+Links to project records are stored separately. A link change updates the
+canvas revision and prompts connected editors to reload the links visible to
+their account. Item and milestone details follow normal project refreshes.
+The shared scene includes the words you typed, even when you link an idea to
+private work. Deleting a shape detaches its link. Undoing the drawing edit
+can restore the shape, and you can use **Link existing** to reconnect it.
+**Map project** and **Add to sketch** commit shapes and links in one transaction.
+A teammate can keep drawing while you place existing work. If links change
+during placement, or the drawing changes during conversion, review the latest
+plan before retrying. A rejected placement leaves the drawing unchanged.
+When the original canvas has been deleted, **Save a copy** offers to recover the
+local drawing and ideas without live links if you still have project access.
+
 ## Saves and connection recovery
 
 **Saved** means the server has committed the changes to the existing database.

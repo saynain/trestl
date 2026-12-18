@@ -1,97 +1,19 @@
+import {
+  canvasLinks,
+  detachRemovedElements,
+  linkTargetVisible,
+  linkTargetReader,
+  removeCanvasLinks,
+} from './canvas-links.ts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from './context.ts';
 import type { Database, Store } from './db.ts';
 import type { CanvasCollection, ProjectCanvas, User } from '../shared/types.ts';
 import { sameWorkspace, workspaceOf } from './workspaces.ts';
+import { canvasBodyLimit, canvasScene } from './canvas-scene.ts';
+export { canvasBodyLimit, canvasScene, canvasElement, canvasFile } from './canvas-scene.ts';
 
-export const canvasBodyLimit = 8 * 1024 * 1024;
-export const canvasElement = z
-  .object({
-    id: z.string().min(1).max(200),
-    link: z
-      .string()
-      .max(2048)
-      .nullable()
-      .optional()
-      .refine((value) => {
-        if (!value) return true;
-        try {
-          return ['http:', 'https:', 'mailto:'].includes(
-            new URL(value, 'https://trestl.invalid/').protocol,
-          );
-        } catch {
-          return false;
-        }
-      }, 'Use a web, email, or relative link'),
-    type: z.enum([
-      'rectangle',
-      'diamond',
-      'ellipse',
-      'line',
-      'arrow',
-      'text',
-      'image',
-      'freedraw',
-      'frame',
-      'magicframe',
-      'selection',
-    ]),
-    x: z.number(),
-    y: z.number(),
-    width: z.number().nonnegative(),
-    height: z.number().nonnegative(),
-  })
-  .passthrough();
-export const canvasFile = z
-  .object({
-    id: z.string().min(1).max(200),
-    mimeType: z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml']),
-    dataURL: z
-      .string()
-      .regex(/^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=\r\n]+$/),
-    created: z.number(),
-    lastRetrieved: z.number().optional(),
-    version: z.number().optional(),
-  })
-  .strict()
-  .refine(
-    (f) => f.dataURL.startsWith(`data:${f.mimeType};base64,`),
-    'Image type does not match its data',
-  );
-export const canvasScene = z
-  .object({
-    elements: z
-      .array(canvasElement)
-      .max(20000)
-      .refine(
-        (elements) => new Set(elements.map((e) => e.id)).size === elements.length,
-        'Duplicate element IDs',
-      ),
-    appState: z
-      .object({
-        viewBackgroundColor: z.string().max(100).optional(),
-        gridSize: z.number().positive().nullable().optional(),
-      })
-      .strict(),
-    files: z
-      .record(z.string().max(200), canvasFile)
-      .refine(
-        (files) => Object.entries(files).every(([key, value]) => key === value.id),
-        'Image IDs must match',
-      ),
-  })
-  .strict()
-  .refine(
-    (scene) =>
-      scene.elements.every(
-        (e) =>
-          e.type !== 'image' ||
-          e.isDeleted ||
-          (typeof e.fileId === 'string' && Object.hasOwn(scene.files, e.fileId)),
-      ),
-    'An image is missing its file',
-  );
 // Native files contain editor preferences we do not persist in shared scenes.
 export const excalidrawDocument = z
   .object({
@@ -111,7 +33,13 @@ export const excalidrawDocument = z
 const title = z.string().trim().min(1).max(240);
 const collectionId = z.string().uuid().nullable();
 const create = z
-  .object({ title, scene: canvasScene.optional(), collectionId: collectionId.optional() })
+  .object({
+    title,
+    defaultView: z.enum(['drawing', 'map']).optional(),
+    copyLinksFrom: z.uuid().optional(),
+    scene: canvasScene.optional(),
+    collectionId: collectionId.optional(),
+  })
   .strict();
 const revision = z.number().int().nonnegative().max(2147483646);
 const update = z
@@ -267,8 +195,28 @@ export function registerCanvases(
     mutate(async (store) => {
       await checked(store, user, projectId);
       if (input.collectionId) await checkedCollection(store, user, projectId, input.collectionId);
+      const canvasId = ctx.id();
+      let copied = false;
+      if (input.copyLinksFrom) {
+        await checked(store, user, projectId, input.copyLinksFrom);
+        const elements = new Set(
+          input.scene?.elements.filter((e) => !e.isDeleted).map((e) => e.id),
+        );
+        const targets = linkTargetReader(store);
+        for (const link of await canvasLinks(store, input.copyLinksFrom)) {
+          if (
+            elements.has(link.elementId) &&
+            (await linkTargetVisible(ctx, targets, user, projectId, link))
+          ) {
+            await store.put('canvasLinks', { ...link, id: ctx.id(), canvasId });
+            copied = true;
+          }
+        }
+      }
       return store.put<ProjectCanvas>('canvases', {
-        id: ctx.id(),
+        id: canvasId,
+        ...(input.defaultView ? { defaultView: input.defaultView } : {}),
+        ...(copied ? { linksRevision: 1 } : {}),
         projectId,
         workspaceId: workspaceOf(user),
         title: input.title,
@@ -344,8 +292,10 @@ export function registerCanvases(
           );
         if (input.collectionId)
           await checkedCollection(store, user, request.params.projectId, input.collectionId);
+        const detached = input.scene && (await detachRemovedElements(store, canvas, input.scene));
         return store.put('canvases', {
           ...canvas,
+          ...(detached ? { linksRevision: canvas.revision + 1 } : {}),
           title: input.title ?? canvas.title,
           scene: input.scene ?? canvas.scene,
           collectionId:
@@ -369,6 +319,7 @@ export function registerCanvases(
       ))!;
       if (canvas.revision !== input.expectedRevision)
         ctx.fail(409, 'This canvas changed elsewhere. Reload before deleting it.');
+      await removeCanvasLinks(store, 'canvas', canvas.id);
       await store.remove('canvases', canvas.id);
     });
     return reply.code(204).send();

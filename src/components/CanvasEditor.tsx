@@ -1,8 +1,10 @@
 import { registerUpdateGuard } from '../lib/desktop-updates';
 import { downloadFile as download } from '../lib/download';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Network,
+  PencilRuler,
   Check,
   Copy,
   Download,
@@ -29,7 +31,9 @@ import type {
 } from '@excalidraw/excalidraw/types';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { CanvasScene, Project, ProjectCanvas } from '../../shared/types';
-import { api, post } from '../lib/api';
+import { duplicateSketch, editSketch, type SceneEdit } from '../lib/mind-map-scene';
+import { CanvasPins, CanvasPlanner } from './CanvasPlanner';
+import { api, post, ApiError } from '../lib/api';
 import { CanvasCollaboration } from '../lib/canvas-collaboration';
 import { useApp } from '../lib/context';
 import {
@@ -62,17 +66,31 @@ function sceneFrom(
 export default function CanvasEditor({
   canvas,
   project,
+  mapRoute,
   onClose,
   onOpen,
   onReload,
 }: {
   canvas: ProjectCanvas;
   project: Project;
+  mapRoute?: string;
   onClose: () => void;
   onOpen: (id: string) => void;
   onReload: () => void;
 }) {
   const { data, refresh } = useApp();
+  const mapAvailable = !!data.canvasLinks;
+  const [planning, setPlanning] = useState(
+    () => mapAvailable && (mapRoute ? mapRoute.startsWith('map') : canvas.defaultView === 'map'),
+  );
+  const [picked, setPicked] = useState<string>();
+  const [focusLink, setFocusLink] = useState(mapRoute?.split('/')[1]);
+  useEffect(() => {
+    if (mapAvailable && mapRoute) {
+      setPlanning(mapRoute.startsWith('map'));
+      setFocusLink(mapRoute.split('/')[1]);
+    }
+  }, [mapRoute, mapAvailable]);
   const savedTitle = useRef(canvas.title);
   const [canvasTheme, setCanvasTheme] = useState(() => readCanvasTheme(data.user));
   useEffect(
@@ -149,7 +167,9 @@ export default function CanvasEditor({
     // Keep keyboard focus and assistive technology within the full-page editor.
     const outside: { element: HTMLElement; inert: boolean }[] = [];
     let node: HTMLElement | null = root.current;
-    while (node?.parentElement && node !== document.body) {
+    // Global item sheets and toast actions can already be mounted on reload.
+    // Only hide navigation and content inside the background app shell.
+    while (node?.parentElement && node !== document.body && !node.classList.contains('app-shell')) {
       for (const sibling of Array.from(node.parentElement.children)) {
         if (sibling !== node && sibling instanceof HTMLElement) {
           outside.push({ element: sibling, inert: sibling.inert });
@@ -207,6 +227,46 @@ export default function CanvasEditor({
       ) as AppState['collaborators'],
     });
   }, [editor, queue.peers]);
+  const links = useMemo(
+    () => (data.canvasLinks ?? []).filter((l) => l.canvasId === canvas.id),
+    [data.canvasLinks, canvas.id],
+  );
+  const linkedShapes = useMemo(() => new Set(links.map((link) => link.elementId)), [links]);
+  const lastLinks = useRef(canvas.linksRevision ?? 0);
+  useEffect(() => {
+    if (queue.linksRevision > lastLinks.current) {
+      lastLinks.current = queue.linksRevision;
+      void refresh().catch((e) => setNotice(e.message));
+    }
+  }, [queue.linksRevision, refresh]);
+  function edit(change: SceneEdit) {
+    if (!editor || busyRef.current) throw new Error('The canvas is busy. Try again.');
+    const ids = editSketch(editor, change);
+    queue.update({
+      title: queue.draft.title,
+      scene: sceneFrom(
+        editor.getSceneElementsIncludingDeleted(),
+        editor.getAppState(),
+        editor.getFiles(),
+      ),
+    });
+    return ids;
+  }
+  const visitedDrawing = useRef(!planning);
+  function showDrawing(id?: string) {
+    setPlanning(false);
+    setFocusLink(undefined);
+    const shape = editor?.getSceneElements().find((e) => e.id === id);
+    if (shape && editor) {
+      editor.updateScene({
+        appState: { selectedElementIds: { [shape.id]: true } },
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+      editor.scrollToContent(shape, { animate: false });
+    } else if (!visitedDrawing.current && editor && editor.getSceneElements().length)
+      editor.scrollToContent(undefined, { fitToContent: true });
+    visitedDrawing.current = true;
+  }
   const filename = (queue.draft.title.trim() || 'Untitled canvas').replace(/[/\\:*?"<>|]/g, '-');
   const exportJson = () =>
     download(
@@ -254,11 +314,25 @@ export default function CanvasEditor({
         );
         if (!groups.data.some((group) => group.id === collectionId)) collectionId = null;
       }
-      const result = await post<ProjectCanvas>(base, {
+      const draft = {
         ...queue.draft,
+        defaultView: planning ? 'map' : 'drawing',
         collectionId,
         title: `${queue.draft.title.trim().slice(0, 233) || 'Untitled'} (copy)`,
-      });
+      };
+      let result: ProjectCanvas;
+      try {
+        result = await post<ProjectCanvas>(base, { ...draft, copyLinksFrom: canvas.id });
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.status !== 404) throw e;
+        if (
+          !window.confirm(
+            'The original canvas is unavailable. Save your drawing and ideas as a new canvas without live work links?',
+          )
+        )
+          return;
+        result = await post<ProjectCanvas>(base, draft);
+      }
       allowNavigation.current = true;
       onOpen(result.id);
     } catch (e) {
@@ -289,7 +363,12 @@ export default function CanvasEditor({
     }
   }
   return (
-    <section ref={root} className="canvas-editor" aria-label="Canvas editor">
+    <section
+      ref={root}
+      className="canvas-editor"
+      data-canvas-theme={canvasTheme}
+      aria-label="Canvas editor"
+    >
       <header
         className="canvas-editor-header"
         data-tauri-drag-region={
@@ -320,6 +399,28 @@ export default function CanvasEditor({
             onChange={(e) => queue.update({ ...queue.draft, title: e.target.value })}
           />
         </div>
+        {mapAvailable && (
+          <button
+            type="button"
+            className="button canvas-map-switch"
+            disabled={busy || !editor}
+            aria-label={planning ? 'Drawing' : 'Mind map'}
+            title={planning ? 'Show drawing' : 'Open mind map and link selected shape'}
+            onClick={() => {
+              if (planning) {
+                showDrawing();
+                return;
+              }
+              const ids = Object.keys(editor?.getAppState().selectedElementIds ?? {});
+              setPicked(ids.length === 1 ? ids[0] : undefined);
+              setFocusLink(undefined);
+              setPlanning(true);
+            }}
+          >
+            {planning ? <PencilRuler size={15} /> : <Network size={15} />}
+            <span>{planning ? 'Drawing' : 'Mind map'}</span>
+          </button>
+        )}
         <div
           className={`canvas-presence ${queue.connection}`}
           role="status"
@@ -392,7 +493,11 @@ export default function CanvasEditor({
             title="Copy link for people with access to this project"
             onClick={async () => {
               try {
-                await navigator.clipboard.writeText(window.location.href);
+                const url = new URL(window.location.href);
+                const view = planning ? 'map' : 'drawing';
+                const tab = 'canvases/' + canvas.id + '/' + view;
+                url.hash = '/project/' + project.id + '?' + new URLSearchParams({ tab });
+                await navigator.clipboard.writeText(url.href);
                 setNotice('Canvas link copied. People with project access can join you here.');
               } catch {
                 setNotice('Copy the address from your browser to share this canvas.');
@@ -416,7 +521,9 @@ export default function CanvasEditor({
       </header>
       {(notice || queue.status === 'error') && (
         <div className="canvas-notice" role="alert">
-          <span>{queue.status === 'error' ? error : notice}</span>
+          <span>
+            {queue.status === 'error' ? [error, notice].filter(Boolean).join(' ') : notice}
+          </span>
           {queue.status === 'error' && !needsReload && (
             <button className="button" onClick={() => void queue.flush()}>
               Retry save
@@ -471,9 +578,10 @@ export default function CanvasEditor({
           )}
         </div>
       )}
-      <div className="canvas-drawing">
+      <div className="canvas-drawing" inert={planning} aria-hidden={planning}>
         <Excalidraw
           initialData={initialData}
+          onDuplicate={duplicateSketch}
           excalidrawAPI={setEditor}
           isCollaborating={queue.isShared && queue.connection === 'live'}
           onPointerUpdate={({ pointer, button }) => queue.updatePresence({ pointer, button })}
@@ -499,6 +607,21 @@ export default function CanvasEditor({
               )
             )
               return;
+            if (
+              !planning &&
+              linkedShapes.size &&
+              elements.some((el) => el.isDeleted && linkedShapes.has(el.id))
+            ) {
+              const deleted = new Set(elements.filter((el) => el.isDeleted).map((el) => el.id));
+              if (
+                queue.draft.scene.elements.some(
+                  (el) => !el.isDeleted && linkedShapes.has(el.id) && deleted.has(el.id),
+                )
+              )
+                setNotice(
+                  'Deleting a shape removes its work link. After undoing a deletion, use Link existing to reconnect it.',
+                );
+            }
             queue.update({ title: queue.draft.title, scene: sceneFrom(elements, appState, files) });
           }}
         >
@@ -523,7 +646,45 @@ export default function CanvasEditor({
             </MainMenu.Item>
           </MainMenu>
         </Excalidraw>
+        {mapAvailable && editor && !planning && (
+          <CanvasPins
+            editor={editor}
+            links={links}
+            onPick={(id) => {
+              setPicked(id);
+              setFocusLink(undefined);
+              setPlanning(true);
+            }}
+          />
+        )}
       </div>
+      {planning && editor && (
+        <CanvasPlanner
+          canvas={canvas}
+          project={project}
+          queue={queue}
+          links={links}
+          onLinksSaved={async (revision) => {
+            if (lastLinks.current >= revision) return;
+            lastLinks.current = revision;
+            try {
+              await refresh();
+            } catch {
+              setNotice('Links saved. Reload to see the latest work details.');
+            }
+          }}
+          clearPicked={() => setPicked(undefined)}
+          picked={picked}
+          focusLink={focusLink}
+          edit={edit}
+          showDrawing={showDrawing}
+          busy={busy}
+          setBusy={(value) => {
+            busyRef.current = value;
+            setBusy(value);
+          }}
+        />
+      )}
       <input
         ref={input}
         type="file"

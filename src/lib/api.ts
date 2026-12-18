@@ -2,7 +2,11 @@ import { trackDesktopWrite } from './desktop-updates';
 import type { Bootstrap } from '../../shared/types';
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  constructor(
+    message: string,
+    status: number,
+    readonly unavailableElementIds?: string[],
+  ) {
     super(message);
     this.status = status;
   }
@@ -20,13 +24,15 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     });
     if (!res.ok) {
       let message = `Request failed (${res.status})`;
+      let unavailable: string[] | undefined;
       try {
         const data = await res.json();
         message = data.message || data.error || message;
+        if (Array.isArray(data.unavailableElementIds)) unavailable = data.unavailableElementIds;
       } catch {
         /* non-JSON response */
       }
-      throw new ApiError(message, res.status);
+      throw new ApiError(message, res.status, unavailable);
     }
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
