@@ -159,6 +159,19 @@ const demoUrl = `/play/?v=${demoVersion}`;
     background: var(--card);
     box-shadow: 0 22px 54px -24px #261e1633, 0 2px 8px #261e160d;
   }
+  /* Match the frame to Trestl's default dark workspace. */
+  :global([data-theme='dark']) #demo {
+    --card: #15161a;
+    --line: #353a43;
+  }
+  :global([data-theme='dark']) .demo-bar {
+    color: #e8eaed;
+    --copy: #b3b8c1;
+  }
+  :global([data-theme='dark']) iframe {
+    border-color: var(--line);
+    border-top-color: #23262b;
+  }
   .caption, .actions, button:not([hidden]), .demo-bar a:not([hidden]) {
     display: flex;
     align-items: center;
