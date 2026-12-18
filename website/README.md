@@ -28,6 +28,8 @@ The build checks the demo's TypeScript, builds the real application with its iso
 
 The deployed demo updates when the website is rebuilt and deployed; publishing an app release alone does not update static hosting. The embedded and full-demo URLs include a fingerprint of the built app document so returning visitors load the current bundle after deployment.
 
+Cloudflare uses `public/_headers` to cache the content-hashed files in `/_astro/` and `/demo/assets/` for a year. Keep unversioned files outside those directories so browsers can revalidate them.
+
 The dashboard retains the product's dependencies, including the lazily loaded Excalidraw canvas editor, fonts, and workers. Its bundle is larger than an illustrative mockup. The iframe is lazy-loaded so marketing content does not wait for the app.
 
 ## Deploy
@@ -80,7 +82,11 @@ Visitors use the same board, list, inbox, item editor, filters, Gantt, roadmap, 
 
 The compact sun/moon toggle defaults to system appearance and remembers an explicit light or dark choice. The demo follows the website until a visitor chooses Light, Dark, or System in the app's Account settings → Appearance. That manual override persists across reloads. Canvas appearance also follows until changed separately. “Match theme” clears these demo appearance overrides without resetting work. The standalone demo uses the website's saved choice, then the system appearance. Preferences continue to work for the current session if browser storage is blocked.
 
-The homepage loads the selected landscape first. Focusing or hovering the theme switch prepares the other illustration. Switching themes moves the train along the bridge, animates the wheels and steam, and lights the coaches in sequence. Reversing the switch mid-trip reverses the train. With reduced motion enabled, the lights and landscape change immediately while the train stays parked.
+On touch screens, the preview lets a swipe scroll the page. Tap the board or **Tap to interact** to use the workspace, then **Done** to return to page scrolling. Full screen activates the board directly.
+
+The train arrives once per tab session on the homepage. Steam slows while the train is parked and pauses when it leaves the viewport. The semaphore raises once as the Integrations section comes into view.
+
+The homepage loads the selected landscape first. Focusing or hovering the theme switch prepares the other illustration. The switch reflects the choice immediately, then the sky changes once the new image is ready. The page palette and embedded demo follow the brightness of the sky, even when the switch is reversed mid-trip. With reduced motion enabled, the landscape and lights switch together without moving the train.
 
 `demo/preferences.ts` supplies the demo-only inheritance policy. The actual settings and canvas components subscribe to appearance changes, keeping already-open controls synchronized without reloading the app or losing edits.
 

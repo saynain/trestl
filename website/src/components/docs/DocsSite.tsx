@@ -65,6 +65,11 @@ function DocsHeader() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const dark = mounted && resolvedTheme === 'dark';
+  useEffect(() => {
+    const palette = getComputedStyle(document.documentElement);
+    const color = palette.getPropertyValue(dark ? '--night' : '--day').trim();
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
+  }, [dark]);
   return (
     <header id="nd-subnav" className="docs-header">
       <div className="docs-brand-group">

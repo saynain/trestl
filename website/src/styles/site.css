@@ -1,37 +1,20 @@
 @import './tokens.css';
 
 :root {
-  --display: 'Newsreader Variable', Georgia, serif;
-  --copy: #403d39;
   --gutter: clamp(22px, 5.2vw, 90px);
   --section-space: clamp(64px, 8vw, 122px);
-}
-
-:root:not([data-theme='dark']) {
-  --paper: #faf7f1;
-  --ink: #1e1b18;
-  --line: #cec7bd;
-  --button-bg: #bc4d23;
-  --rust: #ac431f;
   --terminal: #222120;
   --signal: url('../assets/semaphore.webp');
 }
 
 :root[data-theme='dark'] {
-  --paper: #040f1d;
-  --ink: #faf4e9;
-  --copy: #c6d3e0;
-  --line: #304359;
-  --card: #101d2e;
   --terminal: #0c1a2a;
-  --selection: #3b5169;
-  --button-bg: #f99b5d;
-  --button-hover: #ffb57d;
-  --button-ink: #20150f;
-  --secondary-hover: #18293c;
-  --rust: #ffab71;
   --signal: url('../assets/semaphore-night.webp');
 }
+
+/* Sky and ink change independently so the page follows the illustration. */
+:root[data-scene='light'] { background-color: var(--day); }
+:root[data-scene='dark'] { background-color: var(--night); }
 
 * {
   box-sizing: border-box;
@@ -45,7 +28,6 @@ html {
 body {
   margin: 0;
   font-weight: 500;
-  background: var(--paper);
 }
 
 p, h1, h2 {
@@ -176,35 +158,56 @@ img, svg {
   grid-area: 1 / 1;
 }
 
-[data-theme='dark'] #site-theme svg:first-child,
-:root:not([data-theme='dark']) #site-theme svg:last-child {
+#site-theme[aria-checked='true'] svg:first-child,
+#site-theme[aria-checked='false'] svg:last-child {
   opacity: 0;
   transform: rotate(-90deg) scale(.4);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   html.changing-theme {
-    --twilight: 1150ms cubic-bezier(.42, 0, .32, 1);
-    --ink-change: 0s 455ms;
-    transition: background-color var(--twilight), color var(--ink-change);
-  }
-
-  .changing-theme body {
+    --twilight: 960ms cubic-bezier(.68, 0, .32, 1);
     transition: background-color var(--twilight);
   }
 
-  .changing-theme .hero-copy {
-    transition: color var(--ink-change);
+  .changing-theme .hero::before,
+  .changing-theme .hero::after {
+    content: '';
+    position: absolute;
+    inset: -100px 0 0;
+    pointer-events: none;
+    animation: twilight-sky 960ms both;
   }
-
-  /* Inherit the new ink at the same instant as the heading. */
-  .changing-theme .site-header :is(a, button),
+  .changing-theme .hero::after {
+    background: linear-gradient(#405782 5%, #7c7499 42%, #e59b87 65%, transparent 78%);
+    mix-blend-mode: color;
+  }
+  /* A light or dark veil under the type keeps it legible through twilight. */
+  .changing-theme .hero::before {
+    z-index: 1;
+    background: linear-gradient(color-mix(in srgb, var(--paper) 23%, transparent) 58%, transparent 76%);
+  }
   .changing-theme .secondary {
-    transition: background-color 160ms, border-color var(--ink-change);
+    background-color: color-mix(in srgb, var(--paper) 36%, transparent);
+  }
+  @keyframes twilight-sky {
+    0%, 100% { opacity: 0; }
+    50% { opacity: .78; }
   }
 
-  .changing-theme #site-theme svg {
-    transition: opacity 350ms, transform 550ms;
+  /* Maximise contrast as the valley passes through the midtones. */
+  html.changing-theme, .changing-theme .hero-copy {
+    color: #080604;
+  }
+  html.changing-theme[data-theme='dark'], .changing-theme[data-theme='dark'] .hero-copy {
+    color: white;
+  }
+  .changing-theme .site-header :is(a, button), .changing-theme .button {
+    transition: none;
+  }
+
+  #site-theme svg {
+    transition: opacity 300ms, transform 450ms;
   }
 }
 
@@ -230,6 +233,7 @@ img, svg {
 }
 
 .hero {
+  position: relative;
   text-align: center;
   padding-top: clamp(34px, 2.65vw, 50px);
 }
@@ -259,6 +263,7 @@ h2 em {
 
 .hero-copy {
   max-width: 28em;
+  text-wrap: balance;
   font-size: clamp(17px, 1.48vw, 23px);
   line-height: 1.44;
   letter-spacing: -0.01em;

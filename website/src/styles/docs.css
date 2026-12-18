@@ -205,9 +205,10 @@ button {
 }
 .docs-intro h1 em {
   color: var(--rust);
-  font-family: var(--serif);
-  font-size: 1.22em;
-  font-weight: 400;
+  font-family: var(--display);
+  font-size: 1.1em;
+  font-weight: 520;
+  letter-spacing: -.025em;
 }
 .intro-break {
   display: none;

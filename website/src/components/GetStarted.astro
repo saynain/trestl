@@ -5,20 +5,14 @@ import { repository } from '../lib/docs-manifest';
 const checkout = [`git clone ${repository}.git`, 'cd trestl'];
 const methods = [
   {
-    name: 'Local',
-    commands: [...checkout, 'corepack enable', 'pnpm install --frozen-lockfile', 'pnpm dev'],
-    note: 'Node.js 22.9+ · pnpm 10.7.1',
-    guide: '/docs/development/',
-  },
-  {
     name: 'Docker',
     commands: [
       ...checkout,
       'cp -n .env.example .env',
       '# Set APP_SECRET and POSTGRES_PASSWORD in .env',
-      'docker compose up --build -d',
+      '# Then run docker compose up --build -d',
     ],
-    note: 'Docker Compose · configure both secrets first',
+    note: 'Recommended for self-hosting · Docker Compose',
     guide: '/docs/self-hosting/docker/',
   },
   {
@@ -31,6 +25,13 @@ const methods = [
     ],
     note: 'Existing cluster · external PostgreSQL',
     guide: '/docs/self-hosting/kubernetes/',
+  },
+  {
+    name: 'Local',
+    label: 'Local dev',
+    commands: [...checkout, 'corepack enable', 'pnpm install --frozen-lockfile', 'pnpm dev'],
+    note: 'Node.js 22.9+ · pnpm 10.7.1',
+    guide: '/docs/development/',
   },
 ];
 ---
@@ -45,7 +46,7 @@ const methods = [
     <div class="terminal">
       <div class="toolbar">
         <div role="tablist" aria-label="Installation method">
-          {methods.map(({name}, index) => (
+          {methods.map(({name, label}, index) => (
             <button
               type="button"
               role="tab"
@@ -53,7 +54,7 @@ const methods = [
               aria-controls={`commands-${name}`}
               aria-selected={index === 0 ? 'true' : 'false'}
               tabindex={index === 0 ? 0 : -1}
-            >{name}</button>
+            >{label ?? name}</button>
           ))}
         </div>
         <button type="button" class="copy" aria-label="Copy installation commands">
@@ -119,7 +120,7 @@ const methods = [
   copy.addEventListener('click', async () => {
     resetCopy();
     const panel = installer.querySelector<HTMLPreElement>('pre:not([hidden])')!;
-    const commands = Array.from(panel.querySelectorAll('.line'), line => line.textContent).join('\n');
+    const commands = Array.from(panel.querySelectorAll('.line:not(.comment)'), line => line.textContent).join('\n');
     try {
       await navigator.clipboard.writeText(commands);
       if (panel.hidden) return;
