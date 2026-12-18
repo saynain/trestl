@@ -243,6 +243,7 @@ test('capture retries are idempotent and stale delete Undo cannot remove edited 
 
 test('roadmap delivery links and weekly review updates persist in the isolated frame', async () => {
   const api = createDemoApi();
+  const initial = await api<Bootstrap>('/bootstrap');
   const project = await api<Project>('/projects/studio');
   const roadmap = project.roadmap!;
   const features = roadmap.features.map((feature, index) =>
@@ -277,9 +278,11 @@ test('roadmap delivery links and weekly review updates persist in the isolated f
   const linked = await api<ItemDetail>('/items/task-1');
   await api('/items/task-1', write('DELETE', { expectedRevision: linked.item.revision }));
   assert.deepEqual((await api<Project>('/projects/studio')).roadmap!.features[0].itemIds, []);
+  // Each frame timestamps its own seed. Only the original updates should be present.
+  const fresh = await createDemoApi()<Bootstrap>('/bootstrap');
   assert.deepEqual(
-    (await createDemoApi()<Bootstrap>('/bootstrap')).projectUpdates,
-    data.projectUpdates!.slice(0, -1),
+    fresh.projectUpdates?.map((update) => update.id),
+    initial.projectUpdates?.map((update) => update.id),
   );
 });
 
