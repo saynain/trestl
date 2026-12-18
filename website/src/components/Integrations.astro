@@ -46,7 +46,7 @@ const integrations = [
       <h2 id="integrations-title">Integrations</h2>
       <p>Bring your existing tools into Trestl.</p>
     </div>
-    <div class="engraving" aria-hidden="true"></div>
+    <div class="engraving" aria-hidden="true"><span class="lens"></span></div>
   </header>
   <ul>
     {integrations.map(({ name, description, Icon, href }) => (
@@ -60,6 +60,16 @@ const integrations = [
     ))}
   </ul>
 </section>
+
+<script>
+  const signal = document.querySelector('#integrations .engraving')!;
+  const observer = new IntersectionObserver(([entry]) => {
+    if (entry.intersectionRatio < .65) return;
+    signal.classList.add('clear');
+    observer.disconnect();
+  }, { threshold: .65 });
+  observer.observe(signal);
+</script>
 
 <style>
   section {
@@ -79,6 +89,45 @@ const integrations = [
   }
   .engraving {
     width: 37%;
+    position: relative;
+  }
+  @media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+    /* Use the original engraved blade, rotating about the centre of the lamp. */
+    .engraving::before, .engraving::after, .lens {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .engraving::before, .engraving::after {
+      clip-path: polygon(63.6% 21%, 80% 11%, 82% 14%, 82% 21.5%, 63.6% 28.5%);
+      background: var(--paper);
+    }
+    .engraving::after {
+      background: var(--signal) center / contain no-repeat;
+      transform-origin: 62.1% 25.3%;
+      transform: rotate(13deg);
+    }
+    .clear::after {
+      animation: raise 850ms 90ms both;
+    }
+    .lens {
+      background: radial-gradient(circle at 62.1% 25.3%, #fff2ad 0.8%, #ffa33799 2%, transparent 6%);
+      opacity: 0;
+    }
+    .clear .lens {
+      animation: gleam 1000ms 420ms;
+    }
+    @keyframes raise {
+      0% { transform: rotate(13deg); }
+      68% { transform: rotate(-1.6deg); }
+      86% { transform: rotate(.65deg); }
+      100% { transform: rotate(0deg); }
+    }
+    @keyframes gleam {
+      0%, 100% { opacity: 0; }
+      28% { opacity: 1; }
+    }
   }
   ul {
     list-style: none;

@@ -6,18 +6,17 @@ import Integrations from '../components/Integrations.astro';
 import GetStarted from '../components/GetStarted.astro';
 import Railway from '../components/Railway.astro';
 import trestle from '../assets/trestle-social.webp';
+
+const description = 'Self-host an open-source workspace where your team and AI agents can plan projects, track tasks, and build roadmaps.';
 ---
 <Site
   title="Trestl — Project management, on your terms."
-  description="Trestl is an open-source workspace for tasks, projects, and roadmaps. Self-host it for yourself or your team."
+  description={description}
   image={trestle.src}
 >
   <section class="hero" aria-labelledby="hero-title">
     <h1 id="hero-title">Project management,<br />on your terms.</h1>
-    <p class="hero-copy">
-      Trestl is an open-source workspace for tasks, projects, and roadmaps.
-      Self-host it for yourself or your team.
-    </p>
+    <p class="hero-copy">{description}</p>
     <div class="hero-actions">
       <a class="button primary" href="#get-started">Get started <ArrowRight aria-hidden="true" /></a>
       <a class="button secondary" href="#demo"><Play size={20} strokeWidth={1.7} aria-hidden="true" />Try live demo</a>

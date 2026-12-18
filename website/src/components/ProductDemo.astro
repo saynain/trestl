@@ -11,6 +11,17 @@ const demoUrl = `/play/?v=${demoVersion}`;
   <a class="skip-link" href="#integrations">Skip interactive demo</a>
   <div id="demo">
     <noscript>Enable JavaScript to try the interactive demo.</noscript>
+    <div class="demo-bar">
+      <strong>Live demo</strong>
+      <span class="hint">Move a card or switch views.</span>
+      <button type="button" id="activate-demo" hidden>Tap to interact</button>
+      <button type="button" id="expand-demo" hidden>
+        <Maximize size={17} aria-hidden="true" /><span>Full screen</span>
+      </button>
+      <a href={demoUrl} target="_blank" rel="noopener" id="open-demo">
+        <Maximize size={17} aria-hidden="true" />Open demo
+      </a>
+    </div>
     <iframe
       src={demoUrl}
       title="Interactive Trestl dashboard with sample projects"
@@ -22,14 +33,11 @@ const demoUrl = `/play/?v=${demoVersion}`;
       <p>Sample workspace. Changes reset on reload.</p>
       <div class="actions" role="group" aria-label="Demo controls">
         <button type="button" id="follow-website-theme" title="Match the demo to the website theme">
-          <Contrast size={18} aria-hidden="true" />Match theme
+          <Contrast size={18} aria-hidden="true" /><span>Match theme</span>
         </button>
         <button type="button" id="reset-product-demo" title="Reset the sample workspace">
           <RotateCcw size={18} aria-hidden="true" />Reset
         </button>
-        <a href={demoUrl} target="_blank" rel="noopener" id="expand-demo">
-          <Maximize size={18} aria-hidden="true" /><span>Full screen</span>
-        </a>
       </div>
     </div>
     <span class="sr-only" role="status" id="demo-status"></span>
@@ -40,32 +48,52 @@ const demoUrl = `/play/?v=${demoVersion}`;
   const demo = document.querySelector<HTMLElement>('#demo')!;
   const frame = demo.querySelector('iframe')!;
   const status = demo.querySelector('#demo-status')!;
-  demo.querySelector('#follow-website-theme')!.addEventListener('click', () => {
+  const match = demo.querySelector('#follow-website-theme')!;
+  let confirmation: number;
+  match.addEventListener('click', () => {
     frame.contentWindow?.postMessage({ type: 'trestl:follow-website-theme' }, window.location.origin);
     status.textContent = 'The demo now follows the website appearance.';
+    const label = match.querySelector('span')!;
+    label.textContent = 'Theme matched';
+    clearTimeout(confirmation);
+    confirmation = window.setTimeout(() => label.textContent = 'Match theme', 1800);
   });
   demo.querySelector('#reset-product-demo')!.addEventListener('click', () => {
     frame.src = frame.src;
     status.textContent = 'Demo reset to the original sample workspace.';
   });
 
-  // Keep edits in the same frame. The link also works on devices without fullscreen support.
-  const expand = demo.querySelector<HTMLAnchorElement>('#expand-demo')!;
+  // Let a swipe over the preview scroll the page until the visitor opts into the board.
+  const touch = matchMedia('(pointer: coarse)');
+  const activate = demo.querySelector<HTMLButtonElement>('#activate-demo')!;
+  function setInteractive(active: boolean) {
+    activate.hidden = !touch.matches || document.fullscreenElement === demo;
+    frame.inert = !active && !activate.hidden;
+    activate.textContent = frame.inert ? 'Tap to interact' : 'Done';
+    demo.classList.toggle('preview', frame.inert);
+  }
+  activate.addEventListener('click', () => setInteractive(frame.inert));
+  touch.addEventListener('change', () => setInteractive(false));
+  setInteractive(false);
+
+  const expand = demo.querySelector<HTMLButtonElement>('#expand-demo')!;
+  const open = demo.querySelector<HTMLAnchorElement>('#open-demo')!;
   if (document.fullscreenEnabled) {
-    expand.addEventListener('click', async event => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
+    expand.hidden = false;
+    open.hidden = true;
+    expand.addEventListener('click', async () => {
       if (document.fullscreenElement === demo) {
         await document.exitFullscreen();
       } else {
         try {
           await demo.requestFullscreen();
         } catch {
-          window.open(expand.href, '_blank', 'noopener');
+          open.click();
         }
       }
     });
     document.addEventListener('fullscreenchange', () => {
+      setInteractive(false);
       expand.querySelector('span')!.textContent =
         document.fullscreenElement === demo ? 'Exit full screen' : 'Full screen';
     });
@@ -73,19 +101,65 @@ const demoUrl = `/play/?v=${demoVersion}`;
 </script>
 
 <style>
-  section {
+  section, #demo {
     position: relative;
+  }
+  #demo {
+    --radius: 17px;
+    --frame-height: clamp(540px, 82svh, 790px);
+  }
+  .demo-bar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    height: 46px;
+    padding-inline: clamp(12px, 1.45vw, 22px);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-bottom: 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+    font-size: 14px;
+    letter-spacing: -.02em;
+  }
+  strong {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  strong::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #389464;
+  }
+  .hint {
+    color: var(--copy);
+  }
+  #activate-demo {
+    color: var(--rust);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .preview #activate-demo::after {
+    content: '';
+    position: absolute;
+    inset: 46px 0 auto;
+    height: var(--frame-height);
+  }
+  #expand-demo, #open-demo {
+    margin-left: auto;
   }
   iframe {
     display: block;
     width: 100%;
-    height: clamp(540px, 82svh, 790px);
+    height: var(--frame-height);
     border: 1px solid color-mix(in srgb, var(--ink) 30%, transparent);
-    border-radius: 18px;
+    border-radius: 0 0 var(--radius) var(--radius);
     background: var(--card);
     box-shadow: 0 22px 54px -24px #261e1633, 0 2px 8px #261e160d;
   }
-  .caption, .actions, button, .actions a {
+  .caption, .actions, button:not([hidden]), .demo-bar a:not([hidden]) {
     display: flex;
     align-items: center;
   }
@@ -107,7 +181,7 @@ const demoUrl = `/play/?v=${demoVersion}`;
     gap: clamp(18px, 2.6vw, 42px);
     flex-wrap: wrap;
   }
-  button, .actions a {
+  button, .demo-bar a {
     gap: 9px;
     min-height: 44px;
     font-weight: 600;
@@ -124,6 +198,10 @@ const demoUrl = `/play/?v=${demoVersion}`;
     border-radius: 0;
     box-shadow: none;
   }
+  #demo:fullscreen .demo-bar {
+    border: none;
+    border-radius: 0;
+  }
   #demo:fullscreen .caption {
     margin: 0;
     padding: 4px 16px;
@@ -132,9 +210,16 @@ const demoUrl = `/play/?v=${demoVersion}`;
     section {
       width: calc(100% - 24px);
     }
-    iframe {
-      height: clamp(500px, 75svh, 680px);
-      border-radius: 14px;
+    #demo {
+      --frame-height: clamp(500px, 75svh, 680px);
+      --radius: 14px;
+    }
+    .demo-bar {
+      gap: 12px;
+      font-size: 13px;
+    }
+    .hint {
+      display: none;
     }
     .caption {
       margin-top: 16px;
@@ -145,12 +230,22 @@ const demoUrl = `/play/?v=${demoVersion}`;
       gap: 4px 16px;
       justify-content: center;
     }
-    button, .actions a {
+    button, .demo-bar a {
       gap: 5px;
     }
   }
+  @media (max-width: 374px) {
+    .demo-bar {
+      gap: 8px;
+      padding-inline: 9px;
+      font-size: 12px;
+    }
+    .demo-bar :global(svg) {
+      display: none;
+    }
+  }
   @media (scripting: none) {
-    iframe, .caption, .skip-link {
+    iframe, .caption, .skip-link, .demo-bar {
       display: none;
     }
     #demo {
