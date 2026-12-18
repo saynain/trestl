@@ -192,10 +192,15 @@ test('roadmaps persist, reject stale/invalid changes, and inherit project privac
     ).json();
     const { revision, ...data } = demoRoadmap('2026-09-05');
     const url = `/projects/${project.id}/roadmap`;
-    const save = await call('PATCH', url, { ...data, expectedRevision: 0 });
+    const release = { order: data.features.slice(0, 6).map((f) => f.id), cut: 3 };
+    data.features[1].prerequisiteIds = [data.features[0].id];
+    const save = await call('PATCH', url, { ...data, release, expectedRevision: 0 });
     assert.equal(save.statusCode, 200, save.body);
     assert.equal(save.json().roadmap.revision, 1);
-    assert.equal((await call('GET', '/bootstrap')).json().projects[0].roadmap.features.length, 8);
+    const persisted = (await call('GET', '/bootstrap')).json().projects[0].roadmap;
+    assert.equal(persisted.features.length, 8);
+    assert.deepEqual(persisted.release, release);
+    assert.deepEqual(persisted.features[1].prerequisiteIds, [data.features[0].id]);
     assert.equal((await call('PATCH', url, { ...data, expectedRevision: 0 })).statusCode, 409);
     assert.equal(
       (await call('PATCH', url, { ...data, expectedRevision: 1, reviewedAt: '2026-02-30' }))

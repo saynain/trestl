@@ -464,7 +464,7 @@ export function createDemoApi() {
         return;
       }
       if (child === 'roadmap' && method === 'PATCH') {
-        if (!Array.isArray(body.features)) throw new ApiError('Choose roadmap features.', 400);
+        if (!Array.isArray(body.features)) throw new ApiError('Choose roadmap initiatives.', 400);
         for (const feature of body.features) {
           for (const [field, records] of [
             ['projectIds', data.projects],
@@ -479,7 +479,10 @@ export function createDemoApi() {
                     typeof key !== 'string' || !records.some((record) => record.id === key),
                 ))
             )
-              throw new ApiError('Choose delivery links available in this demo.', 400);
+              throw new ApiError(
+                'Choose projects, milestones and work items available in this demo.',
+                400,
+              );
           }
         }
         project.roadmap ??= {

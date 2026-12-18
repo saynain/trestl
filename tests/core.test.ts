@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { AppContext } from '../server/context.ts';
-import type { Project } from '../shared/types.ts';
+import type { Bootstrap, Project } from '../shared/types.ts';
 import { createApp } from '../server/app.ts';
 import type { FastifyInstance } from 'fastify';
 
@@ -490,11 +490,21 @@ test('demo data provides nested projects without exposing private leadership dat
   const app = await createApp({ dataDir: ':memory:', integrations: false });
   try {
     const lead = await setup(app, true);
-    const data = (await client(app, lead.cookie)('GET', '/bootstrap')).json();
+    const data: Bootstrap = (await client(app, lead.cookie)('GET', '/bootstrap')).json();
     assert.equal(data.projects.length, 6);
     assert.equal(data.items.length, 20);
     assert.equal(new Set(data.items.map((i: { identifier: string }) => i.identifier)).size, 20);
     assert.ok(data.projects.some((p: { parentId: string | null }) => p.parentId));
+    const team = data.projects.find((p) => p.key === 'TEAM');
+    assert.ok(team?.roadmap);
+    assert.equal(team.visibility, 'private');
+    assert.equal(team.roadmap.release, undefined);
+    const initiatives = team.roadmap.features;
+    assert.ok(initiatives.some((entry) => entry.prerequisiteIds?.length));
+    const teamWork = new Set(
+      data.items.filter((item) => item.projectId === team.id).map((item) => item.id),
+    );
+    assert.deepEqual(new Set(initiatives.flatMap((entry) => entry.itemIds ?? [])), teamWork);
     const created = (
       await client(app, lead.cookie)('POST', '/items', { title: 'Next item' })
     ).json();

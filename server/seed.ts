@@ -1,4 +1,4 @@
-import { demoRoadmap } from './roadmap-demo.ts';
+import { demoRoadmap, teamRoadmap } from './roadmap-demo.ts';
 import type { User, Project, WorkItem } from '../shared/types.ts';
 import { nextItemIdentifier } from './item-identifiers.ts';
 import { workspaceOf } from './workspaces.ts';
@@ -395,6 +395,12 @@ export async function seedDemo(store: Store, user: User, db: Database) {
       completedAt: null,
       position: sequence++,
     });
+  const team = teamRoadmap(date(0));
+  team.features[0].itemIds = [seededItems[9].id];
+  team.features[1].itemIds = [seededItems[8].id];
+  team.features[2].itemIds = [seededItems[11].id];
+  team.features[3].itemIds = [seededItems[10].id];
+  await store.put('projects', { ...projects[1], roadmap: team });
   if (projects[0].roadmap) {
     projects[0].roadmap.features[0] = {
       ...projects[0].roadmap.features[0],
@@ -402,6 +408,20 @@ export async function seedDemo(store: Store, user: User, db: Database) {
       milestoneIds: [rolloutMilestone],
       itemIds: [seededItems[16].id],
       targetDate: date(14),
+    };
+    const { features } = projects[0].roadmap;
+    features[1].itemIds = [seededItems[2].id, seededItems[7].id];
+    features[2].itemIds = [seededItems[12].id, seededItems[14].id];
+    features[3].itemIds = [seededItems[6].id];
+    features[4].itemIds = [seededItems[13].id];
+    features[5].itemIds = [seededItems[4].id];
+    features[2].prerequisiteIds = [features[4].id, features[1].id];
+    features[3].prerequisiteIds = [features[1].id];
+    features[4].prerequisiteIds = [features[0].id];
+    features[5].prerequisiteIds = [features[3].id];
+    projects[0].roadmap.release = {
+      order: [0, 1, 2, 4, 3, 5].map((index) => features[index].id),
+      cut: 4,
     };
     await store.put('projects', projects[0]);
   }

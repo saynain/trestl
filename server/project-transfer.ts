@@ -337,7 +337,9 @@ export function registerProjectTransfer(
           });
         const collectionIds = new Map(data.canvasCollections.map((c) => [c.id, id()]));
         const workspaceId = workspaceOf(user);
-        for (const p of data.projects)
+        for (const p of data.projects) {
+          const featureIds = new Map(p.roadmap?.features.map((f) => [f.id, id()]));
+          const remapFeature = (featureId: string) => featureIds.get(featureId)!;
           await s.put<Project>('projects', {
             ...p,
             ...options.get(p.id)!,
@@ -353,9 +355,20 @@ export function registerProjectTransfer(
                   roadmap: {
                     ...p.roadmap,
                     revision: 1,
+                    ...(p.roadmap.release
+                      ? {
+                          release: {
+                            ...p.roadmap.release,
+                            order: p.roadmap.release.order.map(remapFeature),
+                          },
+                        }
+                      : {}),
                     features: p.roadmap.features.map((f) => ({
                       ...f,
-                      id: id(),
+                      id: remapFeature(f.id),
+                      ...(f.prerequisiteIds
+                        ? { prerequisiteIds: f.prerequisiteIds.map(remapFeature) }
+                        : {}),
                       ...(f.projectIds
                         ? { projectIds: f.projectIds.map((id) => projectIds.get(id)!) }
                         : {}),
@@ -368,6 +381,7 @@ export function registerProjectTransfer(
                 }
               : {}),
           });
+        }
         const namesById = new Map(data.people.map((p) => [p.id, p.name]));
         for (const item of [...data.items].sort((a, b) =>
           a.identifier.localeCompare(b.identifier, undefined, { numeric: true }),

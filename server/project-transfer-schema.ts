@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { canvasScene } from './canvases.ts';
-import { roadmapUpdate, validateRoadmapReferences } from './roadmap.ts';
+import { storedRoadmap, validateRoadmapReferences } from './roadmap.ts';
 
 export const transferLimit = 32 * 1024 * 1024;
 const id = z.string().uuid();
@@ -34,10 +34,7 @@ const project = z
     visibility,
     ownerId: id,
     createdAt: stamp,
-    roadmap: roadmapUpdate
-      .omit({ expectedRevision: true })
-      .extend({ revision: z.number().int().nonnegative() })
-      .optional(),
+    roadmap: storedRoadmap.optional(),
   })
   .strip();
 const item = z

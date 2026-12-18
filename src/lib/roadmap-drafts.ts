@@ -18,11 +18,14 @@ const featureFields = [
   'projectIds',
   'milestoneIds',
   'itemIds',
+  'prerequisiteIds',
 ] as const;
 const summaryFields = ['headline', 'reviewNote', 'reviewedAt'] as const;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const fieldValue = (feature: RoadmapFeature, key: (typeof featureFields)[number]) =>
-  ['projectIds', 'milestoneIds', 'itemIds'].includes(key) ? (feature[key] ?? []) : feature[key];
+  ['projectIds', 'milestoneIds', 'itemIds', 'prerequisiteIds'].includes(key)
+    ? (feature[key] ?? [])
+    : feature[key];
 function changedFields(saved: RoadmapDraft, horizon: RoadmapHorizon) {
   const original = saved.base.features.find((feature) => feature.id === saved.draft.id) ?? {
     id: saved.draft.id,

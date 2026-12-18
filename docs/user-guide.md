@@ -95,11 +95,22 @@ Recurring work creates the next occurrence when you complete the current item. R
 
 ## Project roadmaps
 
-Open a project’s **Roadmap** tab to curate features under **Current focus**, **Up next**, **Future possibilities**, and **Not prioritized**. Features have a purpose, area, short status update, scope, priority rationale, and an optional target date. Edit a feature to change its group or move it up/down within the group. Deferred features show their rationale directly on the roadmap. These are project-level planning records; they do not change work-item status or automatically link to milestones or tasks.
+Open a project’s **Roadmap** to see **Horizons**. Each card is an initiative, a goal or piece of work worth tracking on the roadmap. For a conference, you might add “Book a venue” to **Current focus**, “Open registration” to **Up next**, and “Arrange a social evening” to **Future possibilities**. Dates and dependencies are optional.
 
-Use **Edit summary** to set the headline, review date, and a short “Since last review” update. **Present** hides the app navigation and editing controls for meetings; Escape or **Exit presentation** returns to the regular view. Feature cards still open read-only details in presentation mode. **Copy link** copies the presentation URL and retains existing project access requirements. **Print / PDF** uses the browser’s print dialog with a landscape print layout.
+Choose **Add initiative** to start from scratch or **Start from work** beside the empty name field to use an existing work item. To start from a milestone, expand it and choose **Create linked initiative**. Both shortcuts fill in the title, date, and link for you to review. You can change the initiative without changing the linked work.
 
-Roadmaps persist with their project and are included in the existing project, bootstrap, and JSON export responses. `PATCH /api/v1/projects/:id/roadmap` replaces the roadmap using `expectedRevision`; stale edits return 409 instead of overwriting a teammate’s changes. Existing projects start with an empty roadmap; only newly seeded example workspaces receive sample roadmap content.
+- **Horizons** groups initiatives by when you expect to work on them. Drag a card or use its **…** menu to move it. Moves save immediately. When you move an initiative to **Not prioritized**, add a reason if it doesn’t already have one.
+- **Priorities** ranks active initiatives. Everything above the **Scope line** is in the plan. Select the last initiative to include, or move the line with the arrows. Drag the handles or use the **…** menu to reorder the list. The progress total counts each visible work item once and skips canceled work.
+- **Dependencies** shows what needs to happen first. Select an initiative to highlight its prerequisites, then choose **Add prerequisite** or **Edit dependencies** to change the links. You can also set **Dependencies** in the initiative editor.
+- **Timeline** groups target dates and milestones by month, followed by undated work. **All areas** filters initiatives in Horizons and Timeline. Milestones from the project and its accessible subprojects stay visible.
+
+The first plan starts with **Current focus** in scope. **Save plan** shares the ranking and scope with the project. **Reset** discards your preview. After you save a plan, new initiatives start below the line. Changing the plan leaves horizons and dates alone. Edits to individual initiatives save separately.
+
+If registration depends on booking a venue and the venue falls outside the plan, a warning appears. Select the initiative in the warning to trace the dependency, or choose **Include prerequisites** to bring missing initiatives into scope. Move deferred prerequisites out of **Not prioritized** first. A prerequisite with visible work or milestones counts as complete when all of them are finished.
+
+Use **Edit summary** to set the headline, review date, and a short “Since last review” update. **Present** opens the full Horizons board with read-only details. Press Escape or choose **Exit presentation** to return to your previous view and filter. Open **Roadmap options** beside **Present** to copy the presentation link or print the current view in landscape using **Print / PDF**. The link requires the same project access.
+
+Roadmaps are saved with their projects and included in project, bootstrap, and JSON export responses. The API still uses `features` for initiatives and `release` for the plan. `PATCH /api/v1/projects/:id/roadmap` replaces the roadmap using `expectedRevision`. Stale edits return 409 so they can’t overwrite a teammate’s changes.
 
 ## Project canvases
 
@@ -209,8 +220,8 @@ Home separates deadlines and review dates that need attention from continuing wo
 
 New-item, item-edit, and comment drafts recover when you reopen the form in the same browser. Item saves check the revision you edited. If someone changed the item, load the latest version, compare it with your retained draft, and explicitly reapply or discard the draft. Board moves and bulk parent changes commit together.
 
-## Review evidence and roadmap delivery
+## Review evidence and roadmap progress
 
 Weekly review shows visible work completed since the latest update (or the last seven days), overdue and upcoming work, unresolved dependencies, and overdue milestones. Expand the evidence to open the underlying work. Draft from evidence prepares editable update text; project health remains your explicit choice.
 
-Roadmap features can link projects, milestones, and individual work items. Delivery progress and risks are calculated from the linked work you can access. These links do not replace the feature's editorial status. Export/import preserves links within the exported project tree; links to work outside the package are omitted.
+Use **Link work** on a roadmap initiative to connect projects, milestones, and individual work items. Progress and warnings reflect the linked work you can access. You set the initiative’s status separately. Export and import preserve links within the project tree and omit links to work outside the package.
