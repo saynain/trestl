@@ -37,9 +37,9 @@ const starters = [
 ];
 const connections = [
   {
-    title: 'GitHub & Gitea',
-    text: 'Bring repository issues into your projects.',
-    href: '/docs/integrations/github/',
+    title: 'Repository sync',
+    text: 'Sync issues with GitHub, Gitea, or GitLab.',
+    href: '/docs/integrations/repository-sync/',
     Icon: GitBranch,
   },
   {

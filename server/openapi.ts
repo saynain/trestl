@@ -1,3 +1,4 @@
+import pkg from '../package.json' with { type: 'json' };
 import { canvasLinkBody } from './canvas-links.ts';
 import { z } from 'zod';
 import { projectPackage, importOptions } from './project-transfer-schema.ts';
@@ -1881,7 +1882,7 @@ export const openapi = {
   openapi: '3.1.0',
   info: {
     title: 'Trestl API',
-    version: '0.4.0',
+    version: pkg.version,
     description:
       'Repository-independent project planning. Authenticate with a browser session or a scoped personal token. Core collection responses use data arrays; /integrations returns a direct array; item pagination uses opaque cursor values returned as nextCursor. Private project access is inherited by descendants. All dates are ISO YYYY-MM-DD and timestamps are UTC ISO 8601. The bootstrap endpoint is intended for small self-hosted workspaces. Repository imports require an admin account. Git connections may use personal accounts or shared credentials. Browser edits to linked issues can queue external writes under project sync settings. Internal comments remain local. Changes made with a personal token or through an app connection record it as via on the activity entry, notification or created work item. Agents use the Model Context Protocol endpoint, which is not part of this API: the address is /mcp at the installation origin (see docs/mcp.md). Without a token the answer is 401 with a WWW-Authenticate challenge; a token that is not valid adds error="invalid_token".',
   },

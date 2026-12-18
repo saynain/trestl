@@ -36,11 +36,19 @@ Use quick capture on **Home** to add a task, follow-up, or someday idea. It star
 
 Use **⌘K / Ctrl+K** to open search and **C** to create a work item when you're not typing in a field. See the [user guide](/docs/user-guide/) for boards, timelines, roadmaps, and canvases.
 
+## Plan a project
+
+Open **Canvases → New canvas → Mind map** and name a goal. Add a few ideas, then choose **Convert branch** to turn a group of ideas into tasks and subtasks. The [mind map guide](/docs/user-guide/#planning-with-mind-maps) shows how to link existing work too.
+
+Use [Roadmap](/docs/user-guide/#project-roadmaps) to group tasks into initiatives. In **Priorities**, move the scope line to decide what fits. Open [Overview](/docs/user-guide/#project-overview) to see how those priorities are progressing alongside the latest team update.
+
 ## Choose your next step
 
 - [Installation & accounts](/docs/installation/): configure sign-in and invite your team.
 - [Docker Compose](/docs/self-hosting/docker/): set up persistent hosting, HTTPS, and backups.
 - [CLI & agents](/docs/integrations/cli/): work from any repository or terminal.
+- [Repository sync](/docs/integrations/repository-sync/) lets you choose which issues to share with GitHub, Gitea, or GitLab.
+- [Agent activity](/docs/integrations/mcp/#agent-activity) shows what your connected MCP clients read and changed.
 - [Try the demo](/play/): explore sample projects without installing anything.
 
-Start with one application instance, back up before upgrading, and retain your `APP_SECRET`. Before adding replicas, check the deployment guide for your version. Multiple instances require shared PostgreSQL and coordinated repository sync.
+Start with one application instance, back up before upgrading, and retain your `APP_SECRET`. To run [multiple replicas](/docs/self-hosting/docker/#multiple-application-replicas), use shared PostgreSQL and the same Trestl version and configuration on each server.

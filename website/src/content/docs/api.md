@@ -37,7 +37,7 @@ Consult the OpenAPI contract for the supported methods and required fields on ea
 
 Revision-protected mutations require `expectedRevision`. Fetch the current record, apply your change using that revision, and handle **409 Conflict** by reading the latest state before retrying. Avoid overwriting a teammate's edits.
 
-Project visibility, ancestor privacy, and token scope still apply through the API. Git issue synchronization is inbound; local planning changes are not posted back to Git providers.
+Project visibility, ancestor privacy, and token scope still apply through the API. Check the project’s [repository sync settings](/docs/integrations/repository-sync/) before editing a linked issue. With two-way sync enabled, changes to the title and description can reach GitHub, Gitea, or GitLab. Priority, dates, milestones, and internal notes stay in Trestl.
 
 ## Prefer the CLI for agent workflows
 

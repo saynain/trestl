@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createDemoApi, ApiError } from './api';
+import { agentActivityStream, createDemoApi, ApiError } from './api';
+import type { AgentPage } from '../../shared/agent-activity';
 import type {
   Bootstrap,
   WorkItem,
@@ -242,6 +243,7 @@ test('capture retries are idempotent and stale delete Undo cannot remove edited 
 
 test('roadmap delivery links and weekly review updates persist in the isolated frame', async () => {
   const api = createDemoApi();
+  const initial = await api<Bootstrap>('/bootstrap');
   const project = await api<Project>('/projects/studio');
   const roadmap = project.roadmap!;
   const features = roadmap.features.map((feature, index) =>
@@ -276,5 +278,33 @@ test('roadmap delivery links and weekly review updates persist in the isolated f
   const linked = await api<ItemDetail>('/items/task-1');
   await api('/items/task-1', write('DELETE', { expectedRevision: linked.item.revision }));
   assert.deepEqual((await api<Project>('/projects/studio')).roadmap!.features[0].itemIds, []);
-  assert.equal((await createDemoApi()<Bootstrap>('/bootstrap')).projectUpdates?.length || 0, 0);
+  // Each frame timestamps its own seed. Only the original updates should be present.
+  const fresh = await createDemoApi()<Bootstrap>('/bootstrap');
+  assert.deepEqual(
+    fresh.projectUpdates?.map((update) => update.id),
+    initial.projectUpdates?.map((update) => update.id),
+  );
+});
+
+test('the launch demo connects the project update, roadmap, milestones and sample MCP activity', async () => {
+  const api = createDemoApi();
+  const data = await api<Bootstrap>('/bootstrap');
+  assert.equal(data.projectUpdates?.[0].projectId, 'studio');
+  const features = data.projects[0].roadmap!.features;
+  const launch = features.find((f) => f.id === 'launch')!;
+  assert.deepEqual(
+    launch.prerequisiteIds,
+    features.filter((f) => f.horizon === 'current').map((f) => f.id),
+  );
+  for (const milestone of data.milestones)
+    assert.ok(data.items.some((i) => i.milestoneId === milestone.id));
+  assert.equal(agentActivityStream, null);
+  const history = await api<AgentPage>('/agent-activity?view=all&project=studio');
+  assert.equal(history.data.length, 3);
+  assert.equal(history.userId, data.user.id);
+  const changed = await api<AgentPage>('/agent-activity?view=changes');
+  assert.equal(changed.data.length, 2);
+  const item = changed.data[0].item!;
+  await api('/items/' + item.id, write('DELETE', { expectedRevision: 1 }));
+  assert.deepEqual((await api<AgentPage>('/agent-activity?item=' + item.id)).data, []);
 });

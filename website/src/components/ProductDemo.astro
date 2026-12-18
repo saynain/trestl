@@ -6,6 +6,12 @@ import demoHtml from '../../.generated/demo.html?raw';
 // A changed app bundle must get a fresh iframe document, even on cached static hosts.
 const demoVersion = createHash('sha256').update(demoHtml).digest('hex').slice(0, 16);
 const demoUrl = `/play/?v=${demoVersion}`;
+const views = [
+  ['Board', '#/project/studio?tab=board', 'Move a card to change its status.'],
+  ['Overview', '#/project/studio?tab=overview', 'Open a priority to see the work behind it.'],
+  ['Roadmap', '#/project/studio?tab=roadmap', 'Try Priorities to decide what fits in the launch.'],
+  ['Agent activity', '#/agent-activity', 'Expand a change to see what the assistant edited.'],
+];
 ---
 <section id="product" class="wrap" aria-label="Try Trestl">
   <a class="skip-link" href="#integrations">Skip interactive demo</a>
@@ -13,7 +19,11 @@ const demoUrl = `/play/?v=${demoVersion}`;
     <noscript>Enable JavaScript to try the interactive demo.</noscript>
     <div class="demo-bar">
       <strong>Live demo</strong>
-      <span class="hint">Move a card or switch views.</span>
+      <div class="views" role="group" aria-label="Explore the sample workspace">
+        {views.map(([label, route, hint]) => (
+          <button type="button" data-route={route} data-hint={hint}>{label}</button>
+        ))}
+      </div>
       <button type="button" id="activate-demo" hidden>Tap to interact</button>
       <button type="button" id="expand-demo" hidden>
         <Maximize size={17} aria-hidden="true" /><span>Full screen</span>
@@ -30,7 +40,7 @@ const demoUrl = `/play/?v=${demoVersion}`;
       referrerpolicy="no-referrer"
     ></iframe>
     <div class="caption">
-      <p>Sample workspace. Changes reset on reload.</p>
+      <p><span class="hint"></span> Sample edits reset on reload.</p>
       <div class="actions" role="group" aria-label="Demo controls">
         <button type="button" id="follow-website-theme" title="Match the demo to the website theme">
           <Contrast size={18} aria-hidden="true" /><span>Match theme</span>
@@ -47,7 +57,34 @@ const demoUrl = `/play/?v=${demoVersion}`;
 <script>
   const demo = document.querySelector<HTMLElement>('#demo')!;
   const frame = demo.querySelector('iframe')!;
+  const open = demo.querySelector<HTMLAnchorElement>('#open-demo')!;
   const status = demo.querySelector('#demo-status')!;
+  const views = demo.querySelectorAll<HTMLButtonElement>('[data-route]');
+  const hint = demo.querySelector('.hint')!;
+  // Change only the app route so sample edits survive a trip between views.
+  function syncView() {
+    const hash = frame.contentDocument?.location.hash ?? '';
+    hint.textContent = '';
+    views.forEach(button => {
+      const route = button.dataset.route!;
+      const current = hash === route || hash.startsWith(route + '&') ||
+        (route === '#/agent-activity' && /^#\/agent-activity[/?]/.test(hash));
+      button.setAttribute('aria-pressed', String(current));
+      if (current) hint.textContent = button.dataset.hint!;
+    });
+  }
+  function trackView() {
+    frame.contentDocument?.defaultView?.addEventListener('hashchange', syncView);
+    syncView();
+  }
+  frame.addEventListener('load', trackView);
+  trackView();
+  views.forEach(button => button.addEventListener('click', () => {
+    const doc = frame.contentDocument;
+    if (doc?.location.pathname === '/play/') doc.location.hash = button.dataset.route!;
+    else frame.src = new URL(button.dataset.route!, open.href).href;
+    setInteractive(true);
+  }));
   const match = demo.querySelector('#follow-website-theme')!;
   let confirmation: number;
   match.addEventListener('click', () => {
@@ -59,7 +96,7 @@ const demoUrl = `/play/?v=${demoVersion}`;
     confirmation = window.setTimeout(() => label.textContent = 'Match theme', 1800);
   });
   demo.querySelector('#reset-product-demo')!.addEventListener('click', () => {
-    frame.src = frame.src;
+    frame.src = open.href;
     status.textContent = 'Demo reset to the original sample workspace.';
   });
 
@@ -77,7 +114,6 @@ const demoUrl = `/play/?v=${demoVersion}`;
   setInteractive(false);
 
   const expand = demo.querySelector<HTMLButtonElement>('#expand-demo')!;
-  const open = demo.querySelector<HTMLAnchorElement>('#open-demo')!;
   if (document.fullscreenEnabled) {
     expand.hidden = false;
     open.hidden = true;
@@ -109,6 +145,7 @@ const demoUrl = `/play/?v=${demoVersion}`;
     --frame-height: clamp(540px, 82svh, 790px);
   }
   .demo-bar {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 16px;
@@ -133,8 +170,21 @@ const demoUrl = `/play/?v=${demoVersion}`;
     border-radius: 50%;
     background: #389464;
   }
+  .views {
+    display: flex;
+    align-self: stretch;
+    gap: clamp(16px, 2.3vw, 36px);
+    margin-inline: auto;
+  }
+  .views button {
+    border-bottom: 2px solid transparent;
+  }
+  .views button[aria-pressed="true"] {
+    border-color: currentColor;
+    color: var(--rust);
+  }
   .hint {
-    color: var(--copy);
+    color: var(--ink);
   }
   #activate-demo {
     color: var(--rust);
@@ -144,11 +194,8 @@ const demoUrl = `/play/?v=${demoVersion}`;
   .preview #activate-demo::after {
     content: '';
     position: absolute;
-    inset: 46px 0 auto;
+    inset: 100% 0 auto;
     height: var(--frame-height);
-  }
-  #expand-demo, #open-demo {
-    margin-left: auto;
   }
   iframe {
     display: block;
@@ -228,8 +275,20 @@ const demoUrl = `/play/?v=${demoVersion}`;
       --radius: 14px;
     }
     .demo-bar {
-      gap: 12px;
+      height: auto;
+      flex-wrap: wrap;
+      gap: 0 12px;
       font-size: 13px;
+    }
+    #expand-demo, #open-demo {
+      margin-left: auto;
+    }
+    .views {
+      order: 1;
+      width: 100%;
+      justify-content: space-between;
+      gap: 4px;
+      border-top: 1px solid var(--line);
     }
     .hint {
       display: none;
@@ -249,7 +308,7 @@ const demoUrl = `/play/?v=${demoVersion}`;
   }
   @media (max-width: 374px) {
     .demo-bar {
-      gap: 8px;
+      gap: 0 8px;
       padding-inline: 9px;
       font-size: 12px;
     }

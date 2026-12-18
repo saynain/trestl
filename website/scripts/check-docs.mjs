@@ -60,6 +60,8 @@ assert.ok(
   'Search must include section-level content.',
 );
 const api = JSON.parse(await readFile(path.join(dist, 'docs/openapi.json'), 'utf8'));
+const pkg = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
+assert.equal(api.info.version, pkg.version, 'The API contract must match the release.');
 assert.ok(
   api.openapi && Object.keys(api.paths).length > 0,
   'The downloadable API contract must contain real endpoints.',
