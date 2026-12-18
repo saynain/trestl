@@ -62,7 +62,13 @@ export interface ProjectUpdate {
   createdAt: string;
 }
 export type RoadmapHorizon = 'current' | 'next' | 'future' | 'deferred';
+export interface RoadmapRelease {
+  /** Ranked active feature IDs. The first cut entries are in scope. */
+  order: string[];
+  cut: number;
+}
 export interface RoadmapFeature {
+  prerequisiteIds?: string[];
   /** Optional delivery references; omitted for editorial-only and older roadmaps. */
   projectIds?: string[];
   milestoneIds?: string[];
@@ -78,6 +84,7 @@ export interface RoadmapFeature {
   targetDate: string | null;
 }
 export interface Roadmap {
+  release?: RoadmapRelease;
   revision: number;
   headline: string;
   reviewNote: string;

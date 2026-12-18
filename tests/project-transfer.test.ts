@@ -270,6 +270,11 @@ test('portable project transfer preserves content, isolates access, validates re
       milestoneIds: [milestoneId],
       itemIds: [item.id, childItem.id, outsideItem.id, hiddenItemId],
     };
+    const launch = linkedProject.roadmap!.features[0];
+    const prep = { ...launch, id: randomUUID(), title: 'Prepare release' };
+    linkedProject.roadmap!.features.push(prep);
+    launch.prerequisiteIds = [prep.id];
+    linkedProject.roadmap!.release = { order: [prep.id, launch.id], cut: 1 };
     await sourceContext.store.put('projects', linkedProject);
     const sourceUpdates = (await src('GET', `/projects/${project.id}/updates`)).json().data;
     const exported = await src('GET', `/projects/${project.id}/export`);
@@ -355,6 +360,10 @@ test('portable project transfer preserves content, isolates access, validates re
     assert.equal(newChild.creationActorId, null);
     assert.deepEqual(newRoot.memberIds, []);
     assert.equal(newRoot.roadmap?.features[0].title, 'Release');
+    const [newLaunch, newPrep] = newRoot.roadmap!.features;
+    assert.notEqual(newPrep.id, prep.id);
+    assert.deepEqual(newLaunch.prerequisiteIds, [newPrep.id]);
+    assert.deepEqual(newRoot.roadmap!.release, { order: [newPrep.id, newLaunch.id], cut: 1 });
     assert.notEqual(
       newRoot.roadmap?.features[0].id,
       pack.projects.find((p: Project) => p.id === project.id).roadmap.features[0].id,

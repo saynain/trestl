@@ -1,32 +1,53 @@
-import { MilestoneList } from './MilestoneItems';
+import { RoadmapBoard, DeliveryProgress, HorizonLabel, type Delivery } from './RoadmapBoard';
+import { RoadmapMilestones, RoadmapTimeline } from './RoadmapTimeline';
+import { ReleasePlanner } from './RoadmapRelease';
+import { dependencyGraph } from '../../shared/roadmap';
+import { releaseFor } from '../lib/roadmap-release';
+import { RoadmapTerrain } from './RoadmapTerrain';
+import { Menu } from './Menu';
 import { Select } from './Select';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  Ban,
-  ChartNoAxesColumnIncreasing,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+} from 'react';
+import {
+  AlignLeft,
+  CalendarCheck,
   ChevronDown,
   ChevronUp,
+  Columns3,
+  Ellipsis,
+  Layers,
   Link2,
+  ListOrdered,
+  ListPlus,
+  ListTree,
   LogOut,
   Monitor,
   Pencil,
   Plus,
   Printer,
-  Settings2,
-  Shield,
-  Users,
+  Workflow,
   X,
 } from 'lucide-react';
 import type {
+  Milestone,
   Bootstrap,
   Project,
   Roadmap,
   RoadmapFeature,
   RoadmapHorizon,
+  RoadmapRelease,
 } from '../../shared/types';
 import { api, patch, ApiError } from '../lib/api';
 import { useApp } from '../lib/context';
-import { descendants, navigate, shortDate, today } from '../lib/model';
+import { descendants, navigate, today } from '../lib/model';
+import { horizons, moveRoadmapFeature, needsRationale, roadmapDate } from '../lib/roadmap-view';
 import { roadmapDelivery } from '../lib/roadmap-delivery';
 import { clearDraft, draftKey, readDraft, saveDraft } from '../lib/drafts';
 import {
@@ -34,24 +55,17 @@ import {
   shouldRecoverRoadmapDraft,
   type RoadmapDraft,
 } from '../lib/roadmap-drafts';
-import { Brand, Modal } from './ui';
+import { Brand, Modal, Segmented } from './ui';
 import { DateField } from './DateField';
 import './roadmap.css';
+import './roadmap-release.css';
 
-const horizons: { id: RoadmapHorizon; title: string; description: string }[] = [
-  { id: 'current', title: 'Current focus', description: 'Our priorities now' },
-  { id: 'next', title: 'Up next', description: 'Selected next · not scheduled' },
-  {
-    id: 'future',
-    title: 'Future possibilities',
-    description: 'Under consideration · no commitment',
-  },
-  {
-    id: 'deferred',
-    title: 'Not prioritized',
-    description: 'Deliberately outside the current plan',
-  },
-];
+const layouts = [
+  { value: 'board', label: 'Horizons', icon: <Columns3 /> },
+  { value: 'priorities', label: 'Priorities', icon: <ListOrdered /> },
+  { value: 'dependencies', label: 'Dependencies', icon: <Workflow /> },
+  { value: 'timeline', label: 'Timeline', icon: <ListTree /> },
+] as const;
 const emptyRoadmap: Roadmap = {
   revision: 0,
   headline: '',
@@ -59,65 +73,35 @@ const emptyRoadmap: Roadmap = {
   reviewedAt: null,
   features: [],
 };
-function AreaIcon({ area }: { area: string }) {
-  const Icon = /reliab|secur/i.test(area)
-    ? Shield
-    : /effic|cost/i.test(area)
-      ? ChartNoAxesColumnIncreasing
-      : /operat/i.test(area)
-        ? Settings2
-        : Users;
-  return <Icon size={19} strokeWidth={1.5} aria-hidden="true" />;
-}
-function DeliveryProgress({ feature, data }: { feature: RoadmapFeature; data: Bootstrap }) {
-  const delivery = roadmapDelivery(feature, data);
-  if (!delivery.linked) return null;
-  return (
-    <div className="roadmap-delivery-progress">
-      <span>
-        {delivery.total
-          ? `${delivery.done}/${delivery.total} work items done`
-          : 'Delivery linked · no work items yet'}
-      </span>
-      {delivery.total > 0 && (
-        <progress
-          value={delivery.done}
-          max={delivery.total}
-          aria-label={`${delivery.done} of ${delivery.total} work items done`}
-        />
-      )}
-      {delivery.atRisk && (
-        <span className="roadmap-delivery-risk">
-          Needs attention{delivery.overdue ? ` · ${delivery.overdue} overdue` : ''}
-          {delivery.blocked ? ` · ${delivery.blocked} blocked` : ''}
-          {delivery.slippedMilestones ? ` · ${delivery.slippedMilestones} late milestones` : ''}
-          {delivery.targetAtRisk ? ' · target at risk' : ''}
-        </span>
-      )}
-    </div>
-  );
-}
-function DeliveryLinks({ feature, close }: { feature: RoadmapFeature; close: () => void }) {
-  const { data, openItem } = useApp();
-  const delivery = roadmapDelivery(feature, data);
-  if (!delivery.linked)
-    return <p className="muted">No delivery links. This feature is an editorial priority.</p>;
+function DeliveryLinks({
+  feature,
+  delivery,
+  close,
+}: {
+  feature: RoadmapFeature;
+  delivery: Delivery;
+  close: () => void;
+}) {
+  const { openItem } = useApp();
+  if (!delivery.linked) return <p className="muted">No work linked to this initiative yet.</p>;
   const directItems = delivery.items.filter((item) => feature.itemIds?.includes(item.id));
   return (
-    <section className="roadmap-delivery-links" aria-label="Linked delivery">
-      <h3>Delivery</h3>
-      <DeliveryProgress feature={feature} data={data} />
-      <p className="muted">Progress uses visible linked work. Editorial status stays as written.</p>
+    <section className="roadmap-delivery-links" aria-label="Linked work">
+      <h3>Linked work</h3>
+      <DeliveryProgress delivery={delivery} />
+      <p className="muted">
+        Progress reflects the work you can see. You set the status separately.
+      </p>
       <ul>
         {delivery.projects.map((project) => (
           <li key={project.id}>
-            <a href={`#/project/${project.id}`}>Project: {project.name}</a>
+            <a href={`#/project/${project.id}`}>Project · {project.name}</a>
           </li>
         ))}
         {delivery.milestones.map((milestone) => (
           <li key={milestone.id}>
             <a href={`#/project/${milestone.projectId}?tab=overview/${milestone.id}`}>
-              Milestone: {milestone.title}
+              Milestone · {milestone.title}
             </a>
           </li>
         ))}
@@ -148,13 +132,43 @@ export default function RoadmapView({
 }) {
   const { data, refresh, toast } = useApp();
   const projectIds = descendants(data.projects, project.id);
-  const milestones = data.milestones.filter((m) => projectIds.has(m.projectId));
+  const milestones = data.milestones
+    .filter((m) => projectIds.has(m.projectId))
+    .sort((a, b) => (a.dueDate ?? '9999-99-99').localeCompare(b.dueDate ?? '9999-99-99'));
   const roadmap = project.roadmap ?? emptyRoadmap;
+  const date = today();
+  const deliveries = useMemo(
+    () => new Map(roadmap.features.map((f) => [f.id, roadmapDelivery(f, data, date)])),
+    [roadmap.features, data, date],
+  );
+  const [layout, setLayout] = useState<(typeof layouts)[number]['value']>(layouts[0].value);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<{ base: RoadmapRelease; plan: RoadmapRelease } | null>(
+    null,
+  );
+  const saved = releaseFor(roadmap.features, roadmap.release);
+  const plan = proposal ? releaseFor(roadmap.features, proposal.plan) : saved;
+  const stale =
+    !!proposal &&
+    JSON.stringify(releaseFor(roadmap.features, proposal.base)) !== JSON.stringify(saved);
+  const planning = layout === 'priorities' || layout === 'dependencies';
+  const [area, setArea] = useState('');
+  const [moving, setMoving] = useState(false);
+  const areas = [...new Set(roadmap.features.map((f) => f.area).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b),
+  );
+  const activeArea = !presenting && !planning && areas.includes(area) ? area : '';
+  const visible = activeArea
+    ? roadmap.features.filter((f) => f.area === activeArea)
+    : roadmap.features;
   const [selected, setSelected] = useState<string | null>(null);
   const [editor, setEditor] = useState<{
     base: Roadmap;
     feature?: RoadmapFeature;
     settings?: boolean;
+    dependencies?: boolean;
+    milestone?: Milestone;
+    initialOrder?: string[];
     horizon?: RoadmapHorizon;
   } | null>(null);
   const presentButton = useRef<HTMLButtonElement>(null);
@@ -175,22 +189,67 @@ export default function RoadmapView({
     window.addEventListener('keydown', fn);
     return () => window.removeEventListener('keydown', fn);
   }, [presenting, project.id]);
-  async function save(next: Roadmap) {
+  async function save(next: Roadmap, message = 'Roadmap saved') {
     await patch(`/projects/${project.id}/roadmap`, {
       expectedRevision: next.revision,
       headline: next.headline,
       reviewNote: next.reviewNote,
       reviewedAt: next.reviewedAt,
       features: next.features,
+      release: next.release && releaseFor(next.features, next.release),
     });
     setEditor(null);
     try {
       await refresh();
-      toast('Roadmap saved');
+      toast(message);
     } catch {
       toast('Roadmap saved. Refresh the page to see the latest version.', 'error');
     }
   }
+  async function savePlan() {
+    if (moving || stale) return;
+    setMoving(true);
+    try {
+      await save({ ...roadmap, release: plan }, 'Plan saved');
+      setProposal(null);
+    } catch (error) {
+      toast((error as Error).message, 'error');
+      if (error instanceof ApiError && error.status === 409)
+        await refresh().catch(() => toast('Could not refresh the roadmap.', 'error'));
+    } finally {
+      setMoving(false);
+    }
+  }
+  async function move(entry: RoadmapFeature, horizon: RoadmapHorizon, beforeId: string | null) {
+    if (moving || presenting) return;
+    const features = moveRoadmapFeature(roadmap.features, entry.id, horizon, beforeId);
+    if (features === roadmap.features) return;
+    if (entry.horizon !== horizon && needsRationale(entry, horizon)) {
+      setEditor({
+        base: roadmap,
+        feature: { ...entry, horizon },
+        initialOrder: features.map((f) => f.id),
+      });
+      return;
+    }
+    setMoving(true);
+    try {
+      await save(
+        { ...roadmap, features },
+        entry.horizon === horizon ? 'Initiative reordered' : 'Initiative moved',
+      );
+    } catch (error) {
+      toast((error as Error).message, 'error');
+      if (error instanceof ApiError && error.status === 409)
+        await refresh().catch(() => toast('Could not refresh the roadmap.', 'error'));
+    } finally {
+      setMoving(false);
+    }
+  }
+  const fromMilestone =
+    presenting || moving
+      ? undefined
+      : (milestone: Milestone) => setEditor({ base: roadmap, milestone });
   async function copyLink() {
     const url = new URL(location.href);
     url.hash = `/project/${project.id}?tab=roadmap-present`;
@@ -223,186 +282,181 @@ export default function RoadmapView({
           Exit presentation
         </button>
       </div>
+      <header className="roadmap-heading" style={{ '--map-color': project.color } as CSSProperties}>
+        <RoadmapTerrain />
+        <div className="roadmap-heading-copy">
+          <h2>{project.name} roadmap</h2>
+          {roadmap.headline && <p className="roadmap-headline">{roadmap.headline}</p>}
+          <div className="roadmap-review">
+            {roadmap.reviewedAt && (
+              <span>
+                <CalendarCheck size={14} /> Reviewed {roadmapDate(roadmap.reviewedAt)}
+              </span>
+            )}
+            {!presenting && (
+              <button
+                className="text-button"
+                disabled={moving}
+                onClick={() => setEditor({ base: roadmap, settings: true })}
+              >
+                <Pencil size={13} /> Edit summary
+              </button>
+            )}
+          </div>
+          {roadmap.reviewNote && (
+            <p className="roadmap-note">
+              <span>Since last review</span> {roadmap.reviewNote}
+            </p>
+          )}
+        </div>
+      </header>
       {!presenting && (
         <div className="roadmap-toolbar">
-          <div>
+          <Segmented label="Roadmap layout" value={layout} options={layouts} onChange={setLayout} />
+          {!planning && areas.length > 0 && (
+            <div className="roadmap-filter">
+              <Select
+                className="toolbar"
+                aria-label="Filter initiatives by area"
+                icon={<Layers />}
+                value={activeArea}
+                onChange={(e) => setArea(e.target.value)}
+              >
+                <option value="">All areas</option>
+                {areas.map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </Select>
+              {activeArea && (
+                <button
+                  className="icon-button sm"
+                  aria-label="Clear area filter"
+                  onClick={() => setArea('')}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          )}
+          <div className="roadmap-actions">
+            <Menu
+              label="Roadmap options"
+              trigger={(props) => (
+                <button
+                  {...props}
+                  className="icon-button"
+                  aria-label="Roadmap options"
+                  title="Roadmap options"
+                >
+                  <Ellipsis size={17} />
+                </button>
+              )}
+              items={[
+                { label: 'Copy link', icon: <Link2 size={15} />, onSelect: copyLink },
+                {
+                  label: 'Print / PDF',
+                  icon: <Printer size={15} />,
+                  onSelect: () => window.print(),
+                },
+              ]}
+            />
             <button
               className="button ghost"
-              onClick={() => setEditor({ base: roadmap, settings: true })}
-            >
-              <Pencil size={14} />
-              Edit summary
-            </button>
-            <button className="button ghost" onClick={copyLink}>
-              <Link2 size={14} />
-              Copy link
-            </button>
-            <button className="button ghost roadmap-print-button" onClick={() => window.print()}>
-              <Printer size={14} />
-              Print / PDF
-            </button>
-            <button
-              className="button ghost"
+              title="Present the full Horizons board"
+              aria-label="Present"
               ref={presentButton}
               onClick={() => navigate('project', project.id, 'roadmap-present')}
             >
               <Monitor size={15} />
-              Present
+              <span>Present</span>
             </button>
-            <button className="button primary" onClick={() => setEditor({ base: roadmap })}>
+            <button
+              className="button primary"
+              disabled={moving}
+              title="Add initiative"
+              aria-label="Add initiative"
+              onClick={() => setEditor({ base: roadmap })}
+            >
               <Plus size={15} />
-              Add feature
+              <span>Add initiative</span>
             </button>
           </div>
         </div>
       )}
-      <header className="roadmap-heading">
-        <div>
-          <p className="roadmap-eyebrow">Roadmap</p>
-          <h2>{project.name}</h2>
-          <p className="roadmap-headline">
-            {roadmap.headline || 'Our priorities, next steps, and future possibilities.'}
-          </p>
-        </div>
-        <div className="roadmap-review">
-          <span>
-            {roadmap.reviewedAt
-              ? `Reviewed ${new Date(roadmap.reviewedAt + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
-              : 'Not reviewed yet'}
-          </span>
-          {roadmap.reviewNote && <p>Since last review: {roadmap.reviewNote}</p>}
-        </div>
-      </header>
-      {milestones.length > 0 && (
-        <section className="roadmap-milestones" aria-label="Milestones">
-          <h3>Milestones</h3>
-          <MilestoneList milestones={milestones} />
-        </section>
+      {!presenting && planning ? (
+        <ReleasePlanner
+          layout={layout}
+          plan={plan}
+          focus={focus}
+          features={roadmap.features}
+          deliveries={deliveries}
+          busy={moving}
+          saved={!!roadmap.release}
+          dirty={!!proposal}
+          stale={stale}
+          change={(next) =>
+            setProposal(
+              next && JSON.stringify(saved) !== JSON.stringify(next)
+                ? { base: saved, plan: next }
+                : null,
+            )
+          }
+          commit={savePlan}
+          trace={(id) => {
+            setFocus(id);
+            setLayout('dependencies');
+          }}
+          open={setSelected}
+          edit={(feature, dependencies) => setEditor({ base: roadmap, feature, dependencies })}
+          add={() => setEditor({ base: roadmap })}
+        />
+      ) : presenting || layout === 'board' ? (
+        <>
+          <RoadmapBoard
+            features={visible}
+            deliveries={deliveries}
+            presenting={presenting}
+            busy={moving}
+            filtered={!!activeArea}
+            move={move}
+            open={setSelected}
+            edit={(feature) => setEditor({ base: roadmap, feature })}
+            add={(horizon) => setEditor({ base: roadmap, horizon })}
+          />
+          <RoadmapMilestones milestones={milestones} fromMilestone={fromMilestone} />
+        </>
+      ) : (
+        <RoadmapTimeline
+          features={visible}
+          milestones={milestones}
+          open={setSelected}
+          fromMilestone={fromMilestone}
+        />
       )}
-      <div className="roadmap-columns">
-        {horizons.slice(0, 3).map((horizon) => {
-          const features = roadmap.features.filter((f) => f.horizon === horizon.id);
-          return (
-            <section
-              className={`roadmap-column horizon-${horizon.id}`}
-              key={horizon.id}
-              aria-label={horizon.title}
-            >
-              <div className="roadmap-column-heading">
-                <h3>{horizon.title}</h3>
-                <p>{horizon.description}</p>
-              </div>
-              <div className="roadmap-cards">
-                {features.map((f) => (
-                  <button
-                    className="roadmap-card"
-                    key={f.id}
-                    onClick={() => setSelected(f.id)}
-                    aria-label={`View ${f.title}`}
-                  >
-                    <div className="roadmap-card-body">
-                      <h4>{f.title}</h4>
-                      {f.summary && <p>{f.summary}</p>}
-                      <DeliveryProgress feature={f} data={data} />
-                    </div>
-                    {(f.area || f.status || f.targetDate) && (
-                      <div className="roadmap-card-meta">
-                        {f.area && (
-                          <span className="roadmap-area">
-                            <AreaIcon area={f.area} />
-                            {f.area}
-                          </span>
-                        )}
-                        {f.status && (
-                          <span
-                            className={`roadmap-status ${/needs|blocked|risk/i.test(f.status) ? 'needs-attention' : ''}`}
-                          >
-                            {f.status}
-                          </span>
-                        )}
-                        {f.targetDate && (
-                          <span className="roadmap-date">Target {shortDate(f.targetDate)}</span>
-                        )}
-                      </div>
-                    )}
-                  </button>
-                ))}
-              </div>
-              {!features.length && (
-                <p className="roadmap-empty">
-                  {horizon.id === 'current'
-                    ? 'No current priorities yet.'
-                    : horizon.id === 'next'
-                      ? 'Nothing selected next.'
-                      : 'Room for future possibilities.'}
-                </p>
-              )}
-              {!presenting && (
-                <button
-                  className="text-button roadmap-add"
-                  onClick={() => setEditor({ base: roadmap, horizon: horizon.id })}
-                >
-                  <Plus size={14} />
-                  Add feature
-                </button>
-              )}
-            </section>
-          );
-        })}
-      </div>
-      <section className="roadmap-deferred" aria-label="Not prioritized">
-        <div className="roadmap-deferred-heading">
-          <h3>Not prioritized</h3>
-          <p>Deliberately outside the current plan</p>
-        </div>
-        <div className="roadmap-deferred-items">
-          {roadmap.features
-            .filter((f) => f.horizon === 'deferred')
-            .map((f) => (
-              <button
-                key={f.id}
-                className="roadmap-deferred-item"
-                onClick={() => setSelected(f.id)}
-                aria-label={`View ${f.title}`}
-              >
-                <Ban size={30} strokeWidth={1.2} aria-hidden="true" />
-                <span>
-                  <h4>{f.title}</h4>
-                  <p>{f.rationale || f.summary || 'No rationale added yet.'}</p>
-                </span>
-              </button>
-            ))}
-          {!roadmap.features.some((f) => f.horizon === 'deferred') && (
-            <p className="roadmap-empty">No features deliberately deferred.</p>
-          )}
-        </div>
-        {!presenting && (
-          <button
-            className="text-button roadmap-add"
-            onClick={() => setEditor({ base: roadmap, horizon: 'deferred' })}
-          >
-            <Plus size={14} />
-            Add
-          </button>
-        )}
-      </section>
-      <p className="roadmap-footnote">
-        Priorities may change as we learn. Dates are shown only when agreed.
-      </p>
       {feature && (
         <Modal title={feature.title} onClose={() => setSelected(null)}>
           <div className="simple-form roadmap-detail">
-            <span className={`roadmap-detail-horizon horizon-${feature.horizon}`}>
-              {horizons.find((h) => h.id === feature.horizon)?.title}
-            </span>
+            <HorizonLabel horizon={feature.horizon} />
             {feature.summary && <p>{feature.summary}</p>}
             <dl>
               <dt>Area</dt>
               <dd>{feature.area || 'Not specified'}</dd>
               <dt>Status</dt>
               <dd>{feature.status || 'Not specified'}</dd>
+              {!!feature.prerequisiteIds?.length && (
+                <>
+                  <dt>Prerequisites</dt>
+                  <dd>
+                    {feature.prerequisiteIds
+                      .map((id) => roadmap.features.find((f) => f.id === id)?.title)
+                      .join(', ')}
+                  </dd>
+                </>
+              )}
               <dt>Target date</dt>
-              <dd>{feature.targetDate ? shortDate(feature.targetDate) : 'No date committed'}</dd>
+              <dd>{feature.targetDate ? roadmapDate(feature.targetDate) : 'No date committed'}</dd>
             </dl>
             <h3>Scope</h3>
             <p className="roadmap-prose">{feature.scope || 'Scope has not been added yet.'}</p>
@@ -412,8 +466,12 @@ export default function RoadmapView({
                 : 'Priority rationale'}
             </h3>
             <p className="roadmap-prose">{feature.rationale || 'No rationale added yet.'}</p>
-            <DeliveryLinks feature={feature} close={() => setSelected(null)} />
-            {!presenting && (
+            <DeliveryLinks
+              feature={feature}
+              delivery={deliveries.get(feature.id)!}
+              close={() => setSelected(null)}
+            />
+            {!presenting && !moving && (
               <div className="form-actions">
                 <button
                   className="button primary"
@@ -423,20 +481,23 @@ export default function RoadmapView({
                   }}
                 >
                   <Pencil size={14} />
-                  Edit feature
+                  Edit initiative
                 </button>
               </div>
             )}
           </div>
         </Modal>
       )}
-      {editor && (
+      {editor && !presenting && (
         <RoadmapEditor
           key={`${editor.base.revision}-${editor.feature?.id ?? 'new'}-${editor.settings}`}
           {...editor}
           data={data}
           projectId={project.id}
-          save={save}
+          save={async (next) => {
+            await save(next);
+            if (!editor.settings && activeArea) setArea('');
+          }}
           reload={async () => {
             const latest = await api<Project>(`/projects/${project.id}`);
             return latest.roadmap ?? emptyRoadmap;
@@ -462,8 +523,8 @@ function isRoadmapDraft(value: unknown): value is RoadmapDraft {
     ) &&
     horizons.some((horizon) => horizon.id === entry.horizon) &&
     (entry.targetDate === null || typeof entry.targetDate === 'string') &&
-    ['projectIds', 'milestoneIds', 'itemIds'].every((key) => {
-      const refs = entry[key as 'projectIds' | 'milestoneIds' | 'itemIds'];
+    ['projectIds', 'milestoneIds', 'itemIds', 'prerequisiteIds'].every((key) => {
+      const refs = entry[key as 'projectIds' | 'milestoneIds' | 'itemIds' | 'prerequisiteIds'];
       return (
         refs === undefined || (Array.isArray(refs) && refs.every((ref) => typeof ref === 'string'))
       );
@@ -472,6 +533,11 @@ function isRoadmapDraft(value: unknown): value is RoadmapDraft {
     validSummary(saved.base) &&
     Number.isInteger(saved.base.revision) &&
     saved.base.revision >= 0 &&
+    (saved.base.release === undefined ||
+      (!!saved.base.release &&
+        Array.isArray(saved.base.release.order) &&
+        saved.base.release.order.every((id) => typeof id === 'string') &&
+        Number.isInteger(saved.base.release.cut))) &&
     Array.isArray(saved.base.features) &&
     saved.base.features.every(validFeature) &&
     validFeature(saved.draft) &&
@@ -483,6 +549,9 @@ function isRoadmapDraft(value: unknown): value is RoadmapDraft {
 function RoadmapEditor({
   base: initialBase,
   feature,
+  milestone,
+  initialOrder,
+  dependencies,
   settings,
   horizon,
   save,
@@ -493,6 +562,9 @@ function RoadmapEditor({
 }: {
   base: Roadmap;
   feature?: RoadmapFeature;
+  milestone?: Milestone;
+  initialOrder?: string[];
+  dependencies?: boolean;
   settings?: boolean;
   horizon?: RoadmapHorizon;
   save: (next: Roadmap) => Promise<void>;
@@ -501,9 +573,10 @@ function RoadmapEditor({
   data: Bootstrap;
   projectId: string;
 }) {
+  const draftId = milestone ? `milestone:${milestone.id}` : `new:${horizon ?? 'current'}`;
   const storageKey = draftKey(
     data.user,
-    `roadmap:${projectId}:${settings ? 'summary' : (feature?.id ?? `new:${horizon ?? 'current'}`)}`,
+    `roadmap:${projectId}:${settings ? 'summary' : (feature?.id ?? draftId)}`,
   );
   const [recovered] = useState(() => {
     const saved = readDraft(storageKey, isRoadmapDraft);
@@ -517,14 +590,15 @@ function RoadmapEditor({
     recovered?.draft ??
       feature ?? {
         id: crypto.randomUUID(),
-        title: '',
+        title: milestone?.title.slice(0, 120) ?? '',
         summary: '',
         area: '',
         horizon: horizon ?? 'current',
         status: '',
         scope: '',
         rationale: '',
-        targetDate: null,
+        targetDate: milestone?.dueDate ?? null,
+        milestoneIds: milestone ? [milestone.id] : undefined,
       },
   );
   const [summary, setSummary] = useState(
@@ -538,19 +612,43 @@ function RoadmapEditor({
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [order, setOrder] = useState(recovered?.order ?? base.features.map((f) => f.id));
+  const [order, setOrder] = useState(
+    recovered?.order ?? initialOrder ?? base.features.map((f) => f.id),
+  );
+  const linkCount =
+    (draft.projectIds?.length ?? 0) +
+    (draft.milestoneIds?.length ?? 0) +
+    (draft.itemIds?.length ?? 0);
+  const [showLinks, setShowLinks] = useState(!!milestone);
+  const [showDependencies, setShowDependencies] = useState(!!dependencies);
+  const graph = useMemo(() => dependencyGraph(base.features), [base.features]);
+  const choices = base.features.filter(
+    (entry) =>
+      entry.id !== draft.id &&
+      !graph?.upstream.get(entry.id)?.has(draft.id) &&
+      !draft.prerequisiteIds?.includes(entry.id),
+  );
+  const [showScope, setShowScope] = useState(false);
+  const nameId = useId();
+  const nameInput = useRef<HTMLInputElement>(null);
+  const work = useMemo(() => {
+    if (settings || feature || milestone) return [];
+    const ids = descendants(data.projects, projectId);
+    return data.items.filter(
+      (item) => item.projectId && ids.has(item.projectId) && item.status !== 'canceled',
+    );
+  }, [data, projectId, settings, feature, milestone]);
+  // Opening a prefilled form and dismissing it is not an edit.
+  const [initial] = useState({ draft, order });
+  const untouched = !recovered && !settings && draft === initial.draft && order === initial.order;
   useEffect(() => {
     const snapshot = { base, draft, summary, order };
-    if (isRoadmapDraftDirty(snapshot, !!settings, horizon ?? 'current'))
+    if (!untouched && isRoadmapDraftDirty(snapshot, !!settings, horizon ?? 'current'))
       saveDraft(storageKey, snapshot);
     else clearDraft(storageKey);
-  }, [storageKey, base, draft, summary, order, settings, horizon]);
+  }, [storageKey, base, draft, summary, order, settings, horizon, untouched]);
   function closeEditor() {
     if (busy) return;
-    const snapshot = { base, draft, summary, order };
-    if (isRoadmapDraftDirty(snapshot, !!settings, horizon ?? 'current'))
-      saveDraft(storageKey, snapshot);
-    else clearDraft(storageKey);
     close();
   }
   const field = <K extends keyof RoadmapFeature>(key: K, value: RoadmapFeature[K]) =>
@@ -570,10 +668,19 @@ function RoadmapEditor({
   }
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (!settings && needsRationale(draft)) {
+      setError('Add a reason for deferring this initiative.');
+      return;
+    }
     const features = order
       .map((id) => (id === draft.id ? draft : base.features.find((f) => f.id === id)!))
       .filter(Boolean);
     if (!features.some((entry) => entry.id === draft.id)) features.push(draft);
+    if (!settings && !dependencyGraph(features)) {
+      setError('Remove unavailable prerequisites or circular links before saving.');
+      setShowDependencies(true);
+      return;
+    }
     void persist(settings ? { ...base, ...summary } : { ...base, features });
   }
   const peers = order.filter(
@@ -591,7 +698,8 @@ function RoadmapEditor({
   }
   return (
     <Modal
-      title={settings ? 'Roadmap summary' : feature ? 'Edit feature' : 'Add feature'}
+      title={settings ? 'Roadmap summary' : feature ? 'Edit initiative' : 'Add initiative'}
+      className="roadmap-editor-modal"
       onClose={closeEditor}
     >
       <form className="simple-form roadmap-editor" onSubmit={submit}>
@@ -641,17 +749,50 @@ function RoadmapEditor({
             </>
           ) : (
             <>
-              <label className="field">
-                Feature name
+              <div className="field">
+                <div className="roadmap-name-label">
+                  <label htmlFor={nameId}>Initiative name</label>
+                  {work.length > 0 && !draft.title && linkCount === 0 && (
+                    <Select
+                      className="toolbar"
+                      aria-label="Project work"
+                      icon={<ListPlus />}
+                      searchable
+                      value=""
+                      onChange={(event) => {
+                        const item = work.find((i) => i.id === event.target.value);
+                        if (!item) return;
+                        setDraft((d) => ({
+                          ...d,
+                          title: item.title.slice(0, 120),
+                          targetDate: d.targetDate ?? item.dueDate,
+                          itemIds: [item.id],
+                        }));
+                        nameInput.current?.focus();
+                      }}
+                    >
+                      <option value="" disabled>
+                        Start from work
+                      </option>
+                      {work.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.identifier} · {item.title}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </div>
                 <input
+                  ref={nameInput}
+                  id={nameId}
                   className="input"
-                  autoFocus
+                  autoFocus={!initialOrder}
                   required
                   maxLength={120}
                   value={draft.title}
                   onChange={(e) => field('title', e.target.value)}
                 />
-              </label>
+              </div>
               <label className="field">
                 Purpose
                 <textarea
@@ -665,7 +806,7 @@ function RoadmapEditor({
               </label>
               <div className="roadmap-form-row">
                 <label className="field">
-                  Priority group
+                  Horizon
                   <Select
                     className="input"
                     value={draft.horizon}
@@ -683,153 +824,246 @@ function RoadmapEditor({
                   <input
                     className="input"
                     maxLength={60}
+                    list="roadmap-area-options"
                     value={draft.area}
                     onChange={(e) => field('area', e.target.value)}
-                    placeholder="e.g. Reliability"
+                    placeholder="e.g. Operations"
                   />
+                  <datalist id="roadmap-area-options">
+                    {[...new Set(base.features.map((f) => f.area).filter(Boolean))].map((area) => (
+                      <option key={area} value={area} />
+                    ))}
+                  </datalist>
                 </label>
               </div>
-              <label className="field">
-                Status or short update
-                <input
-                  className="input"
-                  list="roadmap-status-options"
-                  maxLength={80}
-                  value={draft.status}
-                  onChange={(e) => field('status', e.target.value)}
-                  placeholder="e.g. Scoped · awaiting capacity"
-                />
-              </label>
+              <div className="roadmap-form-row">
+                <label className="field">
+                  Status or short update
+                  <input
+                    className="input"
+                    list="roadmap-status-options"
+                    maxLength={80}
+                    value={draft.status}
+                    onChange={(e) => field('status', e.target.value)}
+                    placeholder="e.g. Waiting for approval"
+                  />
+                </label>
+                <div className="field">
+                  <span>Target date (optional)</span>
+                  <DateField
+                    variant="field"
+                    aria-label="Target date"
+                    placeholder="No date committed"
+                    value={draft.targetDate ?? ''}
+                    onChange={(value) => field('targetDate', value || null)}
+                  />
+                </div>
+              </div>
               <datalist id="roadmap-status-options">
                 {[
                   'In progress',
                   'Needs a decision',
-                  'Scoped · awaiting capacity',
-                  'Scope in progress',
+                  'Waiting for approval',
+                  'Planning',
                   'Exploring',
-                  'Scoped · no commitment',
+                  'On hold',
+                  'Completed',
                 ].map((s) => (
                   <option key={s} value={s} />
                 ))}
               </datalist>
-              <label className="field">
-                {draft.horizon === 'deferred'
-                  ? 'Why is this not prioritized?'
-                  : 'Priority rationale'}
-                <textarea
-                  className="input"
-                  rows={2}
-                  maxLength={500}
-                  value={draft.rationale}
-                  onChange={(e) => field('rationale', e.target.value)}
-                  placeholder="Explain the tradeoff or when to revisit."
-                  required={draft.horizon === 'deferred'}
-                />
-              </label>
-              <label className="field">
-                Scope
-                <textarea
-                  className="input"
-                  rows={3}
-                  maxLength={10000}
-                  value={draft.scope}
-                  onChange={(e) => field('scope', e.target.value)}
-                  placeholder="What is included, and what is outside the scope?"
-                />
-              </label>
-              <div className="field">
-                <span>Target date (optional)</span>
-                <DateField
-                  variant="field"
-                  aria-label="Target date"
-                  placeholder="No date committed"
-                  value={draft.targetDate ?? ''}
-                  onChange={(value) => field('targetDate', value || null)}
-                />
-              </div>
-              <fieldset className="roadmap-reference-picker">
-                <legend>Link delivery (optional)</legend>
-                <p className="muted">
-                  Connect work to show progress and delivery risks. You can keep this feature
-                  editorial only.
-                </p>
-                {(
-                  [
-                    {
-                      key: 'projectIds',
-                      label: 'Projects',
-                      options: data.projects.map((p) => ({ id: p.id, label: p.name })),
-                    },
-                    {
-                      key: 'milestoneIds',
-                      label: 'Milestones',
-                      options: data.milestones.map((m) => ({
-                        id: m.id,
-                        label: `${data.projects.find((p) => p.id === m.projectId)?.name ?? 'Project'} · ${m.title}`,
-                      })),
-                    },
-                    {
-                      key: 'itemIds',
-                      label: 'Work items',
-                      options: data.items.map((i) => ({
-                        id: i.id,
-                        label: `${i.identifier} · ${i.title}`,
-                      })),
-                    },
-                  ] as const
-                ).map(({ key, label, options }) => (
-                  <div key={key}>
-                    <label className="field">
-                      {label}
-                      <Select
-                        className="input"
-                        value=""
-                        disabled={(draft[key]?.length ?? 0) >= 100}
-                        onChange={(e) => {
-                          if (e.target.value && !draft[key]?.includes(e.target.value))
-                            field(key, [...(draft[key] ?? []), e.target.value]);
-                        }}
-                      >
-                        <option value="">Add {label.toLowerCase().replace(/s$/, '')}…</option>
-                        {options
-                          .filter((option) => !draft[key]?.includes(option.id))
-                          .map((option) => (
-                            <option key={option.id} value={option.id}>
-                              {option.label}
-                            </option>
-                          ))}
-                      </Select>
-                    </label>
-                    <ul className="roadmap-reference-list">
-                      {(draft[key] ?? []).map((id) => (
+              {(base.features.length > (feature ? 1 : 0) || !!draft.prerequisiteIds?.length) && (
+                <details
+                  className="roadmap-options"
+                  open={showDependencies}
+                  onToggle={(e) => setShowDependencies(e.currentTarget.open)}
+                >
+                  <summary>
+                    <Workflow size={15} /> Dependencies{' '}
+                    {Boolean(draft.prerequisiteIds?.length) && (
+                      <span className="roadmap-count">{draft.prerequisiteIds?.length}</span>
+                    )}{' '}
+                    <ChevronDown size={15} />
+                  </summary>
+                  <label className="field">
+                    What has to come first?
+                    <Select
+                      className="input"
+                      value=""
+                      searchable
+                      disabled={!choices.length}
+                      onChange={(e) =>
+                        field('prerequisiteIds', [...(draft.prerequisiteIds ?? []), e.target.value])
+                      }
+                    >
+                      <option disabled value="">
+                        {choices.length ? 'Add prerequisite…' : 'No other eligible initiatives'}
+                      </option>
+                      {choices.map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                          {entry.title}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <ul className="roadmap-reference-list">
+                    {draft.prerequisiteIds?.map((id) => {
+                      const name =
+                        base.features.find((entry) => entry.id === id)?.title ??
+                        'Unavailable initiative';
+                      return (
                         <li key={id}>
-                          <span>
-                            {options.find((option) => option.id === id)?.label ??
-                              'Unavailable record'}
-                          </span>
+                          <span>{name}</span>
                           <button
-                            type="button"
                             className="icon-button"
-                            aria-label={`Remove ${options.find((option) => option.id === id)?.label ?? 'unavailable reference'}`}
+                            type="button"
+                            aria-label={'Remove prerequisite ' + name}
                             onClick={() =>
                               field(
-                                key,
-                                draft[key]!.filter((value) => value !== id),
+                                'prerequisiteIds',
+                                draft.prerequisiteIds!.filter((key) => key !== id),
                               )
                             }
                           >
                             <X size={14} />
                           </button>
                         </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </fieldset>
+                      );
+                    })}
+                  </ul>
+                </details>
+              )}
+              <details
+                className="roadmap-options"
+                open={showScope || draft.horizon === 'deferred'}
+                onToggle={(event) => setShowScope(event.currentTarget.open)}
+              >
+                <summary>
+                  <AlignLeft size={15} /> Rationale and scope <ChevronDown size={15} />
+                </summary>
+                <label className="field">
+                  {draft.horizon === 'deferred'
+                    ? 'Why is this not prioritized?'
+                    : 'Priority rationale'}
+                  <textarea
+                    className="input"
+                    rows={2}
+                    maxLength={500}
+                    value={draft.rationale}
+                    onChange={(e) => field('rationale', e.target.value)}
+                    placeholder="Explain the tradeoff or when to revisit."
+                    autoFocus={!!initialOrder}
+                    required={draft.horizon === 'deferred'}
+                  />
+                </label>
+                <label className="field">
+                  Scope
+                  <textarea
+                    className="input"
+                    rows={3}
+                    maxLength={10000}
+                    value={draft.scope}
+                    onChange={(e) => field('scope', e.target.value)}
+                    placeholder="What is included, and what is outside the scope?"
+                  />
+                </label>
+              </details>
+              <details
+                className="roadmap-options"
+                open={showLinks}
+                onToggle={(event) => setShowLinks(event.currentTarget.open)}
+              >
+                <summary>
+                  <Link2 size={15} /> Link work{' '}
+                  {linkCount > 0 && <span className="roadmap-count">{linkCount}</span>}{' '}
+                  <ChevronDown size={15} />
+                </summary>
+                {showLinks && (
+                  <fieldset className="roadmap-reference-picker">
+                    <legend className="sr-only">Link work</legend>
+                    <p className="muted">
+                      Link projects, milestones or work items to show progress, overdue work and
+                      blockers.
+                    </p>
+                    {(
+                      [
+                        {
+                          key: 'projectIds',
+                          label: 'Projects',
+                          options: data.projects.map((p) => ({ id: p.id, label: p.name })),
+                        },
+                        {
+                          key: 'milestoneIds',
+                          label: 'Milestones',
+                          options: data.milestones.map((m) => ({
+                            id: m.id,
+                            label: `${data.projects.find((p) => p.id === m.projectId)?.name ?? 'Project'} · ${m.title}`,
+                          })),
+                        },
+                        {
+                          key: 'itemIds',
+                          label: 'Work items',
+                          options: data.items.map((i) => ({
+                            id: i.id,
+                            label: `${i.identifier} · ${i.title}`,
+                          })),
+                        },
+                      ] as const
+                    ).map(({ key, label, options }) => (
+                      <div key={key}>
+                        <label className="field">
+                          {label}
+                          <Select
+                            className="input"
+                            value=""
+                            disabled={(draft[key]?.length ?? 0) >= 100}
+                            onChange={(e) => {
+                              if (e.target.value && !draft[key]?.includes(e.target.value))
+                                field(key, [...(draft[key] ?? []), e.target.value]);
+                            }}
+                          >
+                            <option value="">Add {label.toLowerCase().replace(/s$/, '')}…</option>
+                            {options
+                              .filter((option) => !draft[key]?.includes(option.id))
+                              .map((option) => (
+                                <option key={option.id} value={option.id}>
+                                  {option.label}
+                                </option>
+                              ))}
+                          </Select>
+                        </label>
+                        <ul className="roadmap-reference-list">
+                          {(draft[key] ?? []).map((id) => (
+                            <li key={id}>
+                              <span>
+                                {options.find((option) => option.id === id)?.label ??
+                                  'Unavailable record'}
+                              </span>
+                              <button
+                                type="button"
+                                className="icon-button"
+                                aria-label={`Remove ${options.find((option) => option.id === id)?.label ?? 'unavailable reference'}`}
+                                onClick={() =>
+                                  field(
+                                    key,
+                                    draft[key]!.filter((value) => value !== id),
+                                  )
+                                }
+                              >
+                                <X size={14} />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </fieldset>
+                )}
+              </details>
               {feature && (
                 <div className="roadmap-order">
                   <span>
-                    Position in group: {position + 1} of {peers.length}
+                    Position in horizon {position + 1} of {peers.length}
                   </span>
                   <button
                     type="button"
@@ -854,11 +1088,6 @@ function RoadmapEditor({
             </>
           )}
         </fieldset>
-        {error && (
-          <p className="roadmap-error" role="alert">
-            {error}
-          </p>
-        )}
         <button
           type="button"
           className="text-button"
@@ -870,74 +1099,92 @@ function RoadmapEditor({
         >
           Discard draft
         </button>
-        {conflict && (
-          <button
-            type="button"
-            className="button"
-            onClick={() => {
-              setBusy(true);
-              void reload()
-                .then((latest) => {
-                  setBase(latest);
-                  setOrder(latest.features.map((entry) => entry.id));
-                  setConflict(false);
-                  setError(
-                    'Latest roadmap loaded. Your draft is kept; review it before saving again.',
-                  );
-                })
-                .catch((e) => setError((e as Error).message))
-                .finally(() => setBusy(false));
-            }}
-            disabled={busy}
-          >
-            Load latest and keep draft
-          </button>
-        )}
-        {removing ? (
-          <div className="roadmap-remove">
-            <p>Remove “{feature?.title}” from the roadmap?</p>
+        <div className="roadmap-editor-footer">
+          {error && (
+            <p className="roadmap-error" role="alert">
+              {error}
+            </p>
+          )}
+          {conflict && (
             <button
-              className="button danger"
               type="button"
-              disabled={busy || conflict}
-              onClick={() =>
-                void persist({
-                  ...base,
-                  features: base.features.filter((f) => f.id !== feature?.id),
-                })
-              }
-            >
-              Remove feature
-            </button>
-            <button
               className="button"
-              type="button"
+              onClick={() => {
+                setBusy(true);
+                void reload()
+                  .then((latest) => {
+                    setBase(latest);
+                    setOrder(latest.features.map((entry) => entry.id));
+                    setConflict(false);
+                    setError(
+                      'Latest roadmap loaded. Your draft is kept; review it before saving again.',
+                    );
+                  })
+                  .catch((e) => setError((e as Error).message))
+                  .finally(() => setBusy(false));
+              }}
               disabled={busy}
-              onClick={() => setRemoving(false)}
             >
-              Keep feature
+              Load latest and keep draft
             </button>
-          </div>
-        ) : (
-          <div className="form-actions">
-            {feature && !settings && (
+          )}
+          {removing ? (
+            <div className="roadmap-remove">
+              <p>Remove “{feature?.title}” from the roadmap?</p>
               <button
+                className="button danger"
                 type="button"
-                className="text-button danger-text roadmap-remove-trigger"
                 disabled={busy || conflict}
-                onClick={() => setRemoving(true)}
+                onClick={() =>
+                  void persist({
+                    ...base,
+                    features: base.features
+                      .filter((f) => f.id !== feature?.id)
+                      .map((entry) =>
+                        entry.prerequisiteIds
+                          ? {
+                              ...entry,
+                              prerequisiteIds: entry.prerequisiteIds.filter(
+                                (id) => id !== feature?.id,
+                              ),
+                            }
+                          : entry,
+                      ),
+                  })
+                }
               >
-                Remove from roadmap
+                Remove initiative
               </button>
-            )}
-            <button className="button" type="button" disabled={busy} onClick={closeEditor}>
-              Cancel
-            </button>
-            <button className="button primary" disabled={busy || conflict}>
-              {busy ? 'Saving…' : 'Save changes'}
-            </button>
-          </div>
-        )}
+              <button
+                className="button"
+                type="button"
+                disabled={busy}
+                onClick={() => setRemoving(false)}
+              >
+                Keep initiative
+              </button>
+            </div>
+          ) : (
+            <div className="form-actions">
+              {feature && !settings && (
+                <button
+                  type="button"
+                  className="text-button danger-text roadmap-remove-trigger"
+                  disabled={busy || conflict}
+                  onClick={() => setRemoving(true)}
+                >
+                  Remove from roadmap
+                </button>
+              )}
+              <button className="button" type="button" disabled={busy} onClick={closeEditor}>
+                Cancel
+              </button>
+              <button className="button primary" disabled={busy || conflict}>
+                {busy ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          )}
+        </div>
       </form>
     </Modal>
   );

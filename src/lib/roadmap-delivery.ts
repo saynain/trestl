@@ -2,7 +2,11 @@ import type { Bootstrap, RoadmapFeature } from '../../shared/types';
 import { descendants, today } from './model';
 
 /** Derived only from the caller's bootstrap. Linking never changes editorial status. */
-export function roadmapDelivery(feature: RoadmapFeature, data: Bootstrap, date = today()) {
+export function roadmapDelivery(
+  feature: Partial<Pick<RoadmapFeature, 'itemIds' | 'projectIds' | 'milestoneIds' | 'targetDate'>>,
+  data: Bootstrap,
+  date = today(),
+) {
   const projects = data.projects.filter((project) => feature.projectIds?.includes(project.id));
   const milestones = data.milestones.filter((milestone) =>
     feature.milestoneIds?.includes(milestone.id),

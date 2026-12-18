@@ -50,6 +50,26 @@ const schemas: Record<string, unknown> = {
       role: { type: 'string', enum: ['admin', 'member'] },
     },
   },
+  RoadmapRelease: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['order', 'cut'],
+    properties: {
+      order: {
+        type: 'array',
+        items: uuid,
+        uniqueItems: true,
+        maxItems: 100,
+        description: 'Rank every non-deferred initiative exactly once.',
+      },
+      cut: {
+        type: 'integer',
+        minimum: 0,
+        maximum: 100,
+        description: 'Number of ranked initiatives in scope, up to the length of order.',
+      },
+    },
+  },
   RoadmapFeature: {
     type: 'object',
     additionalProperties: false,
@@ -74,6 +94,13 @@ const schemas: Record<string, unknown> = {
       scope: { ...string, maxLength: 10000 },
       rationale: { ...string, maxLength: 500 },
       targetDate: date,
+      prerequisiteIds: {
+        type: 'array',
+        items: uuid,
+        uniqueItems: true,
+        maxItems: 100,
+        description: 'Other initiatives on this roadmap that must come first. Cycles are invalid.',
+      },
       projectIds: { type: 'array', items: uuid, maxItems: 100, uniqueItems: true },
       milestoneIds: { type: 'array', items: uuid, maxItems: 100, uniqueItems: true },
       itemIds: { type: 'array', items: uuid, maxItems: 100, uniqueItems: true },
@@ -86,6 +113,7 @@ const schemas: Record<string, unknown> = {
       headline: { ...string, maxLength: 240 },
       reviewNote: { ...string, maxLength: 500 },
       reviewedAt: date,
+      release: { $ref: '#/components/schemas/RoadmapRelease' },
       features: {
         type: 'array',
         maxItems: 100,
@@ -642,6 +670,7 @@ operation(
       headline: { ...string, maxLength: 240 },
       reviewNote: { ...string, maxLength: 500 },
       reviewedAt: date,
+      release: ref('RoadmapRelease'),
       features: { type: 'array', maxItems: 100, items: ref('RoadmapFeature') },
     },
   },
