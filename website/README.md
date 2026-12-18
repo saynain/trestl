@@ -51,7 +51,9 @@ Fumadocs UI supplies the notebook layout, responsive sidebar, table of contents,
 
 `src/lib/docs.ts` compiles GitHub-flavored Markdown, adds syntax highlighting, extracts headings, and rewrites repository-relative links to local docs pages. Links to files without a docs route continue to GitHub. Raw HTML in Markdown is not enabled. Search uses the same source content and heading anchors. The generated `/docs/openapi.json` comes directly from `server/openapi.ts`; a deployed Trestl server's own contract remains authoritative for that version.
 
-Run `pnpm --dir website check:docs` after a build to verify all built internal links and fragments, one H1 and metadata per guide, section-level search data, and the generated API contract. This check also runs as the last step of `build`.
+The footer and docs sidebar link to **What’s new** at `/docs/releases/latest/`. Bumping the root package version selects the corresponding `docs/releases/v<version>.md` for both the website and GitHub Release. Add that file in the same change.
+
+Run `pnpm --dir website check:docs` after a build to verify all built internal links and fragments, one H1 and metadata per guide, section-level search data, and the generated API contract and version. This check also runs as the last step of `build`.
 
 ## Structure
 
@@ -59,7 +61,7 @@ Run `pnpm --dir website check:docs` after a build to verify all built internal l
 - `src/components/Railway.astro` places one train over separate day and night drawings at mobile, desktop, and panoramic widths. Beyond 2172 CSS pixels, a forest extends the scene on either side. The rails are registered to `--rail` at each breakpoint.
 - `src/layouts/Site.astro` shares navigation, metadata, the theme control, and the footer between the homepage and the 404 page.
 - `src/components/ProductDemo.astro` embeds the dashboard with controls for theme matching, reset, and full screen. Browsers without fullscreen support open a fresh standalone demo.
-- `src/components/Integrations.astro` links to the guides for GitHub and Gitea, Confluence, MCP, the CLI, the REST API, and Raycast.
+- `src/components/Integrations.astro` links to the guides for GitHub, Gitea and GitLab sync, Confluence, MCP, the CLI, the REST API, and Raycast.
 - `src/components/GetStarted.astro` keeps each installation method's commands, requirements, and guide link together.
 - `src/styles/site.css`: marketing typography, layout, responsive design, and reduced-motion support.
 - `src/pages/docs/[...slug].astro`: statically generated docs pages.
@@ -78,7 +80,7 @@ Generated `public/demo/` and `.generated/` files are ignored by Git. Build the d
 
 ## Demo behavior
 
-Visitors use the same board, list, inbox, item editor, filters, Gantt, roadmap, resources, and canvas editor as the application. Common edits, comments, project creation, and canvas saves work against sample data. Resetting or reloading starts a fresh session; visitors never share data. The in-memory adapter is not the production server and does not reproduce every backend validation or automation rule.
+The demo toolbar opens the launch board, project overview, roadmap, and agent activity in the same workspace. The roadmap links to sample work and milestones. Agent activity shows sample MCP calls without connecting to an event stream. Common edits, comments, project creation, and canvas saves work against sample data. Resetting or reloading starts a fresh session. Each visitor has an isolated workspace.
 
 The compact sun/moon toggle defaults to system appearance and remembers an explicit light or dark choice. The demo follows the website until a visitor chooses Light, Dark, or System in the app's Account settings → Appearance. That manual override persists across reloads. Canvas appearance also follows until changed separately. “Match theme” clears these demo appearance overrides without resetting work. The standalone demo uses the website's saved choice, then the system appearance. Preferences continue to work for the current session if browser storage is blocked.
 
@@ -90,7 +92,7 @@ The homepage loads the selected landscape first. Focusing or hovering the theme 
 
 `demo/preferences.ts` supplies the demo-only inheritance policy. The actual settings and canvas components subscribe to appearance changes, keeping already-open controls synchronized without reloading the app or losing edits.
 
-Git connections and imported issues are illustrative. Live sync, credentials, account administration, and token creation require a real installation. The marketing copy describes inbound issue sync accurately: edits in Trestl are not posted back to Git providers. External source and documentation links remain ordinary links.
+Git connections and imported issues are illustrative. Live sync, credentials, account administration, mind map links, and token creation require a real installation. The [repository sync guide](../docs/repository-sync.md) covers read-only imports and two-way sync. External source and documentation links remain ordinary links.
 
 ## Links
 

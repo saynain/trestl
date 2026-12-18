@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { Activity, ChevronDown, Eye, PencilLine, CircleAlert } from 'lucide-react';
 import type { AgentConnection, AgentEvent, AgentPage } from '../../shared/agent-activity';
-import { api, ApiError } from '../lib/api';
+import { agentActivityStream, api, ApiError } from '../lib/api';
 import { useApp } from '../lib/context';
 import { clientForName } from '../lib/connect';
 import { actionLabel, activityGroups, eventAge, reconcileActivity } from '../lib/agent-activity';
@@ -172,8 +172,9 @@ function useLiveActivity() {
     function connect() {
       stop();
       if (!active()) return;
+      if (!agentActivityStream) return void load();
       if (typeof EventSource === 'undefined') return offline();
-      source = new EventSource('/api/v1/agent-activity/stream');
+      source = new EventSource(agentActivityStream);
       watchdog = window.setTimeout(offline, 10000);
       source.onerror = () => offline();
       source.onmessage = (event) => {

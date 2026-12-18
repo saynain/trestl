@@ -1,3 +1,5 @@
+import { version } from '../../../package.json';
+
 export const repository = 'https://github.com/saynain/trestl';
 
 export const docPages = [
@@ -8,6 +10,14 @@ export const docPages = [
     icon: 'rocket',
     file: 'website/src/content/docs/quick-start.md',
     description: 'Run Trestl locally and create your first account.',
+  },
+  {
+    slug: 'releases/latest',
+    title: `What’s new in v${version}`,
+    group: 'Get started',
+    icon: 'file',
+    file: `docs/releases/v${version}.md`,
+    description: 'Explore the latest changes, upgrade your installation, and find release downloads.',
   },
   {
     slug: 'desktop',
@@ -74,12 +84,20 @@ export const docPages = [
     description: 'Draw together, understand concurrent edits, and configure live connections.',
   },
   {
-    slug: 'integrations/github',
-    title: 'GitHub & Gitea',
+    slug: 'integrations/repository-sync',
+    title: 'Repository sync',
     group: 'Integrations',
     icon: 'git',
+    file: 'docs/repository-sync.md',
+    description: 'Import issues or sync them both ways with GitHub, Gitea, and GitLab.',
+  },
+  {
+    slug: 'integrations/github',
+    title: 'Shared GitHub connection',
+    group: 'Integrations',
+    icon: 'branch',
     file: 'docs/github-installation.md',
-    description: 'Connect repositories and bring issues into your projects.',
+    description: 'Connect an organization through a shared GitHub App installation.',
   },
   {
     slug: 'integrations/github-app',
@@ -95,7 +113,7 @@ export const docPages = [
     group: 'Integrations',
     icon: 'code',
     file: 'docs/mcp.md',
-    description: 'Connect AI clients and coding agents to Trestl with the Model Context Protocol.',
+    description: 'Connect AI clients with the Model Context Protocol and review their activity.',
   },
   {
     slug: 'integrations/cli',

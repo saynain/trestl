@@ -12,6 +12,10 @@ import type {
 } from '../../shared/types';
 import { createDemoState } from './seed';
 import { activityHeatmap } from '../../shared/activity-heatmap';
+import { reconcileActivity } from '../../src/lib/agent-activity';
+
+// The static playground has no server-sent events. Load its sample history once.
+export const agentActivityStream = null;
 
 export class ApiError extends Error {
   constructor(
@@ -123,6 +127,25 @@ export function createDemoApi() {
         installationName: data.workspace!.name,
       };
     if (url.pathname === '/bootstrap' && method === 'GET') return data;
+    if (url.pathname === '/agent-activity' && method === 'GET') {
+      const q = url.searchParams;
+      const matches = (key: string, value?: string) => !q.has(key) || q.get(key) === value;
+      return {
+        userId: data.user.id,
+        readsEnabled: true,
+        connections: [state.agentEvents[0].connection],
+        data: reconcileActivity(state.agentEvents, data).filter(
+          (event) =>
+            (q.get('view') === 'all' || event.outcome === 'changed') &&
+            matches('connection', event.connection.id) &&
+            matches('tool', event.tool) &&
+            matches('outcome', event.outcome) &&
+            matches('project', event.project?.id) &&
+            matches('item', event.item?.id) &&
+            event.at >= (q.get('since') ?? ''),
+        ),
+      };
+    }
     if (url.pathname === '/activity/heatmap' && method === 'GET') {
       const rawYear = url.searchParams.get('year') || String(new Date().getUTCFullYear());
       const year = Number(rawYear);

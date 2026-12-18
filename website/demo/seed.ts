@@ -5,8 +5,8 @@ import type {
   Activity,
   ProjectCanvas,
   CanvasCollection,
-  RoadmapHorizon,
 } from '../../shared/types';
+import type { AgentConnection, AgentEvent } from '../../shared/agent-activity';
 export function createDemoState() {
   const now = new Date().toISOString();
   const date = (offset: number) => {
@@ -72,7 +72,7 @@ export function createDemoState() {
       'STU',
       'Studio launch',
       '#c45532',
-      'A small team. A thoughtful product. Everything we need to take our next big idea into the world.',
+      'Launch a public demo and help visitors set up their first project.',
     ),
     project(
       'website',
@@ -94,56 +94,74 @@ export function createDemoState() {
   projects[3].visibility = 'private';
   projects[0].roadmap = {
     revision: 1,
-    headline: 'A considered launch. A foundation to build on.',
-    reviewNote: 'Website and onboarding are our focus this month.',
+    headline: 'From first visit to first project',
+    reviewNote: 'The demo is ready for testing. We moved templates out of the first release.',
     reviewedAt: date(0),
     features: [
-      [
-        'A home for the product',
-        'Share the product story and let people try it.',
-        'Experience',
-        'current',
-        'In progress',
-      ],
-      [
-        'An easier first five minutes',
-        'Help someone go from a fresh install to their first project.',
-        'Experience',
-        'current',
-        'In review',
-      ],
-      [
-        'Connect the tools we use',
-        'Bring repository issues and project context into one place.',
-        'Operations',
-        'next',
-        'Scoped',
-      ],
-      [
-        'A more expressive workspace',
-        'Explore templates for different kinds of work.',
-        'Experience',
-        'future',
-        'Exploring',
-      ],
-      [
-        'Native mobile apps',
-        'Keep the web experience our priority for now.',
-        'Experience',
-        'deferred',
-        'Not prioritized',
-      ],
-    ].map(([title, summary, area, horizon, status], i) => ({
-      id: `feature-${i}`,
-      title,
-      summary,
-      area,
-      horizon: horizon as RoadmapHorizon,
-      status,
-      scope: 'Personal projects and small teams.',
-      rationale: 'Make everyday work a little simpler.',
-      targetDate: null,
-    })),
+      {
+        id: 'demo',
+        title: 'An interactive website',
+        area: 'Website',
+        summary: 'Let visitors try the product before installing it.',
+        horizon: 'current',
+        status: 'In progress',
+        targetDate: date(7),
+        projectIds: ['website'],
+        milestoneIds: ['milestone-2'],
+        scope: 'Public demo and mobile layout.',
+        rationale: 'A screenshot cannot show how a board feels.',
+      },
+      {
+        id: 'guide',
+        title: 'The first five minutes',
+        area: 'Onboarding',
+        summary: 'Guide a new team through its first project.',
+        horizon: 'current',
+        status: 'In review',
+        targetDate: date(14),
+        itemIds: ['task-4', 'task-8', 'task-9'],
+        milestoneIds: ['milestone-1'],
+        scope: 'First project and first task.',
+        rationale: 'Make setup easy to finish in one sitting.',
+      },
+      {
+        id: 'launch',
+        title: 'Invite the first teams',
+        area: 'Launch',
+        summary: 'Watch three teams start a project without our help.',
+        horizon: 'next',
+        status: 'Scoped',
+        targetDate: date(18),
+        prerequisiteIds: ['demo', 'guide'],
+        itemIds: ['task-5'],
+        scope: 'Three pilot teams.',
+        rationale: 'See where people get stuck.',
+      },
+      {
+        id: 'templates',
+        title: 'Project templates',
+        area: 'Onboarding',
+        summary: 'Start a project from a familiar checklist.',
+        horizon: 'future',
+        status: 'Exploring',
+        targetDate: null,
+        prerequisiteIds: ['launch'],
+        itemIds: ['task-7'],
+        scope: 'Launch and review checklists.',
+        rationale: 'Base the first templates on real projects.',
+      },
+      {
+        id: 'mobile',
+        title: 'Native mobile apps',
+        area: 'Experience',
+        summary: 'Capture ideas away from a desk.',
+        horizon: 'deferred',
+        status: 'Not prioritized',
+        targetDate: null,
+        scope: 'iOS and Android.',
+        rationale: 'Finish the mobile web experience first.',
+      },
+    ],
   };
   const entries: [
     string,
@@ -155,11 +173,11 @@ export function createDemoState() {
     number,
   ][] = [
     ['studio', 'Find our visual direction', 'in_progress', 'high', 'design', -3, 2],
-    ['studio', 'Build something worth sharing', 'in_progress', 'high', 'product', -1, 6],
-    ['studio', 'Make it feel like us', 'in_review', 'medium', 'writing', -4, 1],
+    ['studio', 'Build the sample workspace', 'in_progress', 'high', 'product', -1, 6],
+    ['studio', 'Review the homepage copy', 'in_review', 'medium', 'writing', -4, 1],
     ['studio', 'Write the getting started guide', 'todo', 'medium', 'documentation', 3, 8],
-    ['studio', 'Invite a few curious people', 'todo', 'low', 'launch', 7, 10],
-    ['studio', 'A little less, a little better', 'done', 'medium', 'strategy', -6, -2],
+    ['studio', 'Invite three pilot teams', 'todo', 'low', 'launch', 15, 18],
+    ['studio', 'Choose a color palette', 'done', 'medium', 'design', -6, -2],
     ['studio', 'Explore project templates', 'backlog', 'low', 'ideas', 10, 15],
     ['studio', 'Check keyboard and screen reader flows', 'todo', 'high', 'accessibility', 4, 7],
     [
@@ -230,6 +248,10 @@ export function createDemoState() {
       visibility: 'private',
     })),
   );
+  for (const item of items) {
+    if (item.projectId === 'studio' && item.dueDate && item.dueDate <= date(14))
+      item.milestoneId = item.dueDate <= date(2) ? 'milestone-2' : 'milestone-1';
+  }
   items[9].source = {
     provider: 'github',
     integrationId: 'github-demo',
@@ -263,6 +285,16 @@ export function createDemoState() {
       createdAt: now,
     },
     projects,
+    projectUpdates: [
+      {
+        id: 'launch-update',
+        projectId: 'studio',
+        authorId: users[1].id,
+        health: 'on_track',
+        createdAt: now,
+        body: 'The first walkthrough is complete. Sam is checking the homepage copy while Alex finishes the setup guide. We’ll invite three teams once both are ready.',
+      },
+    ],
     items,
     relations: [{ id: 'dependency-1', itemId: 'task-1', targetId: 'task-4', kind: 'blocks' }],
     views: [
@@ -425,5 +457,42 @@ export function createDemoState() {
       },
     },
   ];
-  return { data, activity, canvases, collections: [] as CanvasCollection[] };
+  const connection: AgentConnection = {
+    id: 'demo-agent',
+    name: 'Studio assistant',
+    kind: 'token',
+    scope: 'write',
+  };
+  const agentEvents: AgentEvent[] = [
+    {
+      id: 'demo-edit',
+      at: now,
+      connection,
+      count: 1,
+      tool: 'update_work_item',
+      outcome: 'changed',
+      item: items[2],
+      changes: [{ field: 'status', before: 'in_progress', after: 'in_review' }],
+    },
+    {
+      id: 'demo-priority',
+      at: new Date(Date.parse(now) - 90_000).toISOString(),
+      connection,
+      count: 1,
+      tool: 'update_work_item',
+      outcome: 'changed',
+      item: items[7],
+      changes: [{ field: 'priority', before: 'medium', after: 'high' }],
+    },
+    {
+      id: 'demo-search',
+      at: new Date(Date.parse(now) - 120_000).toISOString(),
+      connection,
+      count: 1,
+      tool: 'list_ready_work',
+      outcome: 'read',
+      project: projects[0],
+    },
+  ];
+  return { data, activity, agentEvents, canvases, collections: [] as CanvasCollection[] };
 }

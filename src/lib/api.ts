@@ -1,5 +1,7 @@
 import { trackDesktopWrite } from './desktop-updates';
 import type { Bootstrap } from '../../shared/types';
+export const agentActivityStream = '/api/v1/agent-activity/stream';
+
 export class ApiError extends Error {
   status: number;
   constructor(
