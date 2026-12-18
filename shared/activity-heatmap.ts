@@ -55,7 +55,7 @@ export function activityHeatmap(
     const legacyImport =
       item?.source &&
       entry.kind === 'event' &&
-      /^Imported from (?:GitHub|Gitea) · /.test(entry.body);
+      /^Imported from (?:GitHub|Gitea|GitLab) · /.test(entry.body);
     if (item && native(entry) && !legacyImport) count(entry.userId, entry.createdAt);
   }
   return { year, days, total };

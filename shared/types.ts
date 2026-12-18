@@ -85,7 +85,7 @@ export interface Roadmap {
   features: RoadmapFeature[];
 }
 export interface IssueSource {
-  provider: 'github' | 'gitea';
+  provider: import('./git').Provider;
   integrationId: string;
   repository: string;
   number: number;
@@ -148,7 +148,7 @@ export interface Activity {
   itemId: string;
   userId: string;
   kind: 'comment' | 'event';
-  source?: { provider: 'github' | 'gitea'; author: string };
+  source?: { provider: import('./git').Provider; author: string };
   /** The app or token the change came through; absent when made in the web app. */
   via?: Via;
   body: string;

@@ -23,7 +23,7 @@ still developing.
 - Draw together in project canvases with live edits, collaborator cursors, and the
   embedded Excalidraw editor. See [canvas collaboration](docs/canvas-collaboration.md).
 - Collaborate through project sharing, assignments, and internal discussions.
-- Link GitHub/Gitea issues and Confluence documentation.
+- Sync GitHub, Gitea and GitLab issues by project and link Confluence documentation.
 - Use a standalone CLI, a scoped API, an MCP server for AI clients and coding agents
   ([Trestl for AI clients](docs/mcp.md)), and an optional
   Raycast extension, with a hosted installation or the desktop app.
@@ -114,7 +114,7 @@ On first visit, name the installation and create its administrator with an email
 
 With local authentication, administrators create colleague accounts in People. With external authentication, approved people are provisioned as members when they sign in. The setup administrator retains a local password for recovery. Trestl manages project permissions in every authentication mode.
 
-Git connections configured in Administration are shared with the installation. A Gitea service token or GitHub App installation gives everyone access to the repositories allowed by those credentials. Repository imports still follow Trestl project visibility. Existing personal Git credentials are preserved as personal; they are never silently shared. Confluence search currently uses each person's own credentials.
+Open a project’s **Resources → Connect repository** to authorize GitHub, Gitea or GitLab and choose repositories. [Repository sync](docs/repository-sync.md) supports personal OAuth accounts and shared service credentials. Mixed projects can keep new work in Trestl. Code teams can designate a default destination for tasks and bugs. Confluence search uses each person's own credentials.
 
 Personal API tokens act as your account within this server, subject to the token's scope and current permissions. Configure a CLI or Raycast client with the installation URL and one token. Disabling an account revokes its tokens and sessions.
 
@@ -160,6 +160,7 @@ configuration outside the product repository.
 - [Development and checks](docs/development.md)
 - [Docker, configuration, backups, and upgrades](deploy/README.md)
 - [Kubernetes deployment](deploy/kubernetes/README.md)
+- [Project repository sync and OAuth setup](docs/repository-sync.md)
 - [GitHub App integration](docs/github-app.md)
 - [CLI and agent integration](cli/README.md)
 - [Raycast extension](extensions/raycast/README.md)
@@ -174,7 +175,7 @@ while substantial filtering and authorization use application memory over
 PostgreSQL JSONB documents. Large installations need further query and load
 work. Kubernetes support is a deployment path, not a high-availability claim.
 
-Git issue synchronization is inbound. Email/push notification delivery and
+Each repository can sync to one project per workspace. Email/push notification delivery and
 installation-wide JSON restore are not implemented. Project export/import supports
 portability but does not replace database backups. Database migrations run at
 startup; back up before upgrading and retain your `APP_SECRET`.

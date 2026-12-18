@@ -1,0 +1,135 @@
+.git-repos {
+  margin: 24px 0;
+  border-block-start: 1px solid var(--border);
+  padding-top: 22px;
+}
+.git-repo,
+.git-actions,
+.git-search,
+.git-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.git-repo {
+  padding: 10px 0;
+  font-size: var(--text-ui);
+  gap: 12px;
+}
+.git-repo + .git-repo {
+  border-top: 1px solid var(--border);
+}
+.git-repo > div,
+.git-search > input,
+.git-check span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.git-repo > svg,
+.git-check svg,
+.git-check small {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.git-help {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  margin: 2px 0;
+}
+.git-setup,
+.git-policy {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border: 0;
+  font-size: var(--text-ui);
+  margin: 0;
+  padding: 0;
+}
+.git-setup {
+  padding: 16px 20px;
+  overflow: auto;
+}
+.git-dialog .modal-footer {
+  flex-shrink: 0;
+}
+.git-setup .text-button,
+.git-setup a,
+.git-policy summary {
+  font-size: var(--text-sm);
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.git-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.git-policy {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.git-policy details[open] > * + * {
+  margin-top: 12px;
+}
+.git-check {
+  cursor: pointer;
+  min-height: 20px;
+}
+.git-check input {
+  accent-color: var(--accent);
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+.git-options {
+  max-height: min(30vh, 220px);
+  overflow: auto;
+}
+.git-options .git-check {
+  padding: 8px;
+  border-radius: var(--radius);
+}
+.git-options .git-check:hover {
+  background: var(--hover);
+}
+.git-options .git-check:has(input:checked) {
+  background: var(--accent-soft);
+}
+.git-options .git-check:has(input:disabled) {
+  opacity: 0.62;
+}
+.git-notice {
+  margin: 10px 0;
+  display: grid;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.git-notice pre {
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow: auto;
+  font: inherit;
+}
+.git-publish {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.git-publish .button,
+.git-publish .select {
+  max-width: 100%;
+}
+.git-publish summary {
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  margin-block: 6px;
+}
+.git-publish[open] .button {
+  margin-top: 8px;
+}

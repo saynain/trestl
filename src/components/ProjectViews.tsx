@@ -1,3 +1,4 @@
+import { ProjectRepositories } from './ProjectRepositories';
 import './projects.css';
 import { MilestoneItems, MilestoneProgress } from './MilestoneItems';
 import ActivityHeatmap from './ActivityHeatmap';
@@ -721,21 +722,11 @@ export function Resources({ project }: { project: Project }) {
         </ul>
       ) : (
         <EmptyState
-          title="No resources linked"
+          title="No resource links yet"
           description="Link a Confluence page, repository, runbook or anything else the team needs."
         />
       )}
-      <p className="resource-sync-note">
-        <GitBranch size={14} aria-hidden="true" />
-        <span>Import repository issues into this project with a saved Git connection.</span>
-        <button
-          className="text-button"
-          onClick={() => navigate('settings', undefined, 'integrations')}
-        >
-          Manage integrations
-          <ArrowUpRight size={13} />
-        </button>
-      </p>
+      <ProjectRepositories key={project.id} projectId={project.id} />
       {gitIssueOpen && (
         <GitIssueSearch projectId={project.id} onClose={() => setGitIssueOpen(false)} />
       )}

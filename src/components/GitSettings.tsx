@@ -8,9 +8,9 @@ import { GitHubIcon } from './ui';
 export interface GitConnection {
   id: string;
   name: string;
-  provider: 'github' | 'gitea';
+  provider: 'github' | 'gitea' | 'gitlab';
   baseUrl: string;
-  authType?: 'token' | 'github-app' | 'github-installation';
+  authType?: 'token' | 'oauth' | 'github-app' | 'github-installation';
   githubAccount?: string;
   reconnectRequired?: boolean;
   shared?: boolean;
@@ -92,7 +92,7 @@ export default function GitSettings({
         <div>
           <h2>Git connections</h2>
           <p title="Everyone can use the repositories allowed by these credentials. Choose repository access with that shared audience in mind. Credentials stay on the server.">
-            Connect a Gitea server or GitHub organization for everyone in this installation.
+            Add a shared service account here, or connect a personal account from project Resources.
           </p>
         </div>
         {admin && connections.length > 0 && !editing && (
@@ -130,6 +130,7 @@ export default function GitSettings({
                 onChange={(e) => setProvider(e.target.value)}
               >
                 <option value="gitea">Gitea</option>
+                <option value="gitlab">GitLab · access token</option>
                 <option value="github-installation">GitHub App · organization</option>
                 <option value="github">GitHub · access token</option>
               </Select>
@@ -149,9 +150,10 @@ export default function GitSettings({
           {editing === 'new' && provider === 'github-installation' ? (
             <>
               <p className="settings-helper">
-                Register a GitHub App with read-only Issues and Metadata permissions, then install
-                it on your organization. Select all repositories or specific repositories on GitHub.
-                Enter the App ID, installation ID, and generated private key below.
+                Register a GitHub App with Metadata read access and Issues access (read and write
+                for two-way sync), then install it on your organization. Select all repositories or
+                specific repositories on GitHub. Enter the App ID, installation ID, and generated
+                private key below.
               </p>
               <div className="settings-form-grid">
                 <label className="field">
@@ -183,13 +185,24 @@ export default function GitSettings({
             <>
               {editing === 'new' && (
                 <label className="field">
-                  {provider === 'gitea' ? 'Gitea server URL' : 'GitHub API URL'}
+                  {provider === 'gitea'
+                    ? 'Gitea server URL'
+                    : provider === 'gitlab'
+                      ? 'GitLab server URL'
+                      : 'GitHub API URL'}
                   <input
                     className="input"
                     type="url"
                     name="baseUrl"
                     required
-                    defaultValue={provider === 'github' ? 'https://api.github.com' : ''}
+                    key={provider}
+                    defaultValue={
+                      provider === 'github'
+                        ? 'https://api.github.com'
+                        : provider === 'gitlab'
+                          ? 'https://gitlab.com'
+                          : ''
+                    }
                     placeholder="https://git.example.com"
                   />
                 </label>
@@ -206,8 +219,8 @@ export default function GitSettings({
                 />
               </label>
               <p className="settings-helper">
-                Use a service account or token with read access to the repositories and issues your
-                team needs. The Trestl server must be able to reach this address.
+                Grant read access for imports and issue write access for two-way sync. Choose
+                repositories appropriate for everyone in the workspace.
               </p>
             </>
           )}
@@ -266,7 +279,7 @@ export default function GitSettings({
                   </span>
                 </div>
                 <span className="settings-list-meta">
-                  {c.shared ? 'Shared with everyone' : 'Legacy personal connection'}
+                  {c.shared ? 'Shared with workspace' : 'Personal connection'}
                 </span>
                 {(admin || !c.shared) && (
                   <div className="settings-list-actions">

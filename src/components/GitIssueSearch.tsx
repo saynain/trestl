@@ -1,3 +1,4 @@
+import { providerNames } from '../../shared/git';
 import { Select } from './Select';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowUpRight, Check, Link2, Loader2, Search, Settings } from 'lucide-react';
@@ -68,7 +69,7 @@ export default function GitIssueSearch({
   async function lookup(event: FormEvent) {
     event.preventDefault();
     reset();
-    const match = reference.trim().match(/^([\w.-]+\/[\w.-]+)\s*#([1-9]\d*)$/);
+    const match = reference.trim().match(/^([\w.-]+(?:\/[\w.-]+)+)\s*#([1-9]\d*)$/);
     if (!match) {
       setError('Use owner/repository#123, including the issue number.');
       return;
@@ -133,7 +134,9 @@ export default function GitIssueSearch({
         ) : !connections.length ? (
           <div className="confluence-search-empty">
             <h3>Connect your Git account</h3>
-            <p>Save a GitHub or Gitea token once to reference issues in all your projects.</p>
+            <p>
+              Save a GitHub, Gitea or GitLab token once to reference issues in all your projects.
+            </p>
             <button
               className="button primary"
               onClick={() => {
@@ -161,7 +164,7 @@ export default function GitIssueSearch({
                 >
                   {connections.map((connection) => (
                     <option value={connection.id} key={connection.id}>
-                      {connection.name} · {connection.provider === 'github' ? 'GitHub' : 'Gitea'}
+                      {connection.name} · {providerNames[connection.provider]}
                     </option>
                   ))}
                 </Select>
@@ -228,7 +231,7 @@ export default function GitIssueSearch({
             )}
             <footer className="confluence-search-footer">
               Your token controls which issues you can read. Linking shares the issue title and URL
-              with project members. The issue stays in GitHub or Gitea.
+              with project members. The issue stays in GitHub, Gitea or GitLab.
             </footer>
           </>
         )}

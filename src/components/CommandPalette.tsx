@@ -1,3 +1,4 @@
+import { providerNames } from '../../shared/git';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Activity,
@@ -186,9 +187,7 @@ export default function CommandPalette({
       kind: 'item',
       label: i.title,
       itemKey: i.identifier,
-      trailing: i.source
-        ? `${i.source.provider === 'github' ? 'GitHub' : 'Gitea'} #${i.source.number}`
-        : undefined,
+      trailing: i.source ? `${providerNames[i.source.provider]} #${i.source.number}` : undefined,
       icon: <StatusIcon status={i.status} />,
       run: () => openItem(i.id),
     }));

@@ -7,7 +7,11 @@ import { type GitConnection, publicGitConnection } from './git-connections.ts';
 import { workspaceOf } from './workspaces.ts';
 const secret = () => process.env.APP_SECRET ?? '';
 const encode = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
-export async function installationCredential(ctx: AppContext, c: GitConnection) {
+export async function installationCredential(
+  ctx: AppContext,
+  c: GitConnection,
+  repository?: string,
+) {
   const saved = c.githubInstallation!;
   const payload = encode({
     iat: Math.floor(Date.now() / 1000) - 60,
@@ -31,7 +35,10 @@ export async function installationCredential(ctx: AppContext, c: GitConnection) 
     {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ permissions: { issues: 'read', metadata: 'read' } }),
+      body: JSON.stringify({
+        permissions: { issues: repository ? 'write' : 'read', metadata: 'read' },
+        ...(repository ? { repositories: [repository.split('/')[1]] } : {}),
+      }),
       signal: AbortSignal.timeout(10000),
       redirect: 'error',
     },

@@ -132,7 +132,7 @@ const schemas: Record<string, unknown> = {
     description:
       'Read-only origin metadata. Repository state is independent of local planning status; metadata remains after disconnection.',
     properties: {
-      provider: { type: 'string', enum: ['github', 'gitea'] },
+      provider: { type: 'string', enum: ['github', 'gitea', 'gitlab'] },
       integrationId: string,
       repository: string,
       number: { type: 'integer' },
@@ -203,7 +203,10 @@ const schemas: Record<string, unknown> = {
         readOnly: true,
         description:
           'Present only for imported repository comments; body contains the original Markdown.',
-        properties: { provider: { type: 'string', enum: ['github', 'gitea'] }, author: string },
+        properties: {
+          provider: { type: 'string', enum: ['github', 'gitea', 'gitlab'] },
+          author: string,
+        },
       },
       via,
       body: string,
@@ -728,7 +731,19 @@ for (const [path, schema, omit, required] of resources) {
     'post',
     `Create ${schema}`,
     ref(schema),
-    writable(schema, [...omit], [...required]),
+    path === 'items'
+      ? object(
+          {
+            ...writable(schema, [...omit]).properties,
+            repositoryId: {
+              ...string,
+              description:
+                'Choose a project repository to publish this item in a browser session. Omit to keep the work local.',
+            },
+          },
+          [...required],
+        )
+      : writable(schema, [...omit], [...required]),
     {
       created: true,
       ...(['items', 'milestones'].includes(path) ? { parameters: [idempotencyParameter] } : {}),
@@ -744,7 +759,7 @@ for (const [path, schema, omit, required] of resources) {
   operation(
     `/${path}/{id}`,
     'patch',
-    `Update ${schema}${path === 'items' ? '; linked title, description and externalUrl changes return 409. Planning fields stay local.' : ''}`,
+    `Update ${schema}${path === 'items' ? '. Browser edits to synced issue fields queue repository writes. Source URLs remain read-only.' : ''}`,
     path === 'items' ? object({ item: ref('WorkItem') }, ['item']) : ref(schema),
     path === 'items' || path === 'milestones'
       ? {
@@ -1103,10 +1118,26 @@ operation(
   { created: true },
 );
 
+schemas.RepositoryPolicy = object(
+  {
+    twoWay: { type: 'boolean' },
+    syncState: { type: 'boolean' },
+    syncLabels: { type: 'boolean' },
+    syncAssignees: { type: 'boolean' },
+    defaultDestination: { type: 'boolean' },
+    includeClosed: { type: 'boolean' },
+    label: string,
+    development: { type: 'boolean' },
+  },
+  ['twoWay'],
+);
 schemas.Integration = object({
+  policy: ref('RepositoryPolicy'),
+  cursor: string,
+  reconciledAt: string,
   id: string,
   connectionId: string,
-  provider: { type: 'string', enum: ['github', 'gitea'] },
+  provider: { type: 'string', enum: ['github', 'gitea', 'gitlab'] },
   name: string,
   baseUrl: string,
   repository: string,
@@ -1126,15 +1157,16 @@ operation(
 operation(
   '/integrations',
   'post',
-  'Connect a repository for inbound issue synchronization (administrator only)',
+  'Connect a repository as an administrator. Supplying a policy requires a browser and a saved connection. Omit it for legacy inbound imports.',
   ref('Integration'),
   object(
     {
-      provider: { type: 'string', enum: ['github', 'gitea'] },
+      provider: { type: 'string', enum: ['github', 'gitea', 'gitlab'] },
       name: string,
       baseUrl: string,
       repository: string,
       projectId: uuid,
+      policy: ref('RepositoryPolicy'),
       token: {
         type: 'string',
         writeOnly: true,
@@ -1160,7 +1192,7 @@ operation(
 operation(
   '/integrations/{id}/sync',
   'post',
-  'Fetch issues and source comments without writing to the repository',
+  'Process pending writes and reconcile linked issues and comments',
   object({
     imported: { type: 'integer' },
     updated: { type: 'integer' },
@@ -1168,14 +1200,105 @@ operation(
     integration: ref('Integration'),
   }),
 );
+operation(
+  '/integrations/{id}',
+  'patch',
+  'Replace sync settings as the repository connection owner',
+  ref('Integration'),
+  ref('RepositoryPolicy'),
+  { browserOnly: true },
+);
+operation(
+  '/integrations/{id}/webhook',
+  'get',
+  'Get the private webhook setup details as an administrator',
+  object({ path: string, secret: string }),
+  undefined,
+  { browserOnly: true },
+);
+operation(
+  '/projects/{id}/repositories',
+  'get',
+  'List repository sync settings and write access in this project',
+  {
+    type: 'array',
+    items: object({
+      id: string,
+      repository: string,
+      provider: string,
+      host: string,
+      canWrite: { type: 'boolean' },
+      policy: ref('RepositoryPolicy'),
+      pending: { type: 'integer' },
+      lastError: nullableString,
+      lastSyncedAt: nullableString,
+    }),
+  },
+);
+operation(
+  '/git/connections/{id}/repositories',
+  'get',
+  'List available repositories as an administrator',
+  {
+    type: 'array',
+    items: object({ name: string, private: { type: 'boolean' }, archived: { type: 'boolean' } }),
+  },
+  undefined,
+  { browserOnly: true },
+);
+operation('/items/{id}/git', 'get', 'Check pending repository changes and conflicts', {
+  type: 'array',
+  items: object({
+    id: string,
+    repository: string,
+    kind: { enum: ['create', 'update', 'comment'] },
+    canResolve: { type: 'boolean' },
+    error: string,
+    body: string,
+    conflict: { type: 'object' },
+  }),
+});
+const gitAction = (action: string, fields: Record<string, unknown> = {}) =>
+  object(
+    {
+      action: { const: action },
+      requestId: uuid,
+      expectedRevision: { type: 'integer', minimum: 0 },
+      ...fields,
+    },
+    ['action', 'requestId', 'expectedRevision', ...Object.keys(fields)],
+  );
+operation(
+  '/items/{id}/git',
+  'post',
+  'Publish an item, reply, unlink or resolve a pending change',
+  object({ accepted: { type: 'boolean' } }),
+  {
+    oneOf: [
+      gitAction('publish', { repositoryId: string }),
+      gitAction('reply', { body: string }),
+      gitAction('unlink'),
+      gitAction('resolve', {
+        id: string,
+        choice: { enum: ['retry', 'local', 'remote', 'cancel'] },
+      }),
+    ],
+  },
+  {
+    browserOnly: true,
+    description:
+      'Use the current item revision and a fresh UUID. Replay the same request ID only with the original payload.',
+  },
+);
 schemas.GitConnection = object({
+  workspaceId: string,
   id: string,
-  authType: { type: 'string', enum: ['token', 'github-app', 'github-installation'] },
+  authType: { type: 'string', enum: ['token', 'oauth', 'github-app', 'github-installation'] },
   shared: { type: 'boolean' },
   githubAccount: string,
   reconnectRequired: { type: 'boolean' },
   userId: uuid,
-  provider: { type: 'string', enum: ['github', 'gitea'] },
+  provider: { type: 'string', enum: ['github', 'gitea', 'gitlab'] },
   name: string,
   baseUrl: string,
   createdAt: string,
@@ -1274,7 +1397,7 @@ operation(
 const gitConnectionInput = object(
   {
     shared: { type: 'boolean', default: false },
-    provider: { type: 'string', enum: ['github', 'gitea'] },
+    provider: { type: 'string', enum: ['github', 'gitea', 'gitlab'] },
     name: string,
     baseUrl: string,
     token: { type: 'string', writeOnly: true },
@@ -1284,7 +1407,7 @@ const gitConnectionInput = object(
 operation(
   '/git/connections',
   'get',
-  'List shared installation Git connections and your legacy personal credentials',
+  'List workspace Git connections and your personal credentials',
   { type: 'array', items: ref('GitConnection') },
 );
 operation(
@@ -1322,7 +1445,7 @@ operation(
     closed: { type: 'boolean' },
     externalUrl: string,
     repository: string,
-    provider: { type: 'string', enum: ['github', 'gitea'] },
+    provider: { type: 'string', enum: ['github', 'gitea', 'gitlab'] },
   }),
   undefined,
   {
@@ -1349,13 +1472,45 @@ operation(
   'post',
   'Start a session-bound GitHub App authorization with state and PKCE',
   object({ authorizationUrl: string }),
-  object({ connectionId: string }),
+  object({ connectionId: string, projectId: uuid }),
   { browserOnly: true },
 );
 operation(
   '/git/github-app/callback',
   'get',
   'Consume GitHub authorization once and redirect to settings or GitHub repository selection',
+  {},
+  undefined,
+  {
+    browserOnly: true,
+    parameters: [
+      { name: 'state', in: 'query', required: true, schema: string },
+      { name: 'code', in: 'query', schema: string },
+      { name: 'error', in: 'query', schema: string },
+    ],
+  },
+);
+const oauthProvider = { type: 'string', enum: ['gitea', 'gitlab'] };
+operation(
+  '/git/oauth',
+  'get',
+  'List configured Gitea and GitLab OAuth providers',
+  { type: 'array', items: oauthProvider },
+  undefined,
+  { browserOnly: true },
+);
+operation(
+  '/git/oauth/authorize',
+  'post',
+  'Authorize a personal Git account from a project',
+  object({ authorizationUrl: string }),
+  object({ provider: oauthProvider, projectId: uuid }, ['provider', 'projectId']),
+  { browserOnly: true },
+);
+operation(
+  '/git/oauth/callback',
+  'get',
+  'Complete authorization and return to project resources',
   {},
   undefined,
   {
@@ -1375,11 +1530,11 @@ operation(
   undefined,
   { browserOnly: true },
 );
-for (const path of ['/git/github-app/callback', '/git/github-app/setup']) {
+for (const path of ['/git/oauth/callback', '/git/github-app/callback', '/git/github-app/setup']) {
   const endpoint = paths[path].get as { responses: Record<string, unknown> };
   delete endpoint.responses['200'];
   endpoint.responses['303'] = {
-    description: 'Redirect to settings or GitHub repository selection',
+    description: 'Redirect to the project, settings or GitHub repository selection',
     headers: { Location: { schema: string } },
   };
 }
@@ -1699,7 +1854,7 @@ export const openapi = {
     title: 'Trestl API',
     version: '0.4.0',
     description:
-      'Repository-independent project planning. Authenticate with a browser session or a scoped personal token. Core collection responses use data arrays; /integrations returns a direct array; item pagination uses opaque cursor values returned as nextCursor. Private project access is inherited by descendants. All dates are ISO YYYY-MM-DD and timestamps are UTC ISO 8601. The bootstrap endpoint is intended for small self-hosted workspaces. Repository imports require an admin account. Git and Confluence connections use individual credentials and explicit allowed origins. Work mutations never post to external providers; GitHub App authorization and refresh exchange credentials with GitHub. Changes made with a personal token or through an app connection record it as via on the activity entry, notification or created work item. Agents use the Model Context Protocol endpoint, which is not part of this API: the address is /mcp at the installation origin (see docs/mcp.md). Without a token the answer is 401 with a WWW-Authenticate challenge; a token that is not valid adds error="invalid_token".',
+      'Repository-independent project planning. Authenticate with a browser session or a scoped personal token. Core collection responses use data arrays; /integrations returns a direct array; item pagination uses opaque cursor values returned as nextCursor. Private project access is inherited by descendants. All dates are ISO YYYY-MM-DD and timestamps are UTC ISO 8601. The bootstrap endpoint is intended for small self-hosted workspaces. Repository imports require an admin account. Git connections may use personal accounts or shared credentials. Browser edits to linked issues can queue external writes under project sync settings. Internal comments remain local. Changes made with a personal token or through an app connection record it as via on the activity entry, notification or created work item. Agents use the Model Context Protocol endpoint, which is not part of this API: the address is /mcp at the installation origin (see docs/mcp.md). Without a token the answer is 401 with a WWW-Authenticate challenge; a token that is not valid adds error="invalid_token".',
   },
   servers: [{ url: '/api/v1' }],
   components: {

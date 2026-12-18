@@ -1,3 +1,6 @@
+import { useRepositories } from '../lib/repositories';
+import { providerNames } from '../../shared/git';
+import { PublishIssue, SyncChanges } from './ItemRepository';
 import { AgentHint } from './AgentStrip';
 import { CanvasBacklinks } from './CanvasBacklinks';
 import { ParentSelect, ParentPicker, HierarchyMenu } from './ParentPicker';
@@ -368,6 +371,7 @@ export default function ItemDetail({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [descriptionUploading, setDescriptionUploading] = useState(false);
+  const [externalReply, setExternalReply] = useState(false);
   const [comment, setComment] = useState('');
   const [commentUploading, setCommentUploading] = useState(false);
   const [commentPreview, setCommentPreview] = useState(false);
@@ -400,7 +404,7 @@ export default function ItemDetail({
         setError('');
         const draft = readDraft(editKey, isEditDraft);
         const base = draft?.base || next.item;
-        if (draft && hasDraftChanges(draft, base) && !next.item.source) {
+        if (draft && hasDraftChanges(draft, base)) {
           editBase.current = { title: base.title, description: base.description };
           setTitle(draft.title);
           setDescription(draft.description);
@@ -427,6 +431,7 @@ export default function ItemDetail({
     setDetail(null);
     setError('');
     setEditing(false);
+    setExternalReply(false);
     setComment(readDraft(commentKey, isCommentDraft)?.body || '');
     pendingComment.current = readDraft(commentRetryKey, isRetryIntent);
     setConflict(null);
@@ -524,9 +529,17 @@ export default function ItemDetail({
     if (comment.trim() && !commentUploading)
       await mutate(
         () => {
-          const body = { body: comment.trim() };
+          const body = { body: comment.trim(), ...(externalReply ? { action: 'reply' } : {}) };
           pendingComment.current = retryIntent(body, pendingComment.current);
           saveDraft(commentRetryKey, pendingComment.current);
+          if (externalReply) {
+            if (!writable) throw new Error('This issue is no longer writable.');
+            return post('/items/' + id + '/git', {
+              ...body,
+              expectedRevision: item?.revision ?? 0,
+              requestId: pendingComment.current.key,
+            });
+          }
           return api(`/items/${id}/comments`, {
             method: 'POST',
             body: JSON.stringify(body),
@@ -543,6 +556,7 @@ export default function ItemDetail({
           clearDraft(commentKey);
           clearDraft(commentRetryKey);
           pendingComment.current = null;
+          setExternalReply(false);
           setComment('');
           setCommentPreview(false);
         },
@@ -584,7 +598,22 @@ export default function ItemDetail({
     }
   }
   const source = item?.source;
-  const providerName = source?.provider === 'github' ? 'GitHub' : 'Gitea';
+  const { rows: repositories } = useRepositories(item?.projectId);
+  const binding = repositories.find((r) => source?.connected && r.id === source.integrationId);
+  const writable = !!binding?.canWrite;
+  const readOnly = !!source && !writable;
+  const providerName = source ? providerNames[source.provider] : '';
+  function gitAction(args: Record<string, string>) {
+    void mutate(
+      () =>
+        post('/items/' + id + '/git', {
+          ...args,
+          expectedRevision: item?.revision ?? 0,
+          requestId: crypto.randomUUID(),
+        }),
+      () => setExternalReply(false),
+    );
+  }
   const SourceIcon = source?.provider === 'github' ? GitHubIcon : GitFork;
   const project = data.projects.find((p) => p.id === item?.projectId);
   const parent = data.items.find((i) => i.id === item?.parentId);
@@ -681,7 +710,7 @@ export default function ItemDetail({
   function act(action: ItemAction) {
     if (!item || saving) return false;
     if (action === 'title' || action === 'description') {
-      if (source) return false;
+      if (readOnly) return false;
       beginEditing(action);
       return;
     }
@@ -785,7 +814,7 @@ export default function ItemDetail({
           >
             <Link2 size={16} />
           </button>
-          {!source && (
+          {!readOnly && (
             <button
               className="icon-button"
               aria-label="Edit title and description"
@@ -842,7 +871,9 @@ export default function ItemDetail({
                   <div className="item-source-identity">
                     <SourceIcon size={16} aria-hidden="true" />
                     <div>
-                      <span className="item-source-caption">Linked to {providerName}</span>
+                      <span className="item-source-caption">
+                        {writable ? 'Two-way sync with' : 'Linked to'} {providerName}
+                      </span>
                       <a href={source.url} target="_blank" rel="noopener noreferrer">
                         {source.repository} #{source.number}
                       </a>
@@ -879,7 +910,7 @@ export default function ItemDetail({
                   </div>
                 </section>
               )}
-              {editing && !source ? (
+              {editing && !readOnly ? (
                 <form
                   className="item-inline-editor"
                   onKeyDown={(event) => {
@@ -977,12 +1008,14 @@ export default function ItemDetail({
                   {item.description ? (
                     <MarkdownBody
                       className="item-description"
-                      onChange={source ? undefined : (description) => void update({ description })}
+                      onChange={
+                        readOnly ? undefined : (description) => void update({ description })
+                      }
                       saving={saving}
                     >
                       {item.description}
                     </MarkdownBody>
-                  ) : source ? (
+                  ) : readOnly ? (
                     <p className="item-section-empty">No description in {providerName}.</p>
                   ) : (
                     <button
@@ -996,7 +1029,10 @@ export default function ItemDetail({
                   )}
                 </>
               )}
-              {source && (
+              {item.projectId && repositories.length > 0 && (
+                <SyncChanges key={item.id} item={item} reload={reload} act={gitAction} />
+              )}
+              {source && readOnly && (
                 <div className="item-source-ownership">
                   <span>Title and description are managed in {providerName}.</span>
                   <a href={source.url} target="_blank" rel="noopener noreferrer">
@@ -1418,8 +1454,9 @@ export default function ItemDetail({
                   </li>
                   {detail!.activity.map((entry) => {
                     const user = data.users.find((u) => u.id === entry.userId);
-                    const commentProvider =
-                      entry.source?.provider === 'github' ? 'GitHub' : 'Gitea';
+                    const commentProvider = entry.source
+                      ? providerNames[entry.source.provider]
+                      : '';
                     const CommentSourceIcon =
                       entry.source?.provider === 'github' ? GitHubIcon : GitFork;
                     return entry.kind === 'event' ? (
@@ -1494,21 +1531,46 @@ export default function ItemDetail({
                 </ol>
                 <form
                   className="item-comment-form"
-                  aria-label={source ? 'Add an internal note' : 'Add a comment'}
+                  aria-label={
+                    externalReply
+                      ? 'Reply on ' + providerName
+                      : source
+                        ? 'Add an internal note'
+                        : 'Add a comment'
+                  }
                   onSubmit={sendComment}
                 >
                   <span className="item-comment-avatar">
                     <Avatar user={data.user} size={24} />
                   </span>
                   <fieldset disabled={saving} className="item-editor-fieldset">
+                    {writable && (
+                      <Select
+                        aria-label="Comment audience"
+                        className="chip"
+                        value={externalReply ? 'external' : 'internal'}
+                        onChange={(e) => setExternalReply(e.target.value === 'external')}
+                      >
+                        <option value="internal">Internal note</option>
+                        <option value="external">
+                          Reply on {providerName} · {source?.repository} #{source?.number}
+                        </option>
+                      </Select>
+                    )}
                     <div className={`item-composer ${commentPreview ? 'is-preview' : ''}`}>
                       <ImageMarkdownTextarea
                         excludeItemId={id}
                         projectId={item.projectId}
                         className="item-composer-input"
-                        aria-label={source ? 'Internal note' : 'Comment'}
+                        aria-label={
+                          externalReply ? 'Repository reply' : source ? 'Internal note' : 'Comment'
+                        }
                         placeholder={
-                          source ? 'Add an internal note…' : 'Leave a comment or an update…'
+                          externalReply
+                            ? 'Write a repository reply…'
+                            : source
+                              ? 'Add an internal note…'
+                              : 'Leave a comment or an update…'
                         }
                         rows={2}
                         data-shortcut="m"
@@ -1562,14 +1624,24 @@ export default function ItemDetail({
                           aria-keyshortcuts="Meta+Enter Control+Enter"
                           disabled={saving || commentUploading || !comment.trim()}
                         >
-                          {saving ? 'Saving…' : source ? 'Add internal note' : 'Comment'}
+                          {saving
+                            ? 'Saving…'
+                            : externalReply
+                              ? 'Reply on ' + providerName
+                              : source
+                                ? 'Add internal note'
+                                : 'Comment'}
                           {!saving && <kbd>{formatShortcut('mod+enter')}</kbd>}
                         </button>
                       </ImageMarkdownTextarea>
                     </div>
                     {source && (
                       <p className="item-comment-scope">
-                        Internal notes stay in Trestl and are never posted to {providerName}.
+                        {externalReply
+                          ? 'This reply will be visible to everyone with access to ' +
+                            source.repository +
+                            '.'
+                          : 'Internal notes stay in Trestl.'}
                       </p>
                     )}
                   </fieldset>
@@ -1581,6 +1653,13 @@ export default function ItemDetail({
             className={`item-properties ${mobilePropertiesExpanded ? 'expanded' : ''}`}
             aria-label="Properties"
           >
+            <PublishIssue
+              key={item.id}
+              item={item}
+              repositories={repositories}
+              act={gitAction}
+              saving={saving}
+            />
             {source && (
               <div className="item-repository-state">
                 <h3 className="item-rail-label">Repository</h3>
@@ -1588,12 +1667,19 @@ export default function ItemDetail({
                   <SourceIcon size={13} aria-hidden="true" />{' '}
                   {source.state === 'closed' ? 'Closed' : 'Open'} in {providerName}
                 </span>
-                <p>Updated from the repository on sync.</p>
+                <p>
+                  {binding?.policy?.syncState
+                    ? 'Completing or reopening this item updates the issue.'
+                    : 'Issue state and planning status are independent.'}
+                </p>
               </div>
             )}
             {source && (
-              <h3 className="item-rail-label" title="These attributes stay in Trestl.">
-                Local planning
+              <h3
+                className="item-rail-label"
+                title="Repository settings determine which fields synchronize."
+              >
+                Planning
               </h3>
             )}
             <fieldset id={`item-properties-${id}`} aria-busy={saving || undefined}>

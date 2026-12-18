@@ -1,3 +1,4 @@
+import { providerNames } from '../../shared/git';
 import { downloadFile } from '../lib/download';
 import AuthenticationSettings from './AuthenticationSettings';
 import WorkspacePeople from './WorkspacePeople';
@@ -240,7 +241,7 @@ function WorkspaceIntegrations() {
       <header className="settings-page-header">
         <div>
           <h1>Integrations</h1>
-          <p title="Repository imports share issues with people who can access the destination project. New Git connections are shared with everyone in this installation. Confluence search uses your personal account and its permissions.">
+          <p title="Repository imports share issues with people who can access the destination project. Service accounts are shared with the workspace. Personal accounts stay private. Confluence search uses your personal account and its permissions.">
             Connect Git repositories and Confluence documentation.
           </p>
         </div>
@@ -347,7 +348,10 @@ function Integrations({ connections }: { connections: GitConnection[] }) {
       <div className="settings-section-header">
         <div>
           <h2>Repository imports</h2>
-          <p>Sync a repository into a project using a saved Git connection.</p>
+          <p>
+            Manage imports here. Open a project’s Resources to select repositories and configure
+            two-way sync.
+          </p>
         </div>
         {admin && integrations.length > 0 && !adding && (
           <button
@@ -378,7 +382,7 @@ function Integrations({ connections }: { connections: GitConnection[] }) {
                 </option>
                 {connections.map((connection) => (
                   <option value={connection.id} key={connection.id}>
-                    {connection.name} · {connection.provider === 'github' ? 'GitHub' : 'Gitea'}
+                    {connection.name} · {providerNames[connection.provider]}
                   </option>
                 ))}
               </Select>

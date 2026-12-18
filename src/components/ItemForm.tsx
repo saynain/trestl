@@ -1,3 +1,5 @@
+import { useRepositories } from '../lib/repositories';
+import { providerNames } from '../../shared/git';
 import { assigneeOptions } from '../lib/assignees';
 import { ImageMarkdownTextarea } from './ImageMarkdownTextarea';
 import { Select } from './Select';
@@ -86,6 +88,16 @@ export default function ItemForm({
   const [visibility, setVisibility] = useState<Visibility>(
     recovered?.visibility || parent?.visibility || (projectId ? 'workspace' : 'private'),
   );
+  const { rows, loading: repoLoading, error: repoError } = useRepositories(project);
+  const [choice, setChoice] = useState<string | undefined>(recovered ? '' : undefined);
+  const destinations =
+    visibility === 'private' || parent?.visibility === 'private'
+      ? []
+      : rows.filter((r) => r.canWrite);
+  const destination =
+    choice === undefined
+      ? destinations.find((r) => r.policy?.defaultDestination && ['task', 'bug'].includes(type))
+      : destinations.find((r) => r.id === choice);
   const [saving, setSaving] = useState(false);
   const [imageUploading, setImageUploading] = useState(false);
   const [error, setError] = useState('');
@@ -128,7 +140,14 @@ export default function ItemForm({
   ]);
   async function submit(e?: FormEvent, keepOpen = false) {
     e?.preventDefault();
-    if (!title.trim() || saving || imageUploading || !formRef.current?.reportValidity()) return;
+    if (
+      !title.trim() ||
+      saving ||
+      repoLoading ||
+      imageUploading ||
+      !formRef.current?.reportValidity()
+    )
+      return;
     const formData = new FormData(formRef.current);
     const submittedStartDate = String(formData.get('startDate') || '');
     const submittedDueDate = String(formData.get('dueDate') || '');
@@ -137,6 +156,7 @@ export default function ItemForm({
     setError('');
     try {
       const body = {
+        ...(destination ? { repositoryId: destination.id } : {}),
         title: title.trim(),
         description,
         projectId: project || null,
@@ -209,7 +229,10 @@ export default function ItemForm({
         shortcut="shift+p"
         shortcutHint="ctrl+shift+j"
         value={project}
-        onChange={(e) => setProject(e.target.value)}
+        onChange={(e) => {
+          setProject(e.target.value);
+          setChoice('');
+        }}
       >
         <option value="">Personal inbox</option>
         {data.projects
@@ -354,7 +377,10 @@ export default function ItemForm({
                   aria-label="Visibility"
                   className={`pill ${visibility === 'workspace' ? 'icon-only' : ''}`}
                   value={visibility}
-                  onChange={(e) => setVisibility(e.target.value as Visibility)}
+                  onChange={(e) => {
+                    setVisibility(e.target.value as Visibility);
+                    setChoice('');
+                  }}
                 >
                   <option value="workspace">Workspace</option>
                   <option value="private">Private · only you</option>
@@ -362,6 +388,37 @@ export default function ItemForm({
               </div>
             }
           />
+          {destinations.length > 0 && (
+            <div className="git-destination">
+              <label className="field">
+                Destination
+                <Select
+                  aria-label="Issue destination"
+                  className="select"
+                  value={destination?.id ?? ''}
+                  onChange={(e) => setChoice(e.target.value)}
+                >
+                  <option value="">Trestl only</option>
+                  {destinations.map((r) => (
+                    <option value={r.id} key={r.id}>
+                      {providerNames[r.provider]} · {r.repository} · {r.host}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              {destination && (
+                <p className="muted">
+                  The title and description will be shared with everyone who can see{' '}
+                  {destination.repository}.
+                </p>
+              )}
+            </div>
+          )}
+          {repoError && (
+            <div className="form-error">
+              Could not load repositories. This item will stay in Trestl.
+            </div>
+          )}
           {error && (
             <div role="alert" className="form-error">
               {error}
@@ -384,9 +441,13 @@ export default function ItemForm({
             type="submit"
             title="Create work item; add Shift to the keyboard shortcut to keep composing"
             className="button primary lg"
-            disabled={!title.trim() || saving || imageUploading}
+            disabled={!title.trim() || saving || repoLoading || imageUploading}
           >
-            {saving ? 'Creating…' : 'Create item'}
+            {saving
+              ? 'Creating…'
+              : destination
+                ? 'Create ' + providerNames[destination.provider] + ' issue'
+                : 'Create item'}
           </button>
         </footer>
       </form>

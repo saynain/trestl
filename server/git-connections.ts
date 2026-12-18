@@ -1,10 +1,11 @@
+import { oauthCredential, registerGitOAuth } from './git-oauth.ts';
 import { installationCredential, registerGitHubInstallation } from './github-installation.ts';
-import { workspaceUser, workspaceOf } from './workspaces.ts';
+import { workspaceUser, workspaceOf, sameWorkspace } from './workspaces.ts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { User, Project, WorkItem } from '../shared/types.ts';
 import type { AppContext } from './context.ts';
-import type { WorkItem } from '../shared/types.ts';
-import { makeStore } from './db.ts';
+import { makeStore, type Store } from './db.ts';
 import {
   githubAppCredential,
   invalidateGitHubCredential,
@@ -14,6 +15,7 @@ import {
   decryptToken,
   encryptToken,
   fetchIssue,
+  repositoryClient,
   validateSource,
   ProviderRequestError,
   type Provider,
@@ -29,6 +31,14 @@ export interface GitConnection {
   name: string;
   baseUrl: string;
   encryptedToken: string;
+  oauth?: {
+    provider: 'gitea' | 'gitlab';
+    login: string;
+    accountId: number;
+    clientId: string;
+    expiresAt: number;
+    encryptedRefreshToken: string;
+  };
   githubApp?: {
     clientId: string;
     authorizationId: string;
@@ -44,6 +54,31 @@ export interface GitConnection {
   createdAt: string;
   updatedAt: string;
 }
+export function origins(c: GitConnection) {
+  const allowed = (process.env.INTEGRATION_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+  if (c.shared || c.oauth) allowed.push(new URL(c.baseUrl).origin);
+  return allowed;
+}
+export function providerOptions(ctx: AppContext, c: GitConnection) {
+  return {
+    allowedOrigins: origins(c),
+    bearer: !!c.oauth,
+    fetch: c.provider === 'github' ? ctx.githubFetch : undefined,
+  };
+}
+export async function forgetBinding(s: Store, id: string) {
+  await s.query("DELETE FROM entities WHERE collection='gitJobs' AND data->>'integrationId'=$1", [
+    id,
+  ]);
+  for (const item of await s.list<WorkItem>('items')) {
+    if (item.source?.integrationId === id && item.source.connected)
+      await s.put('items', { ...item, source: { ...item.source, connected: false } });
+  }
+  await s.remove('integrations', id);
+}
 export function publicGitConnection(connection: GitConnection) {
   return {
     id: connection.id,
@@ -56,11 +91,13 @@ export function publicGitConnection(connection: GitConnection) {
     createdAt: connection.createdAt,
     updatedAt: connection.updatedAt,
     configured: true,
-    authType: connection.githubInstallation
-      ? 'github-installation'
-      : connection.githubApp
-        ? 'github-app'
-        : 'token',
+    authType: connection.oauth
+      ? 'oauth'
+      : connection.githubInstallation
+        ? 'github-installation'
+        : connection.githubApp
+          ? 'github-app'
+          : 'token',
     ...(connection.githubApp
       ? {
           githubAccount: connection.githubApp.login,
@@ -72,21 +109,27 @@ export function publicGitConnection(connection: GitConnection) {
 export function gitToken(connection: GitConnection, secret: string) {
   return decryptToken(connection.encryptedToken, secret, connection.credentialId ?? connection.id);
 }
-export async function resolveGitCredential(ctx: AppContext, connection: GitConnection) {
-  if (connection.githubInstallation) return installationCredential(ctx, connection);
+export async function resolveGitCredential(
+  ctx: AppContext,
+  connection: GitConnection,
+  repository?: string,
+) {
+  if (connection.oauth) return oauthCredential(ctx, connection);
+  if (connection.githubInstallation) return installationCredential(ctx, connection, repository);
   if (connection.githubApp) return githubAppCredential(ctx, connection);
   return { connection, token: gitToken(connection, secretForGit()) };
 }
 const secretForGit = () => process.env.APP_SECRET ?? '';
-export async function ownGitConnection(ctx: AppContext, userId: string, id: string) {
+export async function ownGitConnection(ctx: AppContext, user: User, id: string) {
   const connection = await ctx.store.get<GitConnection>('gitConnections', id);
   if (
     !connection ||
-    (connection.userId !== userId &&
+    !sameWorkspace(connection, user) ||
+    (connection.userId !== user.id &&
       !(
         connection.shared &&
         connection.workspaceId &&
-        (await workspaceUser(ctx.store, userId, connection.workspaceId))
+        (await workspaceUser(ctx.store, user.id, connection.workspaceId))
       ))
   )
     ctx.fail(404, 'Git connection not found.');
@@ -103,6 +146,7 @@ export async function migrateGitConnections(ctx: AppContext) {
     const imports = await store.list<{
       id: string;
       creatorId: string;
+      projectId: string;
       provider: Provider;
       name: string;
       baseUrl: string;
@@ -115,6 +159,7 @@ export async function migrateGitConnections(ctx: AppContext) {
       const connection: GitConnection = {
         id: ctx.id(),
         userId: entry.creatorId,
+        workspaceId: (await store.get<Project>('projects', entry.projectId))?.workspaceId,
         provider: entry.provider,
         name: entry.name,
         baseUrl: entry.baseUrl,
@@ -145,7 +190,7 @@ export async function registerGitConnections(app: FastifyInstance, ctx: AppConte
   const input = z
     .object({
       shared: z.boolean().default(false),
-      provider: z.enum(['github', 'gitea']),
+      provider: z.enum(['github', 'gitea', 'gitlab']),
       name: z.string().trim().min(1).max(100),
       baseUrl: z.string().trim().max(2000).optional(),
       token: z
@@ -162,13 +207,34 @@ export async function registerGitConnections(app: FastifyInstance, ctx: AppConte
     return payload;
   });
   await registerGitHubApp(app, ctx);
+  registerGitOAuth(app, ctx);
   registerGitHubInstallation(app, ctx);
   app.get('/api/v1/git/connections', async (request) => {
     const user = ctx.requireUser(request);
     return (await ctx.store.list<GitConnection>('gitConnections'))
-      .filter((c) => c.userId === user.id || (c.shared && c.workspaceId === workspaceOf(user)))
+      .filter((c) => sameWorkspace(c, user) && (c.userId === user.id || c.shared))
       .map(publicGitConnection);
   });
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/git/connections/:id/repositories',
+    async (request) => {
+      const user = browserUser(request);
+      if (user.role !== 'admin') ctx.fail(403, 'Administrator access is required.');
+      const saved = await ownGitConnection(ctx, user, request.params.id);
+      if (saved.workspaceId && saved.workspaceId !== workspaceOf(user))
+        ctx.fail(404, 'Connection not found.');
+      const { token, connection } = await resolveGitCredential(ctx, saved);
+      try {
+        return await repositoryClient(
+          { ...connection, repository: 'owner/repo' },
+          token,
+          providerOptions(ctx, connection),
+        ).repositories(!!connection.githubInstallation, !!connection.githubApp);
+      } catch {
+        ctx.fail(502, 'Could not list repositories. Check authorization and repository access.');
+      }
+    },
+  );
   app.post('/api/v1/git/connections', async (request, reply) => {
     const user = browserUser(request);
     const parsed = input.safeParse(request.body);
@@ -214,7 +280,7 @@ export async function registerGitConnections(app: FastifyInstance, ctx: AppConte
   });
   app.put<{ Params: { id: string } }>('/api/v1/git/connections/:id', async (request) => {
     const user = browserUser(request);
-    const connection = await ownGitConnection(ctx, user.id, request.params.id);
+    const connection = await ownGitConnection(ctx, user, request.params.id);
     if (
       connection.shared &&
       (user.role !== 'admin' || connection.workspaceId !== workspaceOf(user))
@@ -222,6 +288,7 @@ export async function registerGitConnections(app: FastifyInstance, ctx: AppConte
       ctx.fail(403, 'Administrator access is required.');
     if (connection.githubInstallation)
       ctx.fail(400, 'Replace a GitHub App installation by reconnecting it.');
+    if (connection.oauth) ctx.fail(400, 'Reconnect this OAuth account instead.');
     if (connection.githubApp)
       ctx.fail(400, 'Use Reconnect GitHub to renew a GitHub App connection.');
     const parsed = input.pick({ name: true, token: true }).safeParse(request.body);
@@ -255,7 +322,7 @@ export async function registerGitConnections(app: FastifyInstance, ctx: AppConte
   });
   app.delete<{ Params: { id: string } }>('/api/v1/git/connections/:id', async (request, reply) => {
     const user = browserUser(request);
-    const connection = await ownGitConnection(ctx, user.id, request.params.id);
+    const connection = await ownGitConnection(ctx, user, request.params.id);
     if (
       connection.shared &&
       (user.role !== 'admin' || connection.workspaceId !== workspaceOf(user))
@@ -270,11 +337,11 @@ export async function registerGitConnections(app: FastifyInstance, ctx: AppConte
       const dependent = new Set(
         imports.filter((i) => i.connectionId === request.params.id).map((i) => i.id),
       );
-      for (const item of await store.list<WorkItem>('items')) {
-        if (item.source && dependent.has(item.source.integrationId))
-          await store.put('items', { ...item, source: { ...item.source, connected: false } });
-      }
-      for (const id of dependent) await store.remove('integrations', id);
+      for (const id of dependent) await forgetBinding(store, id);
+      await db.query(
+        "DELETE FROM entities WHERE collection='gitJobs' AND data->>'connectionId'=$1 AND data->>'kind'='comment'",
+        [connection.id],
+      );
       await db.query(
         "DELETE FROM entities WHERE collection='githubAuthorizationStates' AND data->>'userId'=$1 AND (data->>'connectionId' IS NULL OR data->>'connectionId'=$2)",
         [user.id, request.params.id],
@@ -286,10 +353,11 @@ export async function registerGitConnections(app: FastifyInstance, ctx: AppConte
   app.get<{ Params: { id: string }; Querystring: { repository?: string; number?: string } }>(
     '/api/v1/git/connections/:id/issue',
     async (request) => {
-      let connection = await ownGitConnection(ctx, ctx.requireUser(request).id, request.params.id);
-      const permittedOrigins = connection.shared
-        ? [...allowedOrigins, new URL(connection.baseUrl).origin]
-        : allowedOrigins;
+      let connection = await ownGitConnection(ctx, ctx.requireUser(request), request.params.id);
+      const permittedOrigins =
+        connection.shared || connection.oauth
+          ? [...allowedOrigins, new URL(connection.baseUrl).origin]
+          : allowedOrigins;
       const parsed = z
         .object({
           repository: z.string().trim().min(1).max(300),
@@ -309,7 +377,7 @@ export async function registerGitConnections(app: FastifyInstance, ctx: AppConte
         connection = resolved.connection;
         token = resolved.token;
       } catch (error) {
-        if (connection.githubApp) throw error;
+        if (connection.githubApp || connection.oauth || connection.githubInstallation) throw error;
         ctx.fail(
           503,
           'Git credentials could not be decrypted. Restore APP_SECRET or update your token.',
@@ -322,6 +390,7 @@ export async function registerGitConnections(app: FastifyInstance, ctx: AppConte
           token,
           {
             allowedOrigins: permittedOrigins,
+            bearer: !!connection.oauth,
             ...(connection.githubApp || connection.githubInstallation
               ? { fetch: ctx.githubFetch }
               : {}),
@@ -334,7 +403,7 @@ export async function registerGitConnections(app: FastifyInstance, ctx: AppConte
           connection.githubApp
         ) {
           await invalidateGitHubCredential(ctx, connection);
-          ctx.fail(401, 'GitHub authorization was revoked. Reconnect GitHub in Settings.');
+          ctx.fail(401, 'GitHub authorization was revoked. Reconnect GitHub in project Resources.');
         }
         if (
           error instanceof Error &&

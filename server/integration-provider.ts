@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
-export type Provider = 'github' | 'gitea';
+import type { Provider, RepositoryOption } from '../shared/git.ts';
+export type { Provider } from '../shared/git.ts';
 export class ProviderRequestError extends Error {
   constructor(
     readonly providerStatus: number,
@@ -29,6 +30,8 @@ export interface SourceIssue {
   closed: boolean;
   externalUrl: string;
   labels: string[];
+  assignees: string[];
+  version?: number;
   comments: SourceComment[];
 }
 
@@ -66,7 +69,9 @@ export function validateSource(
   allowedOrigins: string[] = [],
 ): RepositorySource {
   if (
-    !/^[\w.-]+\/[\w.-]+$/.test(source.repository) ||
+    !(source.provider === 'gitlab' ? /^[\w.-]+(?:\/[\w.-]+)+$/ : /^[\w.-]+\/[\w.-]+$/).test(
+      source.repository,
+    ) ||
     source.repository.split('/').some((part) => part === '.' || part === '..')
   ) {
     throw new Error('Repository must be in owner/repository format.');
@@ -88,7 +93,7 @@ export function validateSource(
   }
   const trusted = allowedOrigins.some((origin) => origin.replace(/\/$/, '') === url.origin);
   const github = source.provider === 'github' && url.origin === 'https://api.github.com';
-  if (!github && !trusted)
+  if (!github && !(source.provider === 'gitlab' && url.origin === 'https://gitlab.com') && !trusted)
     throw new Error(
       'Provider origin is not permitted. Add its exact origin to INTEGRATION_ALLOWED_ORIGINS.',
     );
@@ -97,7 +102,12 @@ export function validateSource(
   if (source.provider === 'github' && github && path)
     throw new Error('GitHub base URL must be https://api.github.com.');
   if (/%|\.\./.test(path)) throw new Error('Provider base path is invalid.');
-  const canonicalPath = source.provider === 'gitea' ? path.replace(/\/api\/v1$/, '') : path;
+  const canonicalPath =
+    source.provider === 'gitea'
+      ? path.replace(/\/api\/v1$/, '')
+      : source.provider === 'gitlab'
+        ? path.replace(/\/api\/v4$/, '')
+        : path;
   return {
     ...source,
     repository: source.repository.trim(),
@@ -111,6 +121,10 @@ interface FetchOptions {
   timeoutMs?: number;
   maxPages?: number;
   pageSize?: number;
+  bearer?: boolean;
+  since?: string;
+  openOnly?: boolean;
+  include?: (issue: SourceIssue) => boolean;
 }
 type JsonRecord = Record<string, unknown>;
 function record(value: unknown): JsonRecord {
@@ -132,7 +146,7 @@ function date(value: unknown): string {
   return Number.isNaN(parsed.getTime()) ? new Date(0).toISOString() : parsed.toISOString();
 }
 
-async function readJson(response: Response): Promise<unknown> {
+export async function readJson(response: Response): Promise<unknown> {
   const maxBytes = 5 * 1024 * 1024;
   if (Number(response.headers.get('content-length') || 0) > maxBytes)
     throw new Error('Provider response exceeded the 5 MB limit.');
@@ -161,195 +175,268 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-/** Only GET requests are used. Remote-provided URLs and redirects are never followed. */
-export async function fetchRepository(
-  sourceInput: RepositorySource,
-  token: string,
-  options: FetchOptions = {},
-): Promise<SourceIssue[]> {
-  const source = validateSource(sourceInput, options.allowedOrigins);
-  const request = options.fetch ?? fetch;
-  const pageSize = Math.min(options.pageSize ?? 100, 100);
-  const maxPages = options.maxPages ?? 100;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 120_000);
-  timeout.unref();
-  let totalBytes = 0;
-  const base =
-    source.provider === 'gitea' && !source.baseUrl.endsWith('/api/v1')
-      ? `${source.baseUrl}/api/v1`
+export type IssueEdit = Partial<
+  Pick<SourceIssue, 'title' | 'description' | 'closed' | 'assignees' | 'labels'>
+>;
+
+export function webRoot(source: Pick<RepositorySource, 'baseUrl' | 'provider'>) {
+  return source.baseUrl === 'https://api.github.com'
+    ? 'https://github.com'
+    : source.provider === 'github'
+      ? source.baseUrl.replace(/\/api\/v3$/, '')
       : source.baseUrl;
-  const repo = source.repository.split('/').map(encodeURIComponent).join('/');
-  const prefix = `${base}/repos/${repo}/issues`;
-  try {
-    async function pages(path: string, issues: boolean): Promise<JsonRecord[]> {
-      const all: JsonRecord[] = [];
-      // Gitea's per-issue comments endpoint returns the entire collection and ignores
-      // page/limit. Only its issue list (and both GitHub endpoints) is paginated.
-      // https://docs.gitea.com/api/operations/issue-get-comments/
-      const paginated = issues || source.provider === 'github';
-      for (let page = 1; page <= maxPages; page++) {
-        const url = new URL(path);
-        if (paginated) {
-          url.searchParams.set('page', String(page));
-          url.searchParams.set(
-            source.provider === 'gitea' ? 'limit' : 'per_page',
-            String(pageSize),
-          );
-        }
-        if (issues) {
-          url.searchParams.set('state', 'all');
-          if (source.provider === 'gitea') url.searchParams.set('type', 'issues');
-          else {
-            url.searchParams.set('sort', 'created');
-            url.searchParams.set('direction', 'asc');
-          }
-        }
-        const response = await request(url, {
-          method: 'GET',
-          redirect: 'error',
-          signal: controller.signal,
-          headers: {
-            Accept: 'application/json',
-            Authorization: `${source.provider === 'gitea' ? 'token' : 'Bearer'} ${token}`,
-            'User-Agent': 'Trestl/0.1',
-            ...(source.provider === 'github' ? { 'X-GitHub-Api-Version': '2022-11-28' } : {}),
-          },
-        });
-        if (!response.ok) {
-          await response.body?.cancel();
-          throw new ProviderRequestError(
-            response.status,
-            `Provider request failed (HTTP ${response.status}). Check repository access, token permissions, and rate limits.`,
-          );
-        }
-        const body = await readJson(response);
-        if (!Array.isArray(body))
-          throw new Error('Provider returned an unexpected response; an array was required.');
-        totalBytes += Buffer.byteLength(JSON.stringify(body));
-        if (totalBytes > 50 * 1024 * 1024)
-          throw new Error('Repository synchronization exceeded the 50 MB limit.');
-        all.push(...body.map(record));
-        if (!paginated) return all;
-        // Request one empty page when Link is unavailable: Gitea can clamp page size.
-        // Never follow the Link URL, which might send a token to a different host.
-        const link = response.headers.get('link');
-        if (body.length === 0 || (link && !/rel="?next"?/.test(link))) return all;
-      }
-      throw new Error(
-        `Provider pagination exceeded ${maxPages} pages; synchronization was not applied.`,
-      );
-    }
-    const remoteIssues = await pages(prefix, true);
-    const results: SourceIssue[] = [];
-    for (const issue of remoteIssues) {
-      if (issue.pull_request) continue;
-      const number = Number(issue.number);
-      if (!Number.isSafeInteger(number) || number < 1)
-        throw new Error('Provider returned an invalid issue number.');
-      const id = sourceId(issue.id);
-      const comments = await pages(`${prefix}/${number}/comments`, false);
-      // Construct links from the trusted source, never from untrusted html_url.
-      const webBase =
-        source.baseUrl === 'https://api.github.com'
-          ? 'https://github.com'
-          : source.baseUrl.replace(/\/api\/(v1|v3)$/, '');
-      results.push({
-        id,
-        number,
-        title: string(issue.title).slice(0, 500) || `Issue #${number}`,
-        description: string(issue.body).slice(0, 200_000),
-        closed: issue.state === 'closed',
-        externalUrl: `${webBase}/${repo}/issues/${number}`,
-        labels: (Array.isArray(issue.labels) ? issue.labels : [])
-          .map((label) => string(record(label).name))
-          .filter(Boolean)
-          .slice(0, 50),
-        comments: comments.map((comment) => ({
-          id: sourceId(comment.id),
-          author: string(record(comment.user).login) || 'unknown',
-          body: string(comment.body).slice(0, 200_000),
-          createdAt: date(comment.created_at),
-        })),
-      });
-    }
-    return results;
-  } catch (error) {
-    if (controller.signal.aborted)
-      throw new Error('Repository synchronization timed out. No changes were applied.');
-    // Fetch errors can contain addresses. Never include headers, credentials, or response bodies.
-    if (error instanceof TypeError)
-      throw new Error(
-        'Could not reach the provider. Verify its URL, TLS certificate, and redirect configuration.',
-      );
-    throw error;
-  } finally {
-    clearTimeout(timeout);
-  }
 }
 
-/** Resolve a reference on demand with the caller's token, without importing a repository. */
+/** Each client is pinned to a saved origin. Never send a token to a returned URL. */
+export function repositoryClient(
+  input: RepositorySource,
+  token: string,
+  options: FetchOptions = {},
+) {
+  const source = validateSource(input, options.allowedOrigins);
+  const lab = source.provider === 'gitlab',
+    tea = source.provider === 'gitea';
+  const base = source.baseUrl + (tea ? '/api/v1' : lab ? '/api/v4' : '');
+  const repo = lab
+    ? '/projects/' + encodeURIComponent(source.repository)
+    : '/repos/' + source.repository;
+  const issues = repo + '/issues';
+  const deadline = AbortSignal.timeout(options.timeoutMs ?? 120000);
+  let bytes = 0;
+  async function request(path: string, method = 'GET', data?: JsonRecord) {
+    try {
+      const response = await (options.fetch ?? fetch)(base + path, {
+        method,
+        redirect: 'error',
+        signal: deadline,
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'Trestl',
+          Authorization: (tea && !options.bearer ? 'token ' : 'Bearer ') + token,
+          ...(data ? { 'Content-Type': 'application/json' } : {}),
+          ...(source.provider === 'github' ? { 'X-GitHub-Api-Version': '2022-11-28' } : {}),
+        },
+        ...(data ? { body: JSON.stringify(data) } : {}),
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new ProviderRequestError(
+          response.status,
+          'Provider request failed (HTTP ' +
+            response.status +
+            '). Check repository access, issue permissions and rate limits.',
+        );
+      }
+      const body = await readJson(response);
+      bytes += Buffer.byteLength(JSON.stringify(body));
+      if (bytes > 50 * 1024 * 1024)
+        throw new Error('Repository synchronization exceeded the 50 MB limit.');
+      return { body, headers: response.headers };
+    } catch (e) {
+      if (deadline.aborted) throw new Error('Repository synchronization timed out.');
+      if (e instanceof TypeError)
+        throw new Error(
+          'Could not reach the provider. Verify its URL, TLS certificate and redirect configuration.',
+        );
+      throw e;
+    }
+  }
+  async function* pages(path: string, query: Record<string, string> = {}, key?: string) {
+    const count = Math.min(options.pageSize ?? 100, 100);
+    for (let page = 1; page <= (options.maxPages ?? 100); page++) {
+      const params = new URLSearchParams({
+        ...query,
+        page: String(page),
+        [tea ? 'limit' : 'per_page']: String(count),
+      });
+      const { body, headers } = await request(path + '?' + params);
+      const values = key ? record(body)[key] : body;
+      if (!Array.isArray(values)) throw new Error('Provider returned an invalid list.');
+      for (const value of values) yield record(value);
+      const link = headers.get('link');
+      if (
+        !values.length ||
+        (link && !/rel="?next"?/.test(link)) ||
+        headers.get('x-next-page') === ''
+      )
+        return;
+    }
+    throw new Error('Provider pagination exceeded the safety limit.');
+  }
+  function parseIssue(row: JsonRecord): SourceIssue {
+    const number = Number(lab ? row.iid : row.number);
+    if (!Number.isSafeInteger(number) || number < 1 || row.pull_request || row.confidential)
+      throw new Error(
+        'Provider returned an unexpected issue. Pull requests and confidential issues are not supported.',
+      );
+    const labels = (Array.isArray(row.labels) ? row.labels : [])
+      .map((v) => string(lab ? v : record(v).name))
+      .filter(Boolean);
+    return {
+      id: sourceId(row.id),
+      number,
+      title: string(row.title).slice(0, 500) || 'Issue #' + number,
+      description: string(lab ? row.description : row.body).slice(0, 200000),
+      closed: row.state === 'closed',
+      labels,
+      comments: [],
+      assignees: (Array.isArray(row.assignees) ? row.assignees : row.assignee ? [row.assignee] : [])
+        .map((v) => (lab ? sourceId(record(v).id) : string(record(v).login)))
+        .filter(Boolean),
+      version: typeof row.lock_version === 'number' ? row.lock_version : undefined,
+      externalUrl:
+        webRoot(source) + '/' + source.repository + (lab ? '/-' : '') + '/issues/' + number,
+    };
+  }
+  function parseComment(row: JsonRecord): SourceComment {
+    return {
+      id: sourceId(row.id),
+      body: string(row.body).slice(0, 200000),
+      author: string(lab ? record(row.author).username : record(row.user).login) || 'unknown',
+      createdAt: date(row.created_at),
+    };
+  }
+  function commentPath(n: number) {
+    return issues + '/' + n + (lab ? '/notes' : '/comments');
+  }
+  async function comments(n: number) {
+    const list: SourceComment[] = [];
+    if (tea) {
+      // The per-issue Gitea endpoint returns all comments and ignores pagination.
+      const { body } = await request(commentPath(n));
+      if (!Array.isArray(body)) throw new Error('Provider returned invalid comments.');
+      return body.map((v) => parseComment(record(v)));
+    }
+    for await (const row of pages(commentPath(n)))
+      if (!row.system && !row.internal && !row.confidential) list.push(parseComment(row));
+    return list;
+  }
+  async function* list(since?: string, openOnly = false) {
+    const query: Record<string, string> = { state: openOnly ? (lab ? 'opened' : 'open') : 'all' };
+    if (tea) query.type = 'issues';
+    else if (lab) Object.assign(query, { scope: 'all', order_by: 'created_at', sort: 'asc' });
+    else Object.assign(query, { sort: 'created', direction: 'asc' });
+    if (since) query[lab ? 'updated_after' : 'since'] = since;
+    for await (const row of pages(issues, query))
+      if (!row.pull_request && !row.confidential) yield parseIssue(row);
+  }
+  async function get(n: number) {
+    if (!Number.isSafeInteger(n) || n < 1) throw new Error('Provider issue number is invalid.');
+    const issue = parseIssue(record((await request(issues + '/' + n)).body));
+    if (issue.number !== n) throw new Error('Provider issue number did not match.');
+    return issue;
+  }
+  async function save(edit: IssueEdit, previous?: SourceIssue) {
+    const body: JsonRecord = {
+      title: edit.title,
+      [lab ? 'description' : 'body']: edit.description,
+    };
+    if (previous && edit.closed !== undefined) {
+      if (lab) body.state_event = edit.closed ? 'close' : 'reopen';
+      else body.state = edit.closed ? 'closed' : 'open';
+    }
+    if (lab && previous?.version !== undefined) body.lock_version = previous.version;
+    if (edit.assignees)
+      body[lab ? 'assignee_ids' : 'assignees'] = lab ? edit.assignees.map(Number) : edit.assignees;
+    let ids: number[] | undefined;
+    if (edit.labels) {
+      if (tea) {
+        const map = new Map<string, number>();
+        for await (const l of pages(repo + '/labels'))
+          map.set(string(l.name).toLowerCase(), Number(sourceId(l.id)));
+        ids = edit.labels.map((name) => {
+          const id = map.get(name.toLowerCase());
+          if (!id) throw new Error('Repository label missing. Create the label in Gitea first.');
+          return id;
+        });
+        if (!previous) body.labels = ids;
+      } else body.labels = lab ? edit.labels.join(',') : edit.labels;
+    }
+    let issue = previous;
+    if (!previous || Object.values(body).some((value) => value !== undefined)) {
+      const result = await request(
+        issues + (previous ? '/' + previous.number : ''),
+        previous ? (lab ? 'PUT' : 'PATCH') : 'POST',
+        body,
+      );
+      issue = parseIssue(record(result.body));
+      if (previous && previous.id !== issue.id) throw new Error('Provider issue identity changed.');
+    }
+    if (tea && ids && previous) {
+      await request(issues + '/' + previous.number + '/labels', 'PUT', { labels: ids });
+      issue = await get(previous.number);
+    }
+    return issue!;
+  }
+  async function repositories(installation: boolean, githubUser: boolean) {
+    const result = new Map<string, RepositoryOption>();
+    async function collect(path: string, wrapped = false) {
+      for await (const row of pages(
+        path,
+        lab ? { membership: 'true' } : {},
+        wrapped ? 'repositories' : undefined,
+      )) {
+        const name = string(lab ? row.path_with_namespace : row.full_name);
+        if (!name || row.has_issues === false || row.issues_enabled === false) continue;
+        try {
+          validateSource({ ...source, repository: name }, options.allowedOrigins);
+        } catch {
+          continue;
+        }
+        result.set(name, {
+          name,
+          private: lab ? row.visibility !== 'public' : row.private !== false,
+          archived: !!row.archived,
+        });
+      }
+    }
+    if (githubUser) {
+      for await (const i of pages('/user/installations', {}, 'installations')) {
+        if (!i.suspended_at)
+          await collect('/user/installations/' + sourceId(i.id) + '/repositories', true);
+      }
+    } else if (installation) await collect('/installation/repositories', true);
+    else await collect(lab ? '/projects' : '/user/repos');
+    return [...result.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async function reply(n: number, body: string) {
+    return parseComment(record((await request(commentPath(n), 'POST', { body })).body));
+  }
+  return { list, get, comments, save, reply, repositories };
+}
+
+export async function fetchRepository(
+  source: RepositorySource,
+  token: string,
+  options: FetchOptions = {},
+) {
+  const client = repositoryClient(source, token, options),
+    result: SourceIssue[] = [];
+  for await (const issue of client.list(options.since, options.openOnly)) {
+    if (options.include && !options.include(issue)) continue;
+    issue.comments = await client.comments(issue.number);
+    result.push(issue);
+  }
+  return result;
+}
+
 export async function fetchIssue(
-  sourceInput: RepositorySource,
+  input: RepositorySource,
   number: number,
   token: string,
   options: FetchOptions = {},
-): Promise<Omit<SourceIssue, 'comments' | 'labels'> & { repository: string; provider: Provider }> {
-  const source = validateSource(sourceInput, options.allowedOrigins);
-  if (!Number.isSafeInteger(number) || number < 1)
-    throw new Error('Provider issue number is invalid.');
-  const base = source.provider === 'gitea' ? `${source.baseUrl}/api/v1` : source.baseUrl;
-  const repo = source.repository.split('/').map(encodeURIComponent).join('/');
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000);
-  timer.unref();
-  try {
-    const response = await (options.fetch ?? fetch)(`${base}/repos/${repo}/issues/${number}`, {
-      method: 'GET',
-      redirect: 'error',
-      signal: controller.signal,
-      headers: {
-        Accept: 'application/json',
-        Authorization: `${source.provider === 'gitea' ? 'token' : 'Bearer'} ${token}`,
-        'User-Agent': 'Trestl/0.1',
-        ...(source.provider === 'github' ? { 'X-GitHub-Api-Version': '2022-11-28' } : {}),
-      },
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new ProviderRequestError(
-        response.status,
-        `Provider request failed (HTTP ${response.status}). Check the issue reference and your token's repository access and permissions.`,
-      );
-    }
-    const body = record(await readJson(response));
-    if (Number(body.number) !== number || body.pull_request)
-      throw new Error(
-        'Provider returned an unexpected issue. Pull requests are not supported here.',
-      );
-    const webBase =
-      source.baseUrl === 'https://api.github.com'
-        ? 'https://github.com'
-        : source.baseUrl.replace(/\/api\/(v1|v3)$/, '');
-    return {
-      id: sourceId(body.id),
-      number,
-      title: string(body.title).slice(0, 500) || `Issue #${number}`,
-      description: string(body.body).slice(0, 3000),
-      closed: body.state === 'closed',
-      externalUrl: `${webBase}/${repo}/issues/${number}`,
-      repository: source.repository,
-      provider: source.provider,
-    };
-  } catch (error) {
-    if (controller.signal.aborted)
-      throw new Error('Provider issue lookup timed out. Please retry later.');
-    if (error instanceof TypeError)
-      throw new Error(
-        'Could not reach the provider. Check its URL, TLS certificate, and redirect configuration.',
-      );
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
+) {
+  const {
+    comments: _comments,
+    labels: _labels,
+    assignees: _assignees,
+    version: _version,
+    ...issue
+  } = await repositoryClient(input, token, { timeoutMs: 15000, ...options }).get(number);
+  return {
+    ...issue,
+    description: issue.description.slice(0, 3000),
+    provider: input.provider,
+    repository: input.repository,
+  };
 }

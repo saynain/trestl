@@ -27,7 +27,7 @@ Disabling a person in People revokes their Trestl sessions and API tokens. Remov
 
 ## Integrations and clients
 
-Shared Git credentials live on the server; the server needs DNS/network access to Gitea or GitHub. Gitea tokens should belong to a service account with read access to the intended repositories. See [GitHub App installations](github-installation.md) for organization access. Everyone in Trestl can use the shared credential's authorized repositories, regardless of their personal Git account.
+The server needs network access to each Git host. See [repository sync](repository-sync.md) for personal OAuth, shared service accounts and webhook setup. Limit shared credentials to repositories appropriate for the whole workspace. Two-way sync needs permission to write issues.
 
 CLI and Raycast currently use an installation URL plus a personal Trestl API token from Account settings. One token covers the same accessible projects as that account, limited by its scope. Browser-based OAuth authorization for native clients is a separate follow-up; do not put the Google/OIDC client secret in a CLI or extension.
 

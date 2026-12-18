@@ -72,6 +72,8 @@ import { registerWorkspaceRoutes } from './workspace-routes.ts';
 import { nextItemIdentifier } from './item-identifiers.ts';
 import { seedDemo } from './seed.ts';
 import { openapi } from './openapi.ts';
+import { forgetBinding } from './git-connections.ts';
+import { queueIssue, forgetItem, type Integration } from './git-sync.ts';
 import { registerIntegrations } from './integrations.ts';
 import { registerConfluence } from './confluence.ts';
 import type { AppContext } from './context.ts';
@@ -409,6 +411,7 @@ export async function createApp(
           : (error as Error).message,
     });
   });
+  const tokenActors = new WeakSet<User>();
   const requireUser = (request: FastifyRequest) => request.user ?? fail(401, 'Sign in to continue');
   const canProjectIn = async (
     s: Store,
@@ -688,7 +691,10 @@ export async function createApp(
         request.user = await workspaceUser(store, token.userId, site.workspaceId);
         request.tokenScope = token.scope;
         // Changes this request makes say which app or token made them.
-        if (request.user) actsThrough(request.user, viaOf(token));
+        if (request.user) {
+          tokenActors.add(request.user);
+          actsThrough(request.user, viaOf(token));
+        }
       }
       if (!request.user) fail(401, 'Invalid API token');
       // An OAuth connection reaches only the routes the MCP tools call, matched on the
@@ -1451,6 +1457,8 @@ export async function createApp(
         if (update.projectId === p.id) await s.remove('projectUpdates', update.id);
       for (const r of await s.list<ProjectRelation>('projectRelations'))
         if (r.projectId === p.id) await s.remove('projectRelations', r.id);
+      for (const binding of await s.list<Integration>('integrations'))
+        if (binding.projectId === p.id) await forgetBinding(s, binding.id);
       await s.remove('projects', p.id);
     });
     return reply.code(204).send();
@@ -1619,12 +1627,22 @@ export async function createApp(
   };
   app.post('/api/v1/items', async (request, reply) => {
     const u = requireUser(request),
-      input = itemInput.parse(request.body);
-    const retry = retryContext(request, u, 'create-item', input);
+      parsed = itemInput
+        .extend({ repositoryId: z.string().min(1).max(200).optional() })
+        .parse(request.body);
+    const { repositoryId, ...input } = parsed;
+    const retry = retryContext(request, u, 'create-item', parsed);
     const result = await mutate(async (s, tx) => {
       const previous = await replay(s, u, retry);
       if (previous) return previous;
       const result = await createWorkItem(s, tx, u, input);
+      if (repositoryId) {
+        if (options.integrations === false) fail(409, 'Repository sync is disabled.');
+        await queueIssue(ctx, s, u, result, {
+          publish: repositoryId,
+          browser: !request.tokenScope,
+        });
+      }
       if (retry) await s.put('idempotency', { ...retry, itemId: result.id, result });
       return result;
     });
@@ -1671,13 +1689,16 @@ export async function createApp(
       fail(409, 'Work item changed. Read it again before updating.');
     if (
       old.source &&
-      ['title', 'description', 'externalUrl'].some(
+      (old.source.connected && options.integrations !== false
+        ? ['externalUrl']
+        : ['title', 'description', 'externalUrl']
+      ).some(
         (key) => key in input && input[key as keyof typeof input] !== old[key as keyof WorkItem],
       )
     )
       fail(
         409,
-        'This linked issue owns its title, description, and original URL in the source repository. Edit it in GitHub or Gitea; planning fields and internal notes remain editable here.',
+        'This field is managed by the source repository. Unlink the issue to edit it locally.',
       );
     if (input.visibility && input.visibility !== old.visibility && old.creatorId !== u.id)
       fail(403, 'Only the creator can change item visibility');
@@ -1712,6 +1733,8 @@ export async function createApp(
       fail(403, 'Only the creator can move an item in a way that changes who can access it');
     if (item.projectId !== old.projectId)
       item.identifier = await nextItemIdentifier(tx, item.projectId, workspaceOf(item));
+    if (options.integrations !== false)
+      await queueIssue(ctx, s, u, item, { old, browser: !tokenActors.has(u) });
     const saved = await s.put('items', item, expectedRevision);
     recordItem(saved, old);
     if (item.projectId !== old.projectId && (await removeCanvasLinks(s, 'item', item.id)))
@@ -1944,6 +1967,7 @@ export async function createApp(
         fail(409, 'Work item changed. Read it again before deleting.');
       if ((await s.list<WorkItem>('items')).some((x) => x.parentId === item.id))
         fail(409, 'Move or delete subtasks first');
+      await forgetItem(ctx, s, item);
       await tx.query('DELETE FROM item_images WHERE item_id=$1', [item.id]);
       for (const a of await s.list<Activity>('activity'))
         if (a.itemId === item.id) await s.remove('activity', a.id);

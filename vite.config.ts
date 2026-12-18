@@ -75,6 +75,7 @@ export default defineConfig({
       '/api': { target: `http://127.0.0.1:${process.env.PORT || 4317}`, ws: true },
       '/cli-auth': `http://127.0.0.1:${process.env.PORT || 4317}`,
       '/mcp': `http://127.0.0.1:${process.env.PORT || 4317}`,
+      '/hooks/git': `http://127.0.0.1:${process.env.PORT || 4317}`,
       // OAuth for MCP clients; /oauth/authorize is a page of this app and is not proxied.
       '/.well-known': `http://127.0.0.1:${process.env.PORT || 4317}`,
       '^/oauth/(register|token|revoke)$': `http://127.0.0.1:${process.env.PORT || 4317}`,

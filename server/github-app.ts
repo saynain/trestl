@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from './context.ts';
+import { sameWorkspace, workspaceOf } from './workspaces.ts';
 import { makeStore } from './db.ts';
 import type { GitConnection } from './git-connections.ts';
 import { decryptToken, encryptToken } from './integration-provider.ts';
@@ -63,7 +64,7 @@ const unavailable = () =>
   );
 const reauthorize = () =>
   new GitHubError(
-    'GitHub authorization expired or was revoked. Reconnect GitHub in Settings.',
+    'GitHub authorization expired or was revoked. Reconnect GitHub in project Resources.',
     401,
     true,
   );
@@ -265,6 +266,8 @@ export async function invalidateGitHubCredential(ctx: AppContext, connection: Gi
 }
 
 interface AuthorizationState {
+  projectId?: string;
+  workspaceId?: string;
   id: string;
   userId: string;
   sessionHash: string;
@@ -329,10 +332,15 @@ export async function registerGitHubApp(app: FastifyInstance, ctx: AppContext) {
     const config = githubAppConfig();
     if (!config) throw unavailable();
     const parsed = z
-      .object({ connectionId: z.string().min(1).max(200).optional() })
+      .object({
+        connectionId: z.string().min(1).max(200).optional(),
+        projectId: z.uuid().optional(),
+      })
       .strict()
       .safeParse(request.body ?? {});
     if (!parsed.success) ctx.fail(400, 'Invalid GitHub connection.');
+    if (parsed.data.projectId && !(await ctx.canProject(user, parsed.data.projectId)))
+      ctx.fail(404, 'Project not found.');
     const state = randomBytes(32).toString('base64url'),
       id = hash(state),
       verifier = randomBytes(32).toString('base64url');
@@ -344,7 +352,12 @@ export async function registerGitHubApp(app: FastifyInstance, ctx: AppContext) {
       let previous: GitConnection | null = null;
       if (parsed.data.connectionId) {
         previous = await store.get<GitConnection>('gitConnections', parsed.data.connectionId);
-        if (!previous || previous.userId !== user.id || !previous.githubApp)
+        if (
+          !previous ||
+          !sameWorkspace(previous, user) ||
+          previous.userId !== user.id ||
+          !previous.githubApp
+        )
           ctx.fail(404, 'GitHub App connection not found.');
       }
       await db.query(
@@ -364,6 +377,8 @@ export async function registerGitHubApp(app: FastifyInstance, ctx: AppContext) {
         expiresAt: Date.parse(ctx.now()) + 10 * 60_000,
         verifier: encryptToken(verifier, secret(), id),
         phase: 'pending',
+        projectId: parsed.data.projectId,
+        workspaceId: user.workspaceId,
         ...(previous
           ? {
               connectionId: previous.id,
@@ -390,8 +405,16 @@ export async function registerGitHubApp(app: FastifyInstance, ctx: AppContext) {
       const user = browserUser(request);
       const config = githubAppConfig();
       if (!config) throw unavailable();
+      let projectId: string | undefined;
+      let savedId = '';
       const destination = (result: string) =>
-        `${config.origin}/#/settings?tab=integrations&github=${result}`;
+        projectId
+          ? config.origin +
+            '/#/project/' +
+            projectId +
+            '?tab=resources&git=' +
+            (result === 'connected' ? encodeURIComponent(savedId) : 'failed')
+          : `${config.origin}/#/settings?tab=integrations&github=${result}`;
       reply.header('Referrer-Policy', 'no-referrer');
       const parsed = z
         .string()
@@ -410,7 +433,9 @@ export async function registerGitHubApp(app: FastifyInstance, ctx: AppContext) {
         ],
       );
       const state = claimed.rows[0]?.data;
-      if (!state) return reply.redirect(destination('invalid_state'), 303);
+      if (!state || state.workspaceId !== user.workspaceId)
+        return reply.redirect(destination('invalid_state'), 303);
+      projectId = state.projectId;
       try {
         if (request.query.error) return reply.redirect(destination('denied'), 303);
         const code = z.string().min(1).max(1000).safeParse(request.query.code);
@@ -454,7 +479,7 @@ export async function registerGitHubApp(app: FastifyInstance, ctx: AppContext) {
             throw new GitHubError('GitHub authorization was canceled.');
           const id =
             state.connectionId ??
-            `github-app:${hash(`${user.id}:${config.clientId}:${profile.data.id}`)}`;
+            `github-app:${hash(`${workspaceOf(user) === 'default' ? '' : workspaceOf(user) + ':'}${user.id}:${config.clientId}:${profile.data.id}`)}`;
           const previous = await store.get<GitConnection>('gitConnections', id);
           if (
             state.connectionId &&
@@ -464,12 +489,14 @@ export async function registerGitHubApp(app: FastifyInstance, ctx: AppContext) {
               previous.githubApp?.accountId !== profile.data.id)
           )
             throw new GitHubError('GitHub account or connection changed.');
+          savedId = id;
           const secured = tokens(response, id, ctx.now());
           const { encryptedToken, ...metadata } = secured;
           await store.put<GitConnection>('gitConnections', {
             id,
             userId: user.id,
             provider: 'github',
+            workspaceId: user.workspaceId,
             baseUrl: 'https://api.github.com',
             name: previous?.name ?? `GitHub · ${profile.data.login}`,
             encryptedToken,
@@ -487,7 +514,7 @@ export async function registerGitHubApp(app: FastifyInstance, ctx: AppContext) {
           await store.remove('githubAuthorizationStates', stateId);
         });
         return reply.redirect(
-          access.data.length ? destination('connected') : config.installUrl,
+          access.data.length || projectId ? destination('connected') : config.installUrl,
           303,
         );
       } catch {
@@ -510,7 +537,12 @@ export async function registerGitHubApp(app: FastifyInstance, ctx: AppContext) {
     async (request) => {
       const user = ctx.requireUser(request);
       const connection = await ctx.store.get<GitConnection>('gitConnections', request.params.id);
-      if (!connection || connection.userId !== user.id || !connection.githubApp)
+      if (
+        !connection ||
+        !sameWorkspace(connection, user) ||
+        connection.userId !== user.id ||
+        !connection.githubApp
+      )
         ctx.fail(404, 'GitHub App connection not found.');
       const page = z.coerce
         .number()

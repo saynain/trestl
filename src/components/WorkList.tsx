@@ -852,12 +852,14 @@ export default function WorkList({
       value:
         sourceFilter === 'native'
           ? 'Trestl'
-          : sourceFilter === 'gitea'
-            ? 'Gitea'
-            : sourceFilter === 'github'
-              ? 'GitHub'
-              : repositories.find((s) => sourceFilter === `integration:${s.integrationId}`)
-                  ?.repository || 'Saved repository',
+          : sourceFilter === 'gitlab'
+            ? 'GitLab'
+            : sourceFilter === 'gitea'
+              ? 'Gitea'
+              : sourceFilter === 'github'
+                ? 'GitHub'
+                : repositories.find((s) => sourceFilter === `integration:${s.integrationId}`)
+                    ?.repository || 'Saved repository',
       clear: () => setSourceFilter(''),
     },
     hierarchyFilter && {
@@ -1294,36 +1296,41 @@ export default function WorkList({
                         ))}
                     </Select>
                   </label>
-                  <label className="work-menu-row">
-                    <span className="work-menu-label">
-                      <GitBranch size={15} aria-hidden="true" />
-                      Source
-                    </span>
-                    <Select
-                      placeholder="All sources"
-                      value={sourceFilter}
-                      onChange={(e) => setSourceFilter(e.target.value)}
-                    >
-                      <option value="">All sources</option>
-                      <option value="native">Native · Trestl</option>
-                      <option value="gitea">Gitea</option>
-                      <option value="github">GitHub</option>
-                      <optgroup label="Repositories">
-                        {repositories.map((source) => (
-                          <option
-                            key={source.integrationId}
-                            value={`integration:${source.integrationId}`}
-                          >
-                            {source.repository} · {new URL(source.url).host}
-                          </option>
-                        ))}
-                      </optgroup>
-                      {sourceFilter.startsWith('integration:') &&
-                        !repositories.some(
-                          (source) => sourceFilter === `integration:${source.integrationId}`,
-                        ) && <option value={sourceFilter}>Saved repository (no items here)</option>}
-                    </Select>
-                  </label>
+                  {(repositories.length > 0 || sourceFilter) && (
+                    <label className="work-menu-row">
+                      <span className="work-menu-label">
+                        <GitBranch size={15} aria-hidden="true" />
+                        Source
+                      </span>
+                      <Select
+                        placeholder="All sources"
+                        value={sourceFilter}
+                        onChange={(e) => setSourceFilter(e.target.value)}
+                      >
+                        <option value="">All sources</option>
+                        <option value="native">Native · Trestl</option>
+                        <option value="gitea">Gitea</option>
+                        <option value="gitlab">GitLab</option>
+                        <option value="github">GitHub</option>
+                        <optgroup label="Repositories">
+                          {repositories.map((source) => (
+                            <option
+                              key={source.integrationId}
+                              value={`integration:${source.integrationId}`}
+                            >
+                              {source.repository} · {new URL(source.url).host}
+                            </option>
+                          ))}
+                        </optgroup>
+                        {sourceFilter.startsWith('integration:') &&
+                          !repositories.some(
+                            (source) => sourceFilter === `integration:${source.integrationId}`,
+                          ) && (
+                            <option value={sourceFilter}>Saved repository (no items here)</option>
+                          )}
+                      </Select>
+                    </label>
+                  )}
                   <label className="work-menu-row">
                     <span className="work-menu-label">
                       <ListTree size={15} aria-hidden="true" />

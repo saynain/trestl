@@ -1796,3 +1796,20 @@ label.project-member:hover {
     animation: none;
   }
 }
+.git-destination {
+  display: grid;
+  gap: 6px;
+  font-size: var(--text-sm);
+  padding-block: 8px;
+  min-width: 0;
+}
+.git-destination .field {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.git-destination .select {
+  max-width: 100%;
+}

@@ -67,7 +67,7 @@ Store the dump encrypted alongside a separately secured copy of `APP_SECRET`. Da
 pg_restore --no-owner --dbname "$RESTORE_DATABASE_URL" trestl.dump
 ```
 
-Use a separate application instance pointed at the restored database and the same `APP_SECRET`, with periodic synchronization disabled. Verify login, projects, private item visibility, comments, and integration configuration before adopting the backup as a recovery point. This repository does not yet automate restoration drills. To copy selected projects from PGlite into a PostgreSQL-backed installation, use [project export/import](../docs/project-transfer.md); this does not migrate server configuration or accounts.
+Use a separate application instance pointed at the restored database and the same `APP_SECRET`, with outbound network access blocked so restored jobs cannot publish to live repositories. Verify login, projects, private item visibility, comments, and integration configuration before adopting the backup as a recovery point. This repository does not yet automate restoration drills. To copy selected projects from PGlite into a PostgreSQL-backed installation, use [project export/import](../docs/project-transfer.md); this does not migrate server configuration or accounts.
 
 For a local PGlite installation, stop the application cleanly before copying the whole `.data` directory. Restore by placing the directory into a stopped, compatible installation and retaining its original integration encryption key. An API JSON export is useful for portability and inspection but does not contain all users' private data, credentials, or the database schema and cannot replace a database backup.
 
@@ -80,6 +80,10 @@ Renaming the application does not rename an existing PostgreSQL database or role
 Each project has a persistent counter; each workspace also has its own inbox counter. Identifiers use a minimum of two digits (`PROJ-01`, `PROJ-99`, `PROJ-100`, `PROJ-1000`). Deleting an item does not recycle its number. Moving an item assigns the next number in its destination project or inbox, while its internal UUID stays unchanged. Manual creation, recurring follow-ups, demo data, and repository imports share the same allocator.
 
 On the first startup with project numbering, an automatic transaction renumbers existing items from `01` in each project, preserving their previous numeric order. It also initializes counters and updates cached creation-retry identifiers. Later restarts do not renumber again. UUID-based links, relations, comments, and source repository issue numbers are preserved; old textual Trestl identifiers change. The `item_identifier_changes` table records the old and new identifiers for each migrated item. Back up the database before upgrading an existing installation.
+
+### Project repository sync
+
+See [repository sync](../docs/repository-sync.md) for GitHub, Gitea and GitLab permissions and OAuth callbacks. Compose forwards `GITEA_OAUTH_*` and `GITLAB_OAUTH_*` settings. For faster sync, forward `/hooks/git/` with the original JSON body and signature headers. Regular polling also works on a private network.
 
 ### GitHub App sign-in
 
