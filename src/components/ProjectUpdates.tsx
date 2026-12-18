@@ -19,12 +19,13 @@ import {
 import { Avatar, EmptyState, Modal, ProjectIcon } from './ui';
 import { Select } from './Select';
 import { MarkdownBody } from './MarkdownBody';
+import { OverviewText } from './OverviewText';
 import { Disclosure } from './Disclosure';
 import { toggleDetails } from '../lib/motion';
 import './projects.css';
 import './project-updates.css';
 
-function HealthBadge({ health }: { health?: ProjectHealth }) {
+export function HealthBadge({ health }: { health?: ProjectHealth }) {
   return (
     <span className={`project-health ${health || 'unknown'}`}>
       <span className="project-health-dot" aria-hidden="true" />
@@ -35,10 +36,12 @@ function HealthBadge({ health }: { health?: ProjectHealth }) {
 function UpdateBody({
   update,
   latest = true,
+  preview = false,
   knownAuthorId,
 }: {
   update: ProjectUpdate;
   latest?: boolean;
+  preview?: boolean;
   /** Someone already named on screen (the owner in a review row): their name is not repeated. */
   knownAuthorId?: string;
 }) {
@@ -67,7 +70,11 @@ function UpdateBody({
           </span>
         )}
       </div>
-      <MarkdownBody>{update.body}</MarkdownBody>
+      {preview ? (
+        <OverviewText kind="update">{update.body}</OverviewText>
+      ) : (
+        <MarkdownBody>{update.body}</MarkdownBody>
+      )}
     </>
   );
 }
@@ -180,30 +187,23 @@ export function ProjectUpdates({ project }: { project: Project }) {
     .filter((u) => u.projectId === project.id)
     .sort(compareProjectUpdates);
   return (
-    <section className="overview-section project-updates-section">
-      <div className="section-heading">
-        <h2>Latest update</h2>
-        {updates[0] && (
+    <section className="project-updates-section" aria-label="Project updates">
+      {updates.length ? (
+        <div className="section-heading">
+          <h2>Latest update</h2>
           <button className="button ghost sm" onClick={() => setCompose(true)}>
-            <Plus size={14} />
-            Write update
-          </button>
-        )}
-      </div>
-      {updates[0] ? (
-        <UpdateBody update={updates[0]} />
-      ) : (
-        <div className="overview-empty">
-          <p>No updates yet.</p>
-          <button
-            className="button ghost sm"
-            title="Share progress, blockers and next steps with a health status"
-            onClick={() => setCompose(true)}
-          >
-            <Plus size={14} />
-            Write update
+            <FilePen size={14} /> Write update
           </button>
         </div>
+      ) : (
+        <button className="overview-write-first" onClick={() => setCompose(true)}>
+          <FilePen size={15} /> Write first update
+        </button>
+      )}
+      {updates[0] && (
+        <article className="overview-latest">
+          <UpdateBody key={updates[0].id} update={updates[0]} preview />
+        </article>
       )}
       {updates.length > 1 && (
         <details className="update-history">

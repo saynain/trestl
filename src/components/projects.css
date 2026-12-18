@@ -219,121 +219,7 @@
   color: var(--muted);
 }
 
-/* Project overview: a main column (up to 880px) and a 300px rail, centred together as one
-   block within --page-max-wide (.page-column.is-wide). */
-.overview-content {
-  display: grid;
-  grid-template-columns: minmax(0, var(--page-max)) 300px;
-  justify-content: center;
-  column-gap: 48px;
-  padding: 32px var(--page-pad) 56px;
-}
-.overview-header {
-  grid-column: 1 / -1;
-  min-width: 0;
-  margin-bottom: 32px;
-  padding-bottom: 24px;
-  border-bottom: 1px solid var(--border);
-}
-.overview-title {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.overview-header-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-}
-.overview-title h1 {
-  min-width: 0;
-  font-size: var(--text-2xl);
-  font-weight: 600;
-  line-height: var(--leading-2xl);
-  letter-spacing: -0.018em;
-  overflow-wrap: anywhere;
-}
-.overview-edit {
-  opacity: 0;
-}
-.overview-header:hover .overview-edit,
-.overview-edit:focus-visible {
-  opacity: 1;
-}
-.item-markdown.project-description {
-  max-width: 720px;
-  margin-top: 12px;
-  color: var(--text-2);
-  font-size: var(--text-md);
-  line-height: var(--leading-md);
-}
-.project-description > :first-child {
-  margin-top: 0;
-}
-.project-description > :last-child {
-  margin-bottom: 0;
-}
-.overview-add-description {
-  margin-top: 12px;
-  color: var(--faint);
-  font-size: var(--text-md);
-}
-.overview-add-description:hover {
-  color: var(--text-2);
-}
-.overview-properties {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 32px;
-  margin: 20px 0 0;
-}
-.overview-properties > div {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.overview-properties dt {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-}
-.overview-properties dd {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 20px;
-  margin: 0;
-  color: var(--text);
-  font-size: var(--text-ui);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.overview-properties dd > svg {
-  color: var(--muted);
-}
-.overview-properties dd.empty {
-  color: var(--faint);
-}
-.overview-main,
-.overview-aside {
-  min-width: 0;
-}
-.overview-section {
-  margin-bottom: 40px;
-}
-.overview-section > .section-heading {
-  min-height: 28px;
-  margin-bottom: 8px;
-}
-.overview-section > .section-heading > .button.ghost {
-  margin-right: -8px;
-}
+/* Compact dated rows are shared with Home. */
 .overview-rows {
   margin: 0;
   padding: 0;
@@ -355,159 +241,6 @@
 .overview-date.today {
   color: var(--text);
   font-weight: 500;
-}
-.overview-empty {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: var(--muted);
-  font-size: var(--text-ui);
-}
-.overview-empty > .button {
-  margin-left: -4px;
-}
-
-.work-summary {
-  display: flex;
-  gap: 40px;
-  margin: 4px 0 16px;
-}
-.work-summary > div {
-  display: flex;
-  flex-direction: column;
-}
-.work-summary strong {
-  font-size: var(--text-xl);
-  font-weight: 600;
-  line-height: var(--leading-xl);
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-}
-.work-summary strong.zero {
-  color: var(--faint);
-}
-.work-summary strong.overdue {
-  color: var(--danger);
-}
-.work-summary span {
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-.status-distribution {
-  display: flex;
-  gap: 2px;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--surface-active);
-}
-.status-segment {
-  background: var(--status-todo);
-}
-.status-segment.backlog {
-  background: var(--status-backlog);
-}
-.status-segment.in_progress {
-  background: var(--status-progress);
-}
-.status-segment.in_review {
-  background: var(--status-review);
-}
-.status-segment.done {
-  background: var(--status-done);
-}
-.distribution-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin-top: 12px;
-}
-.distribution-legend > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-.distribution-legend b {
-  color: var(--muted);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Milestones: one row each. */
-.milestone-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: var(--row);
-  border-bottom: 1px solid var(--border);
-  font-size: var(--text-ui);
-}
-.milestone-row:last-child {
-  border-bottom: 0;
-}
-.milestone-toggle {
-  display: inline-grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-xs);
-  color: var(--muted);
-}
-.milestone-toggle:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-.milestone-toggle[aria-pressed='true'] {
-  color: var(--success);
-}
-.milestone-title-button {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text);
-  font-weight: 450;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.milestone-title-button:hover {
-  text-decoration: underline;
-  text-decoration-color: var(--border-strong);
-  text-underline-offset: 3px;
-}
-.milestone-title-button.completed-title {
-  color: var(--muted);
-  text-decoration: line-through;
-}
-.milestone-row .overview-date {
-  width: 52px;
-  text-align: right;
-}
-
-/* Activity sits last in the main column. */
-.overview-activity {
-  min-width: 0;
-}
-
-/* Rail: coming up, subprojects, related work */
-.overview-aside > section + section {
-  margin-top: 32px;
-}
-.overview-aside h3 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  margin-bottom: 4px;
-  color: var(--text);
-  font-size: var(--text-ui);
-  font-weight: 600;
-}
-.overview-aside h3 > .icon-button {
-  margin-left: auto;
 }
 .upcoming-item,
 .subproject-row {
@@ -541,17 +274,6 @@
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
-}
-.subproject-row .project-progress small {
-  min-width: 28px;
-  text-align: right;
-}
-.subproject-row .project-progress.is-empty {
-  min-width: 68px;
-  padding-left: 40px;
-}
-.subproject-row .progress-track {
-  width: 32px;
 }
 .overview-aside-empty {
   color: var(--muted);
@@ -700,33 +422,11 @@
   padding-left: 0;
 }
 
-@media (max-width: 1100px) {
-  .overview-content {
-    grid-template-columns: minmax(0, var(--page-max)) 260px;
-    column-gap: 32px;
-  }
-}
 @media (max-width: 1000px) {
   .projects-table-head,
   .project-table-row {
     grid-template-columns: minmax(0, 1fr) 104px 104px 64px 28px;
     gap: 12px;
-  }
-}
-@media (max-width: 900px) {
-  .overview-content {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .overview-aside {
-    padding-top: 24px;
-    border-top: 1px solid var(--border);
-    order: 2;
-  }
-  .overview-main {
-    order: 1;
-  }
-  .overview-activity {
-    margin-bottom: 32px;
   }
 }
 @media (max-width: 760px) {
@@ -744,16 +444,6 @@
   }
   .project-table-edit {
     opacity: 1;
-  }
-  .overview-content {
-    padding: 20px 16px 40px;
-  }
-  .overview-header {
-    margin-bottom: 24px;
-    padding-bottom: 20px;
-  }
-  .overview-properties {
-    gap: 12px 24px;
   }
   .resources-content {
     padding-top: 20px;
