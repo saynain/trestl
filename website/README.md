@@ -53,7 +53,8 @@ Run `pnpm --dir website check:docs` after a build to verify all built internal l
 
 ## Structure
 
-- `src/pages/index.astro` assembles the homepage. The styles in `src/styles/site.css` select day or night artwork from `src/assets/` at mobile, desktop, and panoramic widths. Beyond 2172 CSS pixels, a forest extends the scene on either side of the railway.
+- `src/pages/index.astro` assembles the homepage. The social preview keeps a static image of the full scene.
+- `src/components/Railway.astro` places one train over separate day and night drawings at mobile, desktop, and panoramic widths. Beyond 2172 CSS pixels, a forest extends the scene on either side. The rails are registered to `--rail` at each breakpoint.
 - `src/layouts/Site.astro` shares navigation, metadata, the theme control, and the footer between the homepage and the 404 page.
 - `src/components/ProductDemo.astro` embeds the dashboard with controls for theme matching, reset, and full screen. Browsers without fullscreen support open a fresh standalone demo.
 - `src/components/Integrations.astro` links to the guides for GitHub and Gitea, Confluence, MCP, the CLI, the REST API, and Raycast.
@@ -78,6 +79,8 @@ Generated `public/demo/` and `.generated/` files are ignored by Git. Build the d
 Visitors use the same board, list, inbox, item editor, filters, Gantt, roadmap, resources, and canvas editor as the application. Common edits, comments, project creation, and canvas saves work against sample data. Resetting or reloading starts a fresh session; visitors never share data. The in-memory adapter is not the production server and does not reproduce every backend validation or automation rule.
 
 The compact sun/moon toggle defaults to system appearance and remembers an explicit light or dark choice. The demo follows the website until a visitor chooses Light, Dark, or System in the app's Account settings → Appearance. That manual override persists across reloads. Canvas appearance also follows until changed separately. “Match theme” clears these demo appearance overrides without resetting work. The standalone demo uses the website's saved choice, then the system appearance. Preferences continue to work for the current session if browser storage is blocked.
+
+The homepage loads the selected landscape first. Focusing or hovering the theme switch prepares the other illustration. Switching themes moves the train along the bridge, animates the wheels and steam, and lights the coaches in sequence. Reversing the switch mid-trip reverses the train. With reduced motion enabled, the lights and landscape change immediately while the train stays parked.
 
 `demo/preferences.ts` supplies the demo-only inheritance policy. The actual settings and canvas components subscribe to appearance changes, keeping already-open controls synchronized without reloading the app or losing edits.
 

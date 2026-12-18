@@ -1,0 +1,308 @@
+---
+import train from '../assets/train.webp';
+import steam from '../assets/steam.webp';
+
+// Positions in the train illustration's original 2172 × 724 coordinate system.
+const windows = [739, 1231, 1728];
+const drivers = [311, 415, 519];
+const puffs = 16;
+---
+<div class="landscape" aria-hidden="true">
+  <div class="scene">
+    <div class="scenery day"></div>
+    <div class="scenery night"></div>
+    <div class="track">
+      <svg class="train" viewBox="0 0 2172 724">
+        <defs>
+          <mask id="train-silhouette" style="mask-type: alpha">
+            <image href={train.src} width="2172" height="724" />
+          </mask>
+          <radialGradient id="lamp">
+            <stop stop-color="#fff6b6" />
+            <stop offset=".21" stop-color="#ffb745" stop-opacity=".65" />
+            <stop offset="1" stop-color="#f89025" stop-opacity="0" />
+          </radialGradient>
+          <linearGradient id="beam">
+            <stop stop-color="#ffb74a" stop-opacity="0" />
+            <stop offset=".78" stop-color="#ffbd5c" stop-opacity=".38" />
+            <stop offset="1" stop-color="#fff8c5" />
+          </linearGradient>
+          <g id="spokes">
+            <circle r="41" fill="#211c19" />
+            {Array.from({ length: 7 }, (_, i) => (
+              <path d="M-41 0H41" stroke="#b3a591" stroke-width="5" transform={`rotate(${180 * i / 7})`} />
+            ))}
+            <circle r="11" fill="#47382c" stroke="#dccdbc" stroke-width="4" />
+          </g>
+        </defs>
+
+        <g class="steam">
+          {Array.from({ length: puffs }, (_, index) => (
+            <g class="puff" style={`animation-delay: -${index * 5 / puffs}s`}>
+              <image href={steam.src} x="-310" y="-207" width="620" height="414" />
+            </g>
+          ))}
+        </g>
+
+        <g>
+          <image href={train.src} width="2172" height="724" />
+          {drivers.map(x => (
+            <g transform={`translate(${x} 479)`}><use class="wheel" href="#spokes" /></g>
+          ))}
+          <g class="rod">
+            <path d="M311 479H519" stroke="#211d19" stroke-width="16" />
+            <path d="M311 479H519" stroke="#d0bda3" stroke-width="9" />
+            {drivers.map(x => <circle cx={x} cy="479" r="10" fill="#5d4b38" stroke="#ecdbbe" stroke-width="4" />)}
+          </g>
+          <rect class="shade" width="2172" height="724" fill="#020e1b" mask="url(#train-silhouette)" />
+        </g>
+
+        <g class="lights headlight">
+          <path d="M136 305L-1030 254V552L136 331Z" fill="url(#beam)" />
+          <ellipse cx="137" cy="318" rx="119" ry="109" fill="url(#lamp)" />
+          <ellipse cx="137" cy="318" rx="21" ry="23" fill="#fffad6" />
+        </g>
+        <g class="lights" fill="#ffedac">
+          <rect x="567" y="298" width="23" height="47" rx="5" />
+          <rect x="611" y="298" width="23" height="47" rx="5" />
+        </g>
+        {windows.map((left, index) => (
+          <g class="lights" style={`--delay: ${400 + 125 * index}ms`}>
+            {Array.from({ length: 8 }, (_, i) => (
+              <rect x={left + i * 51} y="358" width="31" height="39" rx="6" fill="#ffefb9" />
+            ))}
+          </g>
+        ))}
+      </svg>
+    </div>
+  </div>
+</div>
+
+<style>
+  /* Register each drawing against the bottom of the buttons and the top of the rails. */
+  .landscape {
+    position: relative;
+    height: min(18vw, 312px);
+    pointer-events: none;
+  }
+  .scene {
+    --rail: 60.4%;
+    position: absolute;
+    top: -32vw;
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    mask-image: linear-gradient(transparent, black 12%, black 89%, transparent);
+  }
+  .scenery, .track {
+    position: absolute;
+    inset: 0;
+  }
+  .day {
+    background-color: #faf7f1;
+    --valley: url('../assets/trestle.webp');
+    --panorama: url('../assets/trestle-wide.webp');
+    --mobile-valley: url('../assets/trestle-mobile.webp');
+    --forest: url('../assets/forest.webp');
+  }
+  .night {
+    background-color: #040f1d;
+    --valley: url('../assets/trestle-night.webp');
+    --panorama: url('../assets/trestle-wide-night.webp');
+    --mobile-valley: url('../assets/trestle-mobile-night.webp');
+    --forest: url('../assets/forest-night.webp');
+    opacity: 0;
+  }
+  :global([data-theme='dark']) .night {
+    opacity: 1;
+  }
+  /* Load the second set of engravings only once the user approaches the switch. */
+  :global(html:not(.changing-theme, [data-theme='dark'])) .night,
+  :global(html[data-theme='dark']:not(.changing-theme)) .day {
+    --valley: none;
+    --panorama: none;
+    --mobile-valley: none;
+    --forest: none;
+  }
+  .scenery::after, .track {
+    max-width: 2172px;
+    margin-inline: auto;
+  }
+  .scenery::after {
+    content: '';
+    display: block;
+    height: 100%;
+    background: var(--valley) center / cover no-repeat;
+  }
+  .train {
+    position: absolute;
+    width: 23.25%;
+    left: 59%;
+    top: var(--rail);
+    overflow: visible;
+    /* Wheel contact is at y=530 on the 724-unit sprite. */
+    transform: translate(0, -73.2%);
+  }
+
+  @media (min-width: 1600px) {
+    .landscape {
+      height: min(14.5vw, 312px);
+    }
+    .scene {
+      --rail: 63.4%;
+      top: max(-13.8vw, -300px);
+      height: min(100vw / 3, 724px);
+      mask-image: linear-gradient(transparent, black 6%, black 91%, transparent);
+    }
+    .scenery::after {
+      background-image: var(--panorama);
+    }
+    .train {
+      width: 15.5%;
+    }
+  }
+  @media (width > 2172px) {
+    /* Extend the forest at the sides without enlarging the bridge. */
+    .scenery {
+      background-image: var(--forest), var(--forest);
+      background-position: calc(50% - 2088px) center, calc(50% + 2076px) center;
+      background-repeat: no-repeat;
+    }
+    .scenery::after {
+      mask-image: linear-gradient(93deg, transparent 56px, black 84px, black calc(100% - 68px), transparent calc(100% - 40px));
+    }
+  }
+  @media (max-width: 1000px) {
+    .landscape {
+      height: 21vw;
+    }
+    .scene {
+      top: -29.33vw;
+    }
+  }
+  @media (max-width: 640px) {
+    .landscape {
+      height: 49vw;
+    }
+    .scene {
+      --rail: 54%;
+      top: -25vw;
+      aspect-ratio: 1;
+    }
+    .scenery::after {
+      background-image: var(--mobile-valley);
+    }
+    .train {
+      left: 37.5%;
+      width: 43%;
+    }
+  }
+  @media (scripting: none) {
+    .landscape {
+      height: min(37.5vw, 606px);
+    }
+    @media (min-width: 1600px) {
+      .landscape { height: min(19.54vw, 424px); }
+    }
+    @media (max-width: 640px) {
+      .landscape { height: 75vw; }
+    }
+  }
+
+  .shade {
+    opacity: .14;
+  }
+  :global([data-theme='dark']) .shade {
+    opacity: .54;
+  }
+  .lights {
+    opacity: 0;
+    filter: drop-shadow(0 0 12px #ff861e);
+  }
+  .headlight {
+    filter: drop-shadow(0 0 8px #ff9d3180);
+  }
+  :global([data-theme='dark']) .lights {
+    opacity: 1;
+  }
+  .rod {
+    transform: rotate(0turn) translateY(16px) rotate(0turn);
+  }
+
+  /* A paused, evenly spaced trail is also the static and reduced-motion drawing. */
+  .steam {
+    opacity: .82;
+    filter: grayscale(.5);
+  }
+  :global([data-theme='dark']) .steam {
+    opacity: .57;
+    filter: grayscale(1);
+  }
+  .puff {
+    animation: drift 5s linear infinite paused;
+  }
+  @keyframes drift {
+    0%   { transform: translate(210px, 198px) scale(.1); opacity: 0; }
+    6%   { transform: translate(222px, 169px) scale(.17) rotate(-21deg); opacity: 1; }
+    18%  { transform: translate(351px, 112px) scale(.32) rotate(-9deg); }
+    35%  { transform: translate(658px, 40px) scale(.55) rotate(-8deg); }
+    50%  { transform: translate(990px, -12px) scale(.68) rotate(5deg); opacity: .9; }
+    66%  { transform: translate(1414px, -96px) scale(.82) rotate(-7deg); }
+    85%  { transform: translate(1950px, -265px) scale(1.08) rotate(-6deg); opacity: .55; }
+    100% { transform: translate(2420px, -405px) scale(1.22) rotate(12deg); opacity: 0; }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* The last sunlight warms the ridge as the night layer covers it. */
+    .day::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse 60% 18% at 50% var(--rail), #ff8240 15%, #fa9874 45%, transparent);
+      mix-blend-mode: multiply;
+      opacity: 0;
+    }
+    :global([data-theme='dark']) .day::before {
+      opacity: 1;
+    }
+    /* Two turns of the 50-unit wheels move the train 200π / 2172 of its length. */
+    :global([data-theme='dark']) .train {
+      transform: translate(-28.93%, -73.2%);
+    }
+    :global([data-theme='dark']) .wheel {
+      transform: rotate(-2turn);
+    }
+    :global([data-theme='dark']) .rod {
+      transform: rotate(-2turn) translateY(16px) rotate(2turn);
+    }
+    :global(.changing-theme) .train,
+    :global(.changing-theme) .wheel,
+    :global(.changing-theme) .rod {
+      transition: transform 2200ms cubic-bezier(.42, 0, .32, 1);
+    }
+    .train.rolling .puff {
+      animation-play-state: running;
+    }
+    :global(.changing-theme) .night, :global(.changing-theme) .day::before {
+      transition: opacity var(--twilight);
+    }
+    :global(.changing-theme) .shade, :global(.changing-theme) .steam {
+      transition: filter var(--twilight), opacity var(--twilight);
+    }
+    :global(.changing-theme) .lights {
+      transition: opacity 300ms 110ms;
+    }
+    :global(.changing-theme[data-theme='dark']) .lights {
+      transition-delay: var(--delay, 280ms);
+    }
+  }
+</style>
+
+<script>
+  const train = document.querySelector<SVGSVGElement>('.train')!;
+  // Stop the plume when the wheels come to rest, even on a mid-trip reversal.
+  for (const event of ['transitionstart', 'transitionend', 'transitioncancel']) {
+    train.addEventListener(event, e => {
+      if (e.target === train) train.classList.toggle('rolling', event === 'transitionstart');
+    });
+  }
+</script>

@@ -14,10 +14,6 @@
   --button-bg: #bc4d23;
   --rust: #ac431f;
   --terminal: #222120;
-  --valley: url('../assets/trestle.webp');
-  --panorama: url('../assets/trestle-wide.webp');
-  --forest: url('../assets/forest.webp');
-  --mobile-valley: url('../assets/trestle-mobile.webp');
   --signal: url('../assets/semaphore.webp');
 }
 
@@ -34,10 +30,6 @@
   --button-ink: #20150f;
   --secondary-hover: #18293c;
   --rust: #ffab71;
-  --valley: url('../assets/trestle-night.webp');
-  --panorama: url('../assets/trestle-wide-night.webp');
-  --forest: url('../assets/forest-night.webp');
-  --mobile-valley: url('../assets/trestle-mobile-night.webp');
   --signal: url('../assets/semaphore-night.webp');
 }
 
@@ -176,10 +168,44 @@ img, svg {
 
 .site-header .menu-button,
 .menu-button[aria-expanded='true'] svg:first-child,
-.menu-button[aria-expanded='false'] svg:last-child,
-#site-theme[aria-checked='true'] svg:first-child,
-#site-theme[aria-checked='false'] svg:last-child {
+.menu-button[aria-expanded='false'] svg:last-child {
   display: none;
+}
+
+#site-theme svg {
+  grid-area: 1 / 1;
+}
+
+[data-theme='dark'] #site-theme svg:first-child,
+:root:not([data-theme='dark']) #site-theme svg:last-child {
+  opacity: 0;
+  transform: rotate(-90deg) scale(.4);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html.changing-theme {
+    --twilight: 1150ms cubic-bezier(.42, 0, .32, 1);
+    --ink-change: 0s 455ms;
+    transition: background-color var(--twilight), color var(--ink-change);
+  }
+
+  .changing-theme body {
+    transition: background-color var(--twilight);
+  }
+
+  .changing-theme .hero-copy {
+    transition: color var(--ink-change);
+  }
+
+  /* Inherit the new ink at the same instant as the heading. */
+  .changing-theme .site-header :is(a, button),
+  .changing-theme .secondary {
+    transition: background-color 160ms, border-color var(--ink-change);
+  }
+
+  .changing-theme #site-theme svg {
+    transition: opacity 350ms, transform 550ms;
+  }
 }
 
 .github-link, .menu-button, .secondary {
@@ -289,60 +315,6 @@ h2 em {
   text-underline-offset: 4px;
 }
 
-/* Keep the train below the actions as the headline and copy reflow. */
-.landscape {
-  position: relative;
-  height: min(18vw, 312px);
-  pointer-events: none;
-}
-
-.scene {
-  position: absolute;
-  top: -32vw;
-  width: 100%;
-  aspect-ratio: 3 / 2;
-  mask-image: linear-gradient(transparent, black 12%, black 89%, transparent);
-}
-
-.scene::after {
-  content: '';
-  display: block;
-  height: 100%;
-  margin-inline: auto;
-  background: var(--valley) center / cover no-repeat;
-}
-
-@media (min-width: 1600px) {
-  .landscape {
-    height: min(14.5vw, 312px);
-  }
-
-  .scene {
-    top: max(-13.8vw, -300px);
-    height: min(100vw / 3, 724px);
-    mask-image: linear-gradient(transparent, black 6%, black 91%, transparent);
-  }
-
-  .scene::after {
-    max-width: 2172px;
-    background-image: var(--panorama);
-  }
-}
-
-/* Keep the rails at native resolution and extend only the surrounding forest. */
-@media (width > 2172px) {
-  .scene {
-    /* Overlap the wooded ends of the hillside with the pines on each bank. */
-    background:
-      var(--forest) calc(50% - 2088px) center no-repeat,
-      var(--forest) calc(50% + 2076px) center no-repeat;
-  }
-
-  .scene::after {
-    mask-image: linear-gradient(93deg, transparent 56px, black 84px, black calc(100% - 68px), transparent calc(100% - 40px));
-  }
-}
-
 .engraving {
   aspect-ratio: 2;
   background: var(--signal) center / contain no-repeat;
@@ -439,14 +411,6 @@ h2 em {
     flex-wrap: wrap;
     gap: 16px 24px;
   }
-
-  .landscape {
-    height: 21vw;
-  }
-
-  .scene {
-    top: -29.33vw;
-  }
 }
 
 @media (max-width: 640px) {
@@ -486,42 +450,12 @@ h2 em {
     padding: 10px;
   }
 
-  .landscape {
-    height: 49vw;
-  }
-
-  .scene {
-    top: -25vw;
-    aspect-ratio: 1;
-  }
-
-  .scene::after {
-    background-image: var(--mobile-valley);
-  }
-
   .site-footer {
     font-size: 14px;
   }
 }
 
 @media (scripting: none) {
-  /* Without the board, leave space for the whole valley above the demo note. */
-  .landscape {
-    height: min(37.5vw, 606px);
-  }
-
-  @media (min-width: 1600px) {
-    .landscape {
-      height: min(19.54vw, 424px);
-    }
-  }
-
-  @media (max-width: 640px) {
-    .landscape {
-      height: 75vw;
-    }
-  }
-
   .site-header .menu-button, #site-theme {
     display: none;
   }
