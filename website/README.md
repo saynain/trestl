@@ -53,16 +53,19 @@ Run `pnpm --dir website check:docs` after a build to verify all built internal l
 
 ## Structure
 
-- `src/pages/index.astro`: marketing content, metadata, navigation, and installation tabs.
-- `src/components/ProductDemo.astro`: iframe, full demo link, reset control, and explanatory copy.
-- `src/components/Integrations.astro`: GitHub/Gitea repositories and issues, API, CLI, and Raycast.
+- `src/pages/index.astro` assembles the homepage. The social preview keeps a static image of the full scene.
+- `src/components/Railway.astro` places one train over separate day and night drawings at mobile, desktop, and panoramic widths. Beyond 2172 CSS pixels, a forest extends the scene on either side. The rails are registered to `--rail` at each breakpoint.
+- `src/layouts/Site.astro` shares navigation, metadata, the theme control, and the footer between the homepage and the 404 page.
+- `src/components/ProductDemo.astro` embeds the dashboard with controls for theme matching, reset, and full screen. Browsers without fullscreen support open a fresh standalone demo.
+- `src/components/Integrations.astro` links to the guides for GitHub and Gitea, Confluence, MCP, the CLI, the REST API, and Raycast.
+- `src/components/GetStarted.astro` keeps each installation method's commands, requirements, and guide link together.
 - `src/styles/site.css`: marketing typography, layout, responsive design, and reduced-motion support.
 - `src/pages/docs/[...slug].astro`: statically generated docs pages.
 - `src/components/docs/`: Fumadocs shell, guide content, home, and search.
 - `src/styles/docs.css`: Coolify-inspired documentation layout with Trestl branding.
 - `src/pages/api/search.json.ts`: static full-text search index.
 - `scripts/check-docs.mjs`: built documentation integrity checks.
-- `demo/main.tsx`: the real product entry point and styles.
+- `demo/main.tsx` loads the real product and its styles. `demo/demo.css` adapts scrolling and the narrow toolbar for the embedded view.
 - `demo/vite.config.ts`: reuses the product build and substitutes its API transport and demo appearance preferences. A build guard rejects the production HTTP and canvas WebSocket transports. `demo/canvas-collaboration.ts` keeps canvas saves in the frame and labels the editor **Local demo**.
 - `demo/themes.ts`: reuses the product palette library and editor while preserving website theme inheritance and manual overrides.
 - `demo/api.ts`: per-instance, in-memory adapter; unsupported requests fail closed without contacting a backend.
@@ -75,7 +78,9 @@ Generated `public/demo/` and `.generated/` files are ignored by Git. Build the d
 
 Visitors use the same board, list, inbox, item editor, filters, Gantt, roadmap, resources, and canvas editor as the application. Common edits, comments, project creation, and canvas saves work against sample data. Resetting or reloading starts a fresh session; visitors never share data. The in-memory adapter is not the production server and does not reproduce every backend validation or automation rule.
 
-The compact sun/moon toggle defaults to system appearance and remembers an explicit light or dark choice. The demo follows the website until a visitor chooses Light, Dark, or System in the app's Account settings → Appearance. That manual override persists across reloads. Canvas appearance also follows until changed separately. “Match website theme” clears these demo appearance overrides without resetting work. The standalone demo uses the website's saved choice, then the system appearance. Preferences continue to work for the current session if browser storage is blocked.
+The compact sun/moon toggle defaults to system appearance and remembers an explicit light or dark choice. The demo follows the website until a visitor chooses Light, Dark, or System in the app's Account settings → Appearance. That manual override persists across reloads. Canvas appearance also follows until changed separately. “Match theme” clears these demo appearance overrides without resetting work. The standalone demo uses the website's saved choice, then the system appearance. Preferences continue to work for the current session if browser storage is blocked.
+
+The homepage loads the selected landscape first. Focusing or hovering the theme switch prepares the other illustration. Switching themes moves the train along the bridge, animates the wheels and steam, and lights the coaches in sequence. Reversing the switch mid-trip reverses the train. With reduced motion enabled, the lights and landscape change immediately while the train stays parked.
 
 `demo/preferences.ts` supplies the demo-only inheritance policy. The actual settings and canvas components subscribe to appearance changes, keeping already-open controls synchronized without reloading the app or losing edits.
 
@@ -83,4 +88,4 @@ Git connections and imported issues are illustrative. Live sync, credentials, ac
 
 ## Links
 
-Source and license links point to `https://github.com/saynain/trestl`; documentation links stay under `/docs/`. Astro's `site` is `https://trestl.dev`, which the pages use for their canonical and Open Graph URLs. The $0 claim refers to the MIT-licensed software; users provide hosting. Docker and Kubernetes links lead to the full configuration guides.
+Source and license links point to `https://github.com/saynain/trestl`. Documentation links stay under `/docs/`. Astro's `site` is `https://trestl.dev`, which the pages use for their canonical and Open Graph URLs. Docker and Kubernetes links lead to the full configuration guides.

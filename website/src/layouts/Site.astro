@@ -1,0 +1,103 @@
+---
+import { ArrowUp, ArrowUpRight, Menu, Moon, Sun, X } from 'lucide-react';
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/newsreader/standard.css';
+import '@fontsource-variable/newsreader/standard-italic.css';
+import '../styles/site.css';
+import { logoUrl, faviconUrl } from '../lib/brand';
+import { repository } from '../lib/docs-manifest';
+import Theme from '../components/Theme.astro';
+
+interface Props {
+  title: string;
+  description?: string;
+  image?: string;
+}
+const { title, description, image } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const home = Astro.url.pathname === '/' ? '' : '/';
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#faf7f1" />
+    <Theme />
+    <title>{title}</title>
+    <link rel="icon" type="image/svg+xml" href={faviconUrl} />
+    {description ? (
+      <>
+        <meta name="description" content={description} />
+        <link rel="canonical" href={canonical} />
+        <meta property="og:title" content={title} />
+        <meta property="og:description" content={description} />
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content={canonical} />
+        {image && <meta property="og:image" content={new URL(image, Astro.site)} />}
+        <meta name="twitter:card" content="summary_large_image" />
+      </>
+    ) : <meta name="robots" content="noindex" />}
+  </head>
+  <body id="top">
+    <a href="#main" class="skip-link">Skip to content</a>
+    <header class="site-header wrap">
+      <a class="brand" href={home || '#top'} aria-label="Trestl home">
+        <img src={logoUrl} width="40" height="32" alt="" />trestl
+      </a>
+      <button type="button" class="menu-button" aria-label="Navigation menu" aria-controls="main-nav" aria-expanded="false">
+        <Menu aria-hidden="true" /><X aria-hidden="true" />
+      </button>
+      <nav id="main-nav" aria-label="Main navigation">
+        <a href={`${home}#product`}>Product</a>
+        <a href={`${home}#integrations`}>Integrations</a>
+        <a href="/docs/">Docs</a>
+        <a href={`${home}#get-started`}>Get started</a>
+      </nav>
+      <div class="header-actions">
+        <button id="site-theme" type="button" role="switch" aria-label="Dark mode" aria-checked="false" title="Switch to dark mode">
+          <Sun size={23} strokeWidth={1.65} aria-hidden="true" />
+          <Moon size={22} strokeWidth={1.65} aria-hidden="true" />
+        </button>
+        <a class="github-link" href={repository} aria-label="GitHub">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.55.1.76-.24.76-.53v-2.07c-3.09.67-3.74-1.31-3.74-1.31-.5-1.28-1.24-1.62-1.24-1.62-1.01-.69.08-.67.08-.67 1.12.08 1.71 1.15 1.71 1.15.99 1.7 2.59 1.21 3.22.93.1-.72.39-1.21.71-1.49-2.47-.28-5.07-1.24-5.07-5.49 0-1.21.43-2.2 1.14-2.98-.12-.28-.49-1.41.11-2.94 0 0 .93-.3 3.05 1.14a10.66 10.66 0 0 1 5.56 0c2.12-1.44 3.05-1.14 3.05-1.14.6 1.53.23 2.66.11 2.94.71.78 1.14 1.77 1.14 2.98 0 4.26-2.6 5.21-5.08 5.49.4.35.76 1.02.76 2.06V22c0 .3.2.64.77.53A11.1 11.1 0 0 0 12 .9Z"/>
+          </svg>
+          <span>GitHub</span><ArrowUpRight size={17} aria-hidden="true" />
+        </a>
+      </div>
+    </header>
+    <main id="main"><slot /></main>
+    <footer class="site-footer wrap">
+      <a class="brand" href={home || '#top'} aria-label="Trestl home">
+        <img src={logoUrl} width="40" height="32" alt="" />trestl
+      </a>
+      <nav aria-label="Footer">
+        <a href="/docs/">Documentation</a>
+        <a href={repository}>GitHub <ArrowUpRight size={16} aria-hidden="true" /></a>
+        <a href={`${repository}/blob/main/LICENSE`}>MIT license <ArrowUpRight size={16} aria-hidden="true" /></a>
+      </nav>
+      <a href="#top">Back to top <ArrowUp size={16} aria-hidden="true" /></a>
+    </footer>
+    <script>
+      const header = document.querySelector<HTMLElement>('.site-header')!;
+      const menu = header.querySelector<HTMLButtonElement>('.menu-button')!;
+      const closeMenu = () => menu.setAttribute('aria-expanded', 'false');
+      menu.addEventListener('click', () => {
+        menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true'));
+      });
+      document.addEventListener('click', event => {
+        if (!menu.contains(event.target as Node)) closeMenu();
+      });
+      header.addEventListener('focusout', event => {
+        if (!header.contains(event.relatedTarget as Node | null)) closeMenu();
+      });
+      header.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+          closeMenu();
+          menu.focus();
+        }
+      });
+    </script>
+  </body>
+</html>

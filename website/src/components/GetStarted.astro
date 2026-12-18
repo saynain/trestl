@@ -1,0 +1,287 @@
+---
+import { ArrowRight, ArrowUpRight, Copy } from 'lucide-react';
+import { repository } from '../lib/docs-manifest';
+
+const checkout = [`git clone ${repository}.git`, 'cd trestl'];
+const methods = [
+  {
+    name: 'Local',
+    commands: [...checkout, 'corepack enable', 'pnpm install --frozen-lockfile', 'pnpm dev'],
+    note: 'Node.js 22.9+ · pnpm 10.7.1',
+    guide: '/docs/development/',
+  },
+  {
+    name: 'Docker',
+    commands: [
+      ...checkout,
+      'cp -n .env.example .env',
+      '# Set APP_SECRET and POSTGRES_PASSWORD in .env',
+      'docker compose up --build -d',
+    ],
+    note: 'Docker Compose · configure both secrets first',
+    guide: '/docs/self-hosting/docker/',
+  },
+  {
+    name: 'Kubernetes',
+    commands: [
+      ...checkout,
+      '# Preview the example configuration',
+      'kubectl kustomize deploy/kubernetes/examples/basic',
+      '# Follow the guide to configure your cluster.',
+    ],
+    note: 'Existing cluster · external PostgreSQL',
+    guide: '/docs/self-hosting/kubernetes/',
+  },
+];
+---
+<section class="wrap" id="get-started" aria-labelledby="start-title">
+  <div class="intro" id="open-source">
+    <h2 id="start-title">Run Trestl<br /><em>your way.</em></h2>
+    <p>Free and open source under the MIT license. Run Trestl on your computer or host it for your team.</p>
+    <a class="text-link" href="/docs/quick-start/">Quick start <ArrowRight size={20} aria-hidden="true" /></a>
+    <a class="text-link" href="/docs/desktop/">Desktop guide <ArrowRight size={20} aria-hidden="true" /></a>
+  </div>
+  <div class="installer">
+    <div class="terminal">
+      <div class="toolbar">
+        <div role="tablist" aria-label="Installation method">
+          {methods.map(({name}, index) => (
+            <button
+              type="button"
+              role="tab"
+              id={`install-${name}`}
+              aria-controls={`commands-${name}`}
+              aria-selected={index === 0 ? 'true' : 'false'}
+              tabindex={index === 0 ? 0 : -1}
+            >{name}</button>
+          ))}
+        </div>
+        <button type="button" class="copy" aria-label="Copy installation commands">
+          <Copy size={17} aria-hidden="true" /><span>Copy</span>
+        </button>
+      </div>
+      {methods.map(({name, commands}, index) => (
+        <pre role="tabpanel" id={`commands-${name}`} aria-labelledby={`install-${name}`} hidden={index !== 0} tabindex="0"><code>{commands.map(line => <span class:list={['line', {comment: line.startsWith('#')}]}>{line}</span>)}</code></pre>
+      ))}
+    </div>
+    {methods.map(({name, note, guide}, index) => (
+      <div class="requirements" hidden={index !== 0}>
+        <span>{note}</span>
+        <a class="text-link" href={guide}>{name} guide <ArrowUpRight size={17} aria-hidden="true" /></a>
+      </div>
+    ))}
+    <p class="copy-status" role="status"></p>
+  </div>
+</section>
+
+<script>
+  const installer = document.querySelector<HTMLElement>('.installer')!;
+  const tabs = Array.from(installer.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const panels = installer.querySelectorAll<HTMLPreElement>('[role="tabpanel"]');
+  const notes = installer.querySelectorAll<HTMLElement>('.requirements');
+  const copy = installer.querySelector<HTMLButtonElement>('.copy')!;
+  const label = copy.querySelector('span')!;
+  const status = installer.querySelector('.copy-status')!;
+  let timer: number;
+
+  function resetCopy() {
+    window.clearTimeout(timer);
+    label.textContent = 'Copy';
+    status.textContent = '';
+  }
+
+  function selectMethod(index: number) {
+    resetCopy();
+    tabs.forEach((tab, i) => {
+      tab.setAttribute('aria-selected', String(index === i));
+      tab.tabIndex = index === i ? 0 : -1;
+      panels[i].hidden = notes[i].hidden = index !== i;
+    });
+  }
+
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => selectMethod(index));
+    tab.addEventListener('keydown', event => {
+      let next;
+      switch (event.key) {
+        case 'ArrowRight': next = (index + 1) % tabs.length; break;
+        case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+        case 'Home': next = 0; break;
+        case 'End': next = tabs.length - 1; break;
+        default: return;
+      }
+      event.preventDefault();
+      selectMethod(next);
+      tabs[next].focus();
+    });
+  });
+
+  copy.addEventListener('click', async () => {
+    resetCopy();
+    const panel = installer.querySelector<HTMLPreElement>('pre:not([hidden])')!;
+    const commands = Array.from(panel.querySelectorAll('.line'), line => line.textContent).join('\n');
+    try {
+      await navigator.clipboard.writeText(commands);
+      if (panel.hidden) return;
+      label.textContent = 'Copied';
+      status.textContent = 'Installation commands copied.';
+      timer = window.setTimeout(resetCopy, 2400);
+    } catch {
+      if (panel.hidden) return;
+      window.getSelection()?.selectAllChildren(panel);
+      status.textContent = 'Clipboard unavailable. Copy the selected commands manually.';
+    }
+  });
+</script>
+
+<style>
+  section {
+    display: grid;
+    grid-template-columns: 0.78fr 1.22fr;
+    align-items: center;
+    gap: 6vw;
+    border-top: 1px solid var(--line);
+    padding-block: var(--section-space);
+  }
+  .intro {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    font-size: clamp(18px, 1.5vw, 23px);
+  }
+  .intro p {
+    max-width: 21em;
+    text-wrap: balance;
+    line-height: 1.55;
+    letter-spacing: -0.02em;
+    margin-block: 16px 22px;
+    color: var(--copy);
+  }
+  .intro a {
+    min-height: 44px;
+  }
+  .installer {
+    min-width: 0;
+    font-size: clamp(14px, 1.32vw, 20px);
+  }
+  .terminal {
+    color: #f9f7f2;
+    background: var(--terminal);
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    --inset: clamp(18px, 2vw, 32px);
+  }
+  .toolbar, [role='tablist'], .copy, .requirements:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .toolbar {
+    padding-inline: var(--inset);
+    border-bottom: 1px solid #ffffff40;
+  }
+  [role='tablist'] {
+    gap: clamp(20px, 2.4vw, 42px);
+  }
+  button {
+    min-height: 60px;
+    font-weight: 560;
+  }
+  button:hover {
+    color: #ffaa7c;
+  }
+  [aria-selected='true'] {
+    box-shadow: inset 0 -3px #e96c38;
+    font-weight: 740;
+  }
+  .terminal :focus-visible {
+    outline-color: #ffaa7c;
+    outline-offset: 2px;
+  }
+  .copy {
+    gap: 8px;
+  }
+  pre {
+    font: inherit;
+    margin: 0;
+    padding: var(--inset);
+    line-height: 2;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  code {
+    font: 0.95em/2 ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  }
+  .line {
+    display: block;
+    padding-left: 1.5em;
+  }
+  .line:not(.comment)::before {
+    content: '$';
+    color: #fb8854;
+    display: inline-block;
+    margin-left: -1.5em;
+    width: 1.5em;
+  }
+  .comment {
+    color: #b9b8b4;
+  }
+  .requirements {
+    padding-top: 12px;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    color: var(--copy);
+  }
+  .requirements a {
+    min-height: 36px;
+  }
+  .copy-status {
+    position: absolute;
+    max-width: 85vw;
+    font-size: 14px;
+    color: var(--copy);
+  }
+  @media (max-width: 960px) {
+    section {
+      grid-template-columns: 1fr;
+      gap: 32px;
+    }
+  }
+  @media (max-width: 560px) {
+    .terminal {
+      --inset: 14px;
+    }
+    .toolbar {
+      font-size: 13px;
+    }
+    [role='tablist'] {
+      gap: 14px;
+    }
+    button {
+      min-height: 50px;
+    }
+    code {
+      font-size: 12px;
+    }
+    .copy span {
+      display: none;
+    }
+    .copy {
+      min-width: 32px;
+      justify-content: center;
+    }
+    .requirements {
+      font-size: 13px;
+    }
+  }
+  @media (scripting: none) {
+    .terminal {
+      display: none;
+    }
+    .requirements[hidden] {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+  }
+</style>
