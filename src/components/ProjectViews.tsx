@@ -2,13 +2,18 @@ import { ProjectRepositories } from './ProjectRepositories';
 import './projects.css';
 import { MilestoneItems, MilestoneProgress } from './MilestoneItems';
 import ActivityHeatmap from './ActivityHeatmap';
-import { ProjectUpdates } from './ProjectUpdates';
+import { ProjectLandscape } from './ProjectLandscape';
+import { OverviewOutcomes } from './OverviewOutcomes';
+import { HealthBadge, ProjectUpdates } from './ProjectUpdates';
+import { latestProjectUpdates } from '../lib/project-updates';
+import './overview.css';
+import { toggleDetails } from '../lib/motion';
 import { Select } from './Select';
-import { useState, type FormEvent } from 'react';
+import { useState, type CSSProperties, type FormEvent } from 'react';
 import {
   Archive,
+  ChevronRight,
   ArrowUpRight,
-  Box,
   ExternalLink,
   Flag,
   GitBranch,
@@ -18,29 +23,24 @@ import {
   Trash2,
   BookOpen,
   Pencil,
-  ArrowRight,
+  CalendarDays,
+  Check,
+  Infinity as InfinityIcon,
+  Users,
 } from 'lucide-react';
-import type { Project, ResourceLink, WorkItem } from '../../shared/types';
+import type { Milestone, Project, ResourceLink, WorkItem } from '../../shared/types';
 import { useApp } from '../lib/context';
 import { projectAncestors } from '../lib/navigation';
 import { projectPickerSections } from '../lib/project-picker';
-import {
-  descendants,
-  isDone,
-  isOverdue,
-  navigate,
-  shortDate,
-  statuses,
-  today,
-  upcomingItems,
-} from '../lib/model';
+import { descendants, isDone, navigate, shortDate, today } from '../lib/model';
 import { patch, post, remove } from '../lib/api';
 import { Avatar, EmptyState, Modal, ProjectIcon, StatusIcon } from './ui';
 import ConfluenceSearch from './ConfluenceSearch';
 import GitIssueSearch from './GitIssueSearch';
-import { MarkdownBody } from './MarkdownBody';
+import { OverviewText } from './OverviewText';
 import { DateField } from './DateField';
-import { UpcomingItems } from './UpcomingItems';
+import { OverviewWork } from './OverviewWork';
+import { orderMilestones, overviewDate, overviewWork } from '../lib/project-overview';
 const projectStatusLabel = (status: Project['status']) =>
   status.charAt(0).toUpperCase() + status.slice(1);
 
@@ -218,18 +218,290 @@ export function Overview({
   items: WorkItem[];
   milestoneId?: string;
 }) {
-  const { data, refresh, toast, createProject, editProject, openItem } = useApp();
+  const { data, createItem, createProject, editProject, openItem } = useApp();
+  const owner = data.users.find((u) => u.id === project.ownerId);
+  const members = data.users.filter(
+    (u) => u.id !== project.ownerId && project.memberIds?.includes(u.id),
+  );
+  const parent = data.projects.find((p) => p.id === project.parentId);
+  const children = data.projects.filter((p) => p.parentId === project.id);
+  const latest = latestProjectUpdates(data.projectUpdates ?? []);
+  const related = (data.projectRelations ?? [])
+    .filter((r) => r.projectId === project.id)
+    .flatMap((relation) => {
+      const item = data.items.find((i) => i.id === relation.itemId);
+      return item ? [item] : [];
+    });
+  const resources = data.links.filter((link) => link.projectId === project.id && !link.itemId);
+  const work = overviewWork(items, data);
+  const ongoing = project.lifecycle === 'ongoing';
+  const empty = !items.length && !project.roadmap?.features.length && !latest.has(project.id);
+  return (
+    <div
+      className="overview-content page-column is-mid"
+      style={{ '--project-ink': project.color } as CSSProperties}
+    >
+      <header className="project-cover">
+        <ProjectLandscape projectKey={project.key} />
+        <div className="project-intro">
+          <div className="project-kicker">
+            <ProjectIcon project={project} size={18} />
+            <code>{project.key}</code>
+            <span className="project-status">
+              <span className={`status-dot ${project.status}`} aria-hidden="true" />
+              {projectStatusLabel(project.status)}
+            </span>
+          </div>
+          <h1>{project.name}</h1>
+          {project.description ? (
+            <OverviewText kind="description">{project.description}</OverviewText>
+          ) : (
+            <button className="text-button" onClick={() => editProject(project)}>
+              Add a description
+            </button>
+          )}
+        </div>
+      </header>
+      <div className="project-facts">
+        <div className="project-info">
+          <span title="Project owner">
+            <Avatar user={owner} size={22} />
+            <span className="sr-only">Owner </span>
+            {owner?.name || 'Unassigned'}
+          </span>
+          {parent && (
+            <button
+              onClick={() => navigate('project', parent.id, 'overview')}
+              title="Parent project"
+            >
+              <ProjectIcon project={parent} size={15} />
+              {parent.name}
+            </button>
+          )}
+          <span>
+            {ongoing ? <InfinityIcon size={16} /> : <CalendarDays size={15} />}
+            {ongoing ? 'Ongoing' : !project.startDate && !project.dueDate ? 'Time-bound' : ''}
+            {project.startDate && (
+              <time dateTime={project.startDate}>
+                {ongoing ? 'since ' : !project.dueDate ? 'From ' : ''}
+                {overviewDate(project.startDate)}
+              </time>
+            )}
+            {project.dueDate && (
+              <time dateTime={project.dueDate}>
+                {project.startDate ? '– ' : 'Target '}
+                {overviewDate(project.dueDate)}
+              </time>
+            )}
+          </span>
+          <span>
+            {project.visibility === 'private' ? (
+              <>
+                <LockKeyhole size={14} />
+                Private
+              </>
+            ) : (
+              <>
+                <Users size={15} />
+                Workspace
+              </>
+            )}
+          </span>
+        </div>
+        <div className="overview-actions">
+          <button
+            className="button ghost"
+            title="Edit project"
+            aria-label="Edit project"
+            onClick={() => editProject(project)}
+          >
+            <Pencil size={14} />
+            <span>Edit project</span>
+          </button>
+          {!empty && (
+            <button className="button primary" onClick={() => createItem(project.id)}>
+              <Plus size={15} /> New item
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="overview-columns">
+        <div className="overview-main">
+          {empty && (
+            <section className="overview-kickoff">
+              <h2>Get started</h2>
+              <p>Add the first work item or set priorities on the roadmap.</p>
+              <div className="overview-actions">
+                <button className="button primary" onClick={() => createItem(project.id)}>
+                  <Plus /> New item
+                </button>
+                <button
+                  className="button"
+                  onClick={() => navigate('project', project.id, 'roadmap')}
+                >
+                  Open roadmap <ArrowUpRight />
+                </button>
+              </div>
+            </section>
+          )}
+          <ProjectUpdates project={project} />
+          <OverviewOutcomes project={project} work={work} />
+          <OverviewMilestones project={project} milestoneId={milestoneId} />
+        </div>
+        <aside className="overview-aside">
+          {!empty && <OverviewWork project={project} work={work} />}
+          <section aria-label="Subprojects">
+            <div className="section-heading">
+              <h2>Subprojects</h2>
+              {children.length > 0 && (
+                <button
+                  className="icon-button sm"
+                  aria-label="Add subproject"
+                  title="Add subproject"
+                  onClick={() => createProject(project.id)}
+                >
+                  <Plus size={15} />
+                </button>
+              )}
+            </div>
+            {children.length > 0 ? (
+              <ul className="overview-rows">
+                {children.map((child) => {
+                  const update = latest.get(child.id);
+                  return (
+                    <li key={child.id}>
+                      <button
+                        className="subproject-row"
+                        onClick={() => navigate('project', child.id, 'overview')}
+                      >
+                        <span
+                          className="project-tile"
+                          style={{
+                            background: `color-mix(in srgb, ${child.color} 14%, transparent)`,
+                          }}
+                        >
+                          <ProjectIcon project={child} size={15} />
+                        </span>
+                        <span className="upcoming-title" title={child.name}>
+                          {child.name}
+                        </span>
+                        {update && child.status === 'active' ? (
+                          <span
+                            title={'Last update ' + overviewDate(update.createdAt.slice(0, 10))}
+                          >
+                            <HealthBadge health={update.health} />
+                          </span>
+                        ) : (
+                          <span className="project-status">
+                            <span className={`status-dot ${child.status}`} />
+                            {projectStatusLabel(child.status)}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <button
+                className="button ghost sm overview-inline-action"
+                onClick={() => createProject(project.id)}
+              >
+                <Plus /> Add subproject
+              </button>
+            )}
+          </section>
+          {members.length > 0 && (
+            <section>
+              <div className="section-heading">
+                <h2>Team</h2>
+              </div>
+              <ul className="overview-rows project-team">
+                {[...(owner ? [owner] : []), ...members].map((member) => (
+                  <li key={member.id}>
+                    <Avatar user={member} size={22} />
+                    {member.name}
+                    {member.id === project.ownerId && <small>Owner</small>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {related.length > 0 && (
+            <section>
+              <div className="section-heading">
+                <h2>Related work</h2>
+              </div>
+              <ul className="overview-rows">
+                {related.map((item) => (
+                  <li key={item.id}>
+                    <button className="upcoming-item" onClick={() => openItem(item.id)}>
+                      <StatusIcon status={item.status} />
+                      <span className="upcoming-title">{item.title}</span>
+                      <code>{item.identifier}</code>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {resources.length > 0 && (
+            <section>
+              <div className="section-heading">
+                <h2>Resources</h2>
+                <button
+                  className="button ghost sm"
+                  onClick={() => navigate('project', project.id, 'resources')}
+                >
+                  View all <ArrowUpRight />
+                </button>
+              </div>
+              {resources.slice(0, 4).map((link) => (
+                <a
+                  className="upcoming-item"
+                  key={link.id}
+                  href={link.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {link.kind === 'repository' ? (
+                    <GitBranch size={15} />
+                  ) : link.kind === 'confluence' ? (
+                    <BookOpen size={15} />
+                  ) : (
+                    <Link2 size={15} />
+                  )}
+                  <span className="upcoming-title">{link.title}</span>
+                  <ExternalLink size={13} />
+                </a>
+              ))}
+            </section>
+          )}
+        </aside>
+      </div>
+      <details className="overview-activity">
+        <summary onClick={toggleDetails}>
+          <ChevronRight size={15} /> Project activity
+        </summary>
+        <div className="details-body">
+          <ActivityHeatmap projectId={project.id} />
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function OverviewMilestones({ project, milestoneId }: { project: Project; milestoneId?: string }) {
+  const { data, refresh, toast } = useApp();
+  const [deleting, setDeleting] = useState<Milestone | null>(null);
   const [milestoneOpen, setMilestoneOpen] = useState(false);
   const [selectedMilestone, setSelectedMilestone] = useState<string | null>(milestoneId ?? null);
   const [milestoneTitle, setMilestoneTitle] = useState('');
   const [milestoneDue, setMilestoneDue] = useState('');
   const [busy, setBusy] = useState(false);
-  const active = items.filter((i) => !isDone(i));
-  const done = items.filter((i) => i.status === 'done');
-  const overdue = items.filter(isOverdue);
-  const children = data.projects.filter((p) => p.parentId === project.id);
   const ids = descendants(data.projects, project.id);
-  const milestones = data.milestones.filter((m) => ids.has(m.projectId));
+  const milestones = data.milestones.filter((m) => ids.has(m.projectId)).sort(orderMilestones);
+  const date = today();
   async function milestone(e: FormEvent) {
     e.preventDefault();
     const form = new FormData(e.currentTarget as HTMLFormElement);
@@ -251,17 +523,114 @@ export function Overview({
       setBusy(false);
     }
   }
-  const owner = data.users.find((u) => u.id === project.ownerId);
-  const upcoming = upcomingItems(items, 6);
-  const related = (data.projectRelations ?? [])
-    .filter((r) => r.projectId === project.id)
-    .flatMap((relation) => {
-      const item = data.items.find((i) => i.id === relation.itemId);
-      return item ? [{ relation, item }] : [];
-    });
+  async function deleteMilestone() {
+    if (!deleting || busy) return;
+    setBusy(true);
+    try {
+      await remove(`/milestones/${deleting.id}`);
+      setDeleting(null);
+      await refresh();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
   const openMilestone = milestones.find((m) => m.id === selectedMilestone);
   return (
-    <div className="overview-content page-column is-wide">
+    <section
+      className="overview-section overview-milestones"
+      aria-labelledby="overview-milestones-heading"
+    >
+      <div className="section-heading">
+        <h2 id="overview-milestones-heading">Milestones</h2>
+        {milestones.length > 0 && (
+          <button className="button ghost sm" onClick={() => setMilestoneOpen(true)}>
+            <Plus size={14} /> Add milestone
+          </button>
+        )}
+      </div>
+      {!milestones.length && (
+        <button
+          className="button ghost sm overview-inline-action"
+          onClick={() => setMilestoneOpen(true)}
+        >
+          <Plus /> Add milestone
+        </button>
+      )}
+      {milestones.length > 0 && (
+        <ul className="overview-rows">
+          {milestones.map((m) => {
+            const child =
+              m.projectId !== project.id && data.projects.find((p) => p.id === m.projectId);
+            const overdue = !m.completed && m.dueDate && m.dueDate < date;
+            return (
+              <li className={`milestone-row${overdue ? ' late' : ''}`} key={m.id}>
+                <button
+                  className="milestone-toggle"
+                  title={m.completed ? 'Mark incomplete' : 'Complete milestone'}
+                  aria-label={`${m.completed ? 'Mark incomplete' : 'Complete'}: ${m.title}`}
+                  aria-pressed={m.completed}
+                  onClick={async () => {
+                    try {
+                      await patch(`/milestones/${m.id}`, {
+                        completed: !m.completed,
+                        expectedRevision: m.revision ?? 0,
+                      });
+                      await refresh();
+                    } catch (e) {
+                      toast((e as Error).message, 'error');
+                      await refresh().catch(() => {});
+                    }
+                  }}
+                >
+                  {m.completed ? <Check size={15} /> : <Flag size={14} />}
+                </button>
+                <button
+                  className={`milestone-title-button ${m.completed ? 'completed-title' : ''}`}
+                  onClick={() => setSelectedMilestone(m.id)}
+                >
+                  <span>{m.title}</span>
+                  {child && <small>{child.name}</small>}
+                </button>
+                <MilestoneProgress milestone={m} />
+                <span
+                  className={`overview-date${overdue ? ' overdue' : ''}${m.dueDate ? '' : ' empty'}`}
+                >
+                  {overdue && 'Overdue · '}
+                  {m.dueDate ? overviewDate(m.dueDate, date) : 'No date'}
+                </span>
+                <button
+                  className="icon-button sm row-action"
+                  aria-label={`Delete milestone ${m.title}`}
+                  title="Delete milestone"
+                  onClick={() => setDeleting(m)}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {deleting && (
+        <Modal title="Delete milestone?" onClose={() => setDeleting(null)}>
+          <div className="simple-form">
+            <p>
+              This removes <strong>{deleting.title}</strong>. Linked work items will stay in their
+              project.
+            </p>
+            <div className="form-actions">
+              <button className="button" onClick={() => setDeleting(null)}>
+                Cancel
+              </button>
+              <button className="button danger" disabled={busy} onClick={deleteMilestone}>
+                Delete milestone
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {openMilestone && (
         <Modal
           title={openMilestone.title}
@@ -273,299 +642,6 @@ export function Overview({
           <MilestoneItems milestone={openMilestone} />
         </Modal>
       )}
-      <header className="overview-header">
-        <div className="overview-title">
-          <span
-            className="overview-header-icon"
-            style={{ background: `color-mix(in srgb, ${project.color} 14%, transparent)` }}
-          >
-            <ProjectIcon project={project} size={20} />
-          </span>
-          <h1>{project.name}</h1>
-          <button
-            className="icon-button overview-edit"
-            aria-label="Edit project"
-            title="Edit project"
-            onClick={() => editProject(project)}
-          >
-            <Pencil size={15} />
-          </button>
-        </div>
-        {project.description ? (
-          <MarkdownBody className="project-description">{project.description}</MarkdownBody>
-        ) : (
-          <button className="overview-add-description" onClick={() => editProject(project)}>
-            Add a description
-          </button>
-        )}
-        <dl className="overview-properties">
-          <div>
-            <dt>Status</dt>
-            <dd>
-              <span className={`status-dot ${project.status}`} aria-hidden="true" />
-              {projectStatusLabel(project.status)}
-            </dd>
-          </div>
-          <div>
-            <dt>Lifecycle</dt>
-            <dd>{project.lifecycle === 'ongoing' ? 'Ongoing' : 'Time-bound'}</dd>
-          </div>
-          {(project.dueDate || project.lifecycle !== 'ongoing') && (
-            <div>
-              <dt>Target date</dt>
-              <dd
-                className={project.dueDate ? '' : 'empty'}
-                title={
-                  project.lifecycle === 'fixed' && project.startDate
-                    ? `${shortDate(project.startDate)} → ${shortDate(project.dueDate) || 'no target'}`
-                    : undefined
-                }
-              >
-                {shortDate(project.dueDate) || 'None'}
-              </dd>
-            </div>
-          )}
-          <div>
-            <dt>Owner</dt>
-            <dd className={owner ? '' : 'empty'}>
-              {owner && <Avatar user={owner} size={20} />}
-              {owner?.name || 'Unassigned'}
-            </dd>
-          </div>
-          <div>
-            <dt>Progress</dt>
-            <dd>
-              <ProjectProgress done={done.length} total={items.length} />
-            </dd>
-          </div>
-          <div>
-            <dt>Visibility</dt>
-            <dd>
-              {project.visibility === 'private' ? <LockKeyhole size={14} /> : <Box size={14} />}
-              {project.visibility === 'private' ? 'Private' : 'Workspace'}
-            </dd>
-          </div>
-        </dl>
-      </header>
-      <div className="overview-main">
-        <ProjectUpdates key={project.id} project={project} />
-        <section className="overview-section" aria-labelledby="overview-work-heading">
-          <div className="section-heading">
-            <h2 id="overview-work-heading">Work</h2>
-            <button className="button ghost sm" onClick={() => navigate('project', project.id)}>
-              View work
-              <ArrowRight size={14} />
-            </button>
-          </div>
-          {items.length === 0 && (
-            <div className="overview-empty">
-              <p>No work items yet.</p>
-            </div>
-          )}
-          {items.length > 0 && (
-            <div className="work-summary">
-              <div>
-                <strong className={active.length ? '' : 'zero'}>{active.length}</strong>
-                <span>Active</span>
-              </div>
-              <div>
-                <strong className={overdue.length ? 'overdue' : 'zero'}>{overdue.length}</strong>
-                <span>Overdue</span>
-              </div>
-              <div>
-                <strong className={done.length ? '' : 'zero'}>{done.length}</strong>
-                <span>Completed</span>
-              </div>
-            </div>
-          )}
-          {items.length > 0 && (
-            <>
-              <div className="status-distribution">
-                {statuses
-                  .filter((s) => s.id !== 'canceled')
-                  .map((s) => {
-                    const count = items.filter((i) => i.status === s.id).length;
-                    return (
-                      count > 0 && (
-                        <span
-                          key={s.id}
-                          className={`status-segment ${s.id}`}
-                          style={{ flex: count }}
-                          title={`${count} ${s.name.toLowerCase()}`}
-                        />
-                      )
-                    );
-                  })}
-              </div>
-              <div className="distribution-legend">
-                {statuses.map((s) => {
-                  const count = items.filter((i) => i.status === s.id).length;
-                  return (
-                    count > 0 && (
-                      <span key={s.id}>
-                        <StatusIcon status={s.id} />
-                        {s.name}
-                        <b>{count}</b>
-                      </span>
-                    )
-                  );
-                })}
-              </div>
-            </>
-          )}
-        </section>
-        <section className="overview-section" aria-labelledby="overview-milestones-heading">
-          <div className="section-heading">
-            <h2 id="overview-milestones-heading">
-              Milestones
-              {milestones.length > 0 && <span className="count-badge">{milestones.length}</span>}
-            </h2>
-            {milestones.length > 0 && (
-              <button className="button ghost sm" onClick={() => setMilestoneOpen(true)}>
-                <Plus size={14} />
-                Add milestone
-              </button>
-            )}
-          </div>
-          {milestones.length > 0 ? (
-            <ul className="overview-rows">
-              {milestones.map((m) => (
-                <li className="milestone-row" key={m.id}>
-                  <button
-                    className="milestone-toggle"
-                    title={m.completed ? 'Mark incomplete' : 'Complete milestone'}
-                    aria-label={`${m.completed ? 'Mark incomplete' : 'Complete'}: ${m.title}`}
-                    aria-pressed={m.completed}
-                    onClick={async () => {
-                      try {
-                        await patch(`/milestones/${m.id}`, { completed: !m.completed });
-                        await refresh();
-                      } catch (e) {
-                        toast((e as Error).message, 'error');
-                      }
-                    }}
-                  >
-                    <Flag size={14} fill={m.completed ? 'currentColor' : 'none'} />
-                  </button>
-                  <button
-                    className={`milestone-title-button ${m.completed ? 'completed-title' : ''}`}
-                    onClick={() => setSelectedMilestone(m.id)}
-                  >
-                    {m.title}
-                  </button>
-                  <MilestoneProgress milestone={m} />
-                  <time
-                    className={`overview-date${
-                      !m.completed && m.dueDate && m.dueDate < today() ? ' overdue' : ''
-                    }${m.dueDate ? '' : ' empty'}`}
-                  >
-                    {shortDate(m.dueDate) || 'No date'}
-                  </time>
-                  <button
-                    className="icon-button sm row-action"
-                    aria-label={`Delete milestone ${m.title}`}
-                    title="Delete milestone"
-                    onClick={async () => {
-                      try {
-                        await remove(`/milestones/${m.id}`);
-                        await refresh();
-                      } catch (e) {
-                        toast((e as Error).message, 'error');
-                      }
-                    }}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="overview-empty">
-              <p>No milestones yet.</p>
-              <button className="button ghost sm" onClick={() => setMilestoneOpen(true)}>
-                <Plus size={14} />
-                Add milestone
-              </button>
-            </div>
-          )}
-        </section>
-        <div className="overview-activity">
-          <ActivityHeatmap key={project.id} projectId={project.id} />
-        </div>
-      </div>
-      <aside className="overview-aside">
-        {related.length > 0 && (
-          <section aria-labelledby="overview-related-heading">
-            <h3 id="overview-related-heading">
-              Related work items <span className="count-badge">{related.length}</span>
-            </h3>
-            <ul className="overview-rows">
-              {related.map(({ relation, item }) => (
-                <li key={relation.id}>
-                  <button className="upcoming-item" onClick={() => openItem(item.id)}>
-                    <StatusIcon status={item.status} />
-                    <span className="upcoming-title">{item.title}</span>
-                    <code>{item.identifier}</code>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        <section aria-labelledby="overview-upcoming-heading">
-          <h3 id="overview-upcoming-heading">Coming up</h3>
-          <UpcomingItems items={upcoming} empty="No due dates ahead." />
-        </section>
-        <section aria-labelledby="overview-subprojects-heading">
-          <h3 id="overview-subprojects-heading">
-            Subprojects
-            {children.length > 0 && <span className="count-badge">{children.length}</span>}
-            <button
-              className="icon-button sm"
-              aria-label="Add subproject"
-              title="Add subproject"
-              onClick={() => createProject(project.id)}
-            >
-              <Plus size={14} />
-            </button>
-          </h3>
-          {children.length > 0 ? (
-            <ul className="overview-rows">
-              {children.map((child) => {
-                const childIds = descendants(data.projects, child.id);
-                const childItems = data.items.filter(
-                  (i) => i.projectId && childIds.has(i.projectId),
-                );
-                return (
-                  <li key={child.id}>
-                    <button
-                      className="subproject-row"
-                      title={`${childItems.filter((i) => !isDone(i)).length} active items`}
-                      onClick={() => navigate('project', child.id, 'overview')}
-                    >
-                      <span
-                        className="project-tile small"
-                        style={{
-                          background: `color-mix(in srgb, ${child.color} 14%, transparent)`,
-                        }}
-                      >
-                        <ProjectIcon project={child} size={12} />
-                      </span>
-                      <span className="upcoming-title">{child.name}</span>
-                      <ProjectProgress
-                        done={childItems.filter(isDone).length}
-                        total={childItems.length}
-                      />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="overview-aside-empty">None yet.</p>
-          )}
-        </section>
-      </aside>
       {milestoneOpen && (
         <Modal title="Add milestone" onClose={() => setMilestoneOpen(false)}>
           <form className="simple-form" onSubmit={milestone}>
@@ -602,7 +678,7 @@ export function Overview({
           </form>
         </Modal>
       )}
-    </div>
+    </section>
   );
 }
 export function Resources({ project }: { project: Project }) {

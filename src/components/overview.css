@@ -1,0 +1,716 @@
+.overview-copy {
+  min-width: 0;
+  line-height: var(--leading-md);
+}
+.overview-copy-preview {
+  overflow: clip;
+  mask-image: linear-gradient(black calc(100% - 22px), transparent);
+}
+.overview-copy .text-button {
+  color: var(--accent-text);
+  font-size: var(--text-sm);
+}
+.overview-copy.project-description {
+  max-width: 76ch;
+}
+.project-description .item-markdown {
+  color: var(--text-2);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+/* Milestones follow the schedule. The flag toggles completion independently of linked work. */
+.milestone-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  position: relative;
+  margin-right: -6px;
+}
+.milestone-row:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  height: 100%;
+  left: 13px;
+  border-left: 1px dashed var(--border-strong);
+}
+.milestone-toggle {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  background: var(--bg);
+}
+.milestone-toggle:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+.milestone-toggle[aria-pressed='true'] {
+  color: var(--success);
+  border-color: currentColor;
+}
+.milestone-title-button {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  padding: 8px 0;
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.milestone-title-button small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+.milestone-title-button:hover span {
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+.milestone-title-button.completed-title span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+/* Let a whole year fit on a laptop. Phones keep the scrollable calendar. */
+.overview-activity .activity-heatmap-scroll {
+  container-type: inline-size;
+}
+@container (min-width: 575px) {
+  .overview-activity .activity-heatmap-calendar {
+    --activity-gap: clamp(2px, 0.35cqi, 3px);
+    --activity-cell: min(13px, calc((100cqi - 40px) / var(--heatmap-weeks) - var(--activity-gap)));
+  }
+}
+
+/* A two-colour railway print, tinted with the project's chosen colour. */
+.overview-content {
+  container: overview / inline-size;
+  --paper: color-mix(in srgb, var(--project-ink) 8%, var(--bg));
+}
+.project-cover {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  display: flex;
+  align-items: center;
+  min-height: clamp(148px, 16cqi, 174px);
+  padding: 24px clamp(20px, 3cqi, 34px);
+  background: var(--paper);
+  border-radius: var(--radius-lg);
+}
+.project-landscape {
+  --windows: var(--paper);
+  --ridge: color-mix(in srgb, var(--project-ink) 21%, var(--paper));
+  --hill: color-mix(in srgb, var(--project-ink) 37%, var(--paper));
+  --bank: color-mix(in srgb, var(--project-ink) 51%, var(--paper));
+  --grove: color-mix(in srgb, var(--project-ink) 87%, var(--paper));
+  --water: color-mix(in srgb, var(--project-ink) 32%, var(--paper));
+  --sun: color-mix(in srgb, var(--warning) 48%, var(--paper));
+  --train: color-mix(in srgb, var(--accent) 88%, var(--warning));
+  color: color-mix(in srgb, var(--project-ink) 68%, var(--text));
+  width: 54%;
+  position: absolute;
+  z-index: -1;
+  bottom: -1px;
+  right: -1px;
+  mask-image: linear-gradient(to right, transparent 12%, black 35%);
+  pointer-events: none;
+}
+.project-landscape .night-sky,
+:root[data-theme='dark'] .project-landscape .day-sky {
+  display: none;
+}
+:root[data-theme='dark'] .project-landscape .night-sky {
+  display: inline;
+}
+:root[data-theme='dark'] .project-landscape {
+  --hill: color-mix(in srgb, var(--project-ink) 42%, var(--bg));
+  --bank: color-mix(in srgb, var(--project-ink) 30%, var(--bg));
+  --grove: color-mix(in srgb, var(--project-ink) 15%, var(--bg));
+  --sun: color-mix(in srgb, var(--text) 90%, var(--warning));
+  --windows: var(--sun);
+  color: color-mix(in srgb, var(--bg) 82%, black);
+}
+.project-intro {
+  width: 52%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.project-kicker,
+.project-kicker .project-status,
+.project-facts,
+.project-info,
+.project-info > *,
+.overview-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.project-kicker {
+  color: var(--text-2);
+  margin-bottom: 9px;
+  font-size: var(--text-sm);
+  line-height: 1.3;
+}
+.project-kicker code {
+  font: 550 var(--text-sm) var(--font-mono);
+  letter-spacing: 0.04em;
+}
+.project-kicker .project-status {
+  gap: 6px;
+  padding-left: 11px;
+  border-left: 1px solid color-mix(in srgb, var(--project-ink) 25%, transparent);
+  margin-left: 3px;
+}
+.project-intro h1 {
+  font-size: clamp(24px, 3.2cqi, 34px);
+  letter-spacing: -0.036em;
+  font-weight: 640;
+  line-height: 1.16;
+  margin: 0 0 6px;
+  text-wrap: balance;
+}
+.project-intro .project-description .item-markdown {
+  font-size: var(--text-lg);
+}
+.project-intro .text-button {
+  padding: 0;
+}
+.project-facts {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 15px 0;
+  min-height: 62px;
+  border-bottom: 1px solid var(--border);
+}
+.project-info {
+  font-size: var(--text-ui);
+  color: var(--text-2);
+  gap: 8px 20px;
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.project-info > * {
+  padding: 0;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.project-info > span > svg {
+  color: var(--muted);
+}
+.project-info > button:hover {
+  text-decoration: underline;
+}
+.overview-actions {
+  flex-wrap: wrap;
+}
+.overview-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(272px, 31%, 336px);
+  gap: clamp(32px, 5cqi, 64px);
+  margin-top: 24px;
+}
+.overview-main,
+.overview-aside {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 26px;
+}
+.overview-columns .section-heading {
+  min-height: var(--control);
+  margin-bottom: 10px;
+}
+.overview-columns .section-heading h2,
+.overview-kickoff h2 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: -0.018em;
+  font-weight: 610;
+}
+.overview-columns .section-heading .button,
+.overview-columns .section-heading .icon-button {
+  margin-right: -7px;
+}
+.overview-columns .section-heading .button {
+  color: var(--muted);
+}
+.overview-inline-action {
+  margin-left: -8px;
+}
+.overview-kickoff {
+  padding: 22px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.overview-kickoff p {
+  color: var(--text-2);
+  margin: 6px 0 16px;
+}
+.overview-write-first {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  padding: 12px 14px;
+}
+.overview-write-first:hover {
+  color: var(--text);
+  background: var(--surface);
+}
+.overview-latest {
+  padding: 15px 17px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+.overview-latest .project-update-meta {
+  gap: 6px 10px;
+  margin-bottom: 10px;
+}
+.overview-latest .project-health {
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--health-color) 12%, transparent);
+  padding: 3px 8px;
+  margin-right: auto;
+}
+.project-updates-section .project-update-author {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.overview-latest .project-update-author {
+  font-size: var(--text-sm);
+}
+.overview-latest .project-update {
+  overflow-wrap: anywhere;
+}
+.overview-priorities li + li,
+.project-work-detail li + li {
+  border-top: 1px solid var(--border);
+}
+.priority-row {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 18px minmax(0, 1fr) auto 14px;
+  align-items: center;
+  text-align: left;
+  width: calc(100% + 16px);
+  padding: 13px 8px;
+  margin: 0 -8px;
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.priority-row:hover,
+.project-item:hover {
+  background: var(--surface);
+}
+.priority-row > svg:first-child {
+  color: color-mix(in srgb, var(--project-ink) 80%, var(--text));
+  align-self: start;
+  margin-top: 2px;
+}
+.priority-row > svg:last-child {
+  grid-column: 4;
+  color: var(--faint);
+}
+.priority-row strong {
+  font-size: var(--text-md);
+  font-weight: 550;
+}
+.priority-row small {
+  display: block;
+  font-size: var(--text-ui);
+  color: var(--muted);
+  margin-top: 3px;
+}
+.priority-status {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  max-width: 16ch;
+}
+.overview-priorities .section-heading {
+  margin-bottom: 1px;
+}
+.milestone-row {
+  min-height: 54px;
+}
+.milestone-row.late .milestone-toggle {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 30%, var(--border));
+}
+.milestone-row .milestone-progress.is-empty {
+  display: none;
+}
+.milestone-row .overview-date {
+  min-width: 86px;
+  text-align: right;
+}
+.overview-activity {
+  border-top: 1px solid var(--border);
+  margin-top: 28px;
+}
+.overview-activity summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 16px 0;
+  list-style: none;
+  color: var(--text-2);
+  font-weight: 500;
+  cursor: pointer;
+}
+.overview-activity summary::-webkit-details-marker {
+  display: none;
+}
+.overview-activity summary svg {
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.overview-activity[open]:not([data-closing]) summary svg {
+  transform: rotate(90deg);
+}
+.overview-aside > section + section {
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.overview-aside {
+  gap: 22px;
+}
+.overview-aside .subproject-row {
+  height: 39px;
+}
+.overview-aside .subproject-row .project-status {
+  font-size: var(--text-sm);
+}
+.project-team li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.project-team small {
+  color: var(--muted);
+  margin-left: auto;
+  font-size: var(--text-sm);
+}
+.open-breakdown {
+  display: flex;
+  align-items: center;
+  gap: clamp(18px, 3cqi, 34px);
+  margin: 14px 0;
+}
+.open-ring {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  padding: 0;
+}
+.open-ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.open-ring strong {
+  line-height: 1.1;
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.03em;
+}
+.open-ring:hover {
+  background: var(--surface);
+}
+.work-legend {
+  flex: 1;
+  min-width: 0;
+}
+.work-legend button,
+.work-flags button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  padding: 4px 6px;
+  margin: 0 -6px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.work-legend button {
+  width: calc(100% + 12px);
+}
+.work-legend button:hover,
+.work-flags button:hover {
+  background: var(--surface-hover);
+}
+.work-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.work-legend strong {
+  margin-left: auto;
+  color: var(--text);
+  font-weight: 550;
+}
+.work-flags {
+  display: flex;
+  gap: 2px 15px;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+}
+.work-flags button {
+  gap: 5px;
+}
+.work-flags button.overdue {
+  color: var(--danger);
+}
+.work-flags button.blocked {
+  color: color-mix(in srgb, var(--warning) 80%, var(--text));
+}
+.work-flags .done svg {
+  color: var(--success);
+}
+.overview-work-modal .modal-header h2 {
+  overflow-wrap: anywhere;
+}
+.project-work-detail {
+  padding: 4px 20px 16px;
+  min-width: 0;
+}
+.project-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 11px 8px;
+  border-radius: var(--radius);
+}
+.project-item-name {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.project-item-name small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.project-item-name code {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-family: var(--font-mono);
+  margin-right: 4px;
+}
+.project-dependency,
+.focus-detail button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.project-dependency {
+  margin: -3px 0 10px 24px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.project-dependency:hover,
+.focus-detail button:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.focus-detail {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 16px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.focus-detail p {
+  white-space: pre-wrap;
+}
+.focus-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.focus-meta strong {
+  color: var(--text-2);
+}
+@container overview (max-width: 790px) {
+  .overview-columns {
+    grid-template-columns: minmax(0, 1fr) 245px;
+    gap: 26px;
+  }
+  .open-breakdown {
+    gap: 14px;
+  }
+  .open-ring {
+    width: 88px;
+    height: 88px;
+  }
+  .project-info {
+    gap: 8px 12px;
+  }
+  .project-cover {
+    min-height: 138px;
+  }
+  .overview-actions .button.ghost span {
+    display: none;
+  }
+  .milestone-row {
+    gap: 8px;
+  }
+  .milestone-row .milestone-progress .progress-track {
+    display: none;
+  }
+  .milestone-row .overview-date {
+    min-width: auto;
+  }
+}
+@container overview (max-width: 695px) {
+  .overview-columns {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .overview-main,
+  .overview-aside {
+    display: contents;
+  }
+  .overview-aside > section + section {
+    border: 0;
+    padding-top: 0;
+  }
+  .project-updates-section,
+  .overview-kickoff {
+    order: -2;
+  }
+  .work-summary {
+    order: -1;
+  }
+  .open-breakdown {
+    width: 100%;
+    max-width: 360px;
+    gap: 26px;
+  }
+  .open-ring {
+    width: 100px;
+    height: 100px;
+  }
+  .project-facts {
+    padding: 12px 0;
+  }
+  .project-info {
+    font-size: var(--text-sm);
+  }
+  .project-intro h1 {
+    font-size: var(--text-2xl);
+  }
+  .project-intro .project-description .item-markdown {
+    font-size: var(--text-md);
+  }
+  .overview-latest {
+    padding: 12px;
+  }
+}
+@container overview (max-width: 520px) {
+  .project-cover {
+    padding: 18px 18px 32cqi;
+    align-items: flex-start;
+  }
+  .project-landscape {
+    width: 100%;
+    mask-image: linear-gradient(to bottom, transparent, black 36%);
+  }
+  .project-intro {
+    width: 100%;
+  }
+  .project-kicker {
+    margin-bottom: 6px;
+  }
+  .project-facts {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .project-info {
+    grid-column: 1/-1;
+  }
+  .overview-actions .button.ghost span {
+    display: inline;
+  }
+  .overview-actions {
+    justify-content: space-between;
+  }
+  .project-facts .overview-actions {
+    grid-column: 1/-1;
+  }
+  .project-facts .button.ghost {
+    margin-left: -8px;
+  }
+  .priority-row {
+    grid-template-columns: 16px minmax(0, 1fr) 14px;
+    gap: 4px 9px;
+  }
+  .priority-row > svg:last-child {
+    grid-area: 1/3;
+  }
+  .priority-status {
+    grid-column: 2;
+    max-width: none;
+    color: var(--muted);
+  }
+  .milestone-row {
+    display: grid;
+    grid-template-columns: 28px 1fr auto 24px;
+    gap: 2px 8px;
+    padding: 6px 0;
+  }
+  .milestone-row .overview-date {
+    grid-row: 2;
+    grid-column: 2/-1;
+    text-align: left;
+    white-space: normal;
+  }
+  .milestone-row .milestone-title-button {
+    padding: 0;
+  }
+  .milestone-row .row-action {
+    grid-column: 4;
+    grid-row: 1;
+  }
+  .milestone-row .milestone-toggle {
+    grid-row: 1/3;
+  }
+}
