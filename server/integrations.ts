@@ -1,3 +1,12 @@
+import {
+  backfillGitSchedule,
+  claimSync,
+  databaseTime,
+  ownsLease,
+  requestPoll,
+  syncBusy,
+  type SyncLease,
+} from './git-coordination.ts';
 import { registerGitWebhooks } from './git-webhooks.ts';
 import {
   resolveGitCredential,
@@ -94,11 +103,22 @@ export async function backfillIssueSources(ctx: AppContext) {
     await db.query(
       "SELECT id FROM entities WHERE collection='system' AND id='mutation-lock' FOR UPDATE",
     );
+    await backfillGitSchedule(store);
     const integrations = new Map(
       (await store.list<Integration>('integrations')).map((row) => [row.id, row]),
     );
-    const items = new Map((await store.list<WorkItem>('items')).map((row) => [row.id, row]));
-    for (const mapping of await store.list<ImportedIssue>('importedIssues')) {
+    // Only load missing sources and old unscoped keys on startup. A new
+    // replica should not copy the workspace's entire item and activity history.
+    const scoped = [...integrations.values()].filter((i) => i.id !== identity(i)).map((i) => i.id);
+    const issues = await db.query<{ mapping: ImportedIssue; item: WorkItem | null }>(
+      `SELECT m.data AS mapping, i.data AS item FROM entities m
+       LEFT JOIN entities i ON i.collection='items' AND i.id=m.data->>'itemId'
+         AND i.data->>'source' IS NULL AND i.data->>'externalUrl' IS NOT NULL
+       WHERE m.collection='importedIssues' AND (i.id IS NOT NULL OR
+         (m.data->>'integrationId'=ANY($1::text[]) AND strpos(m.id, ':')=0))`,
+      [scoped],
+    );
+    for (const { mapping, item } of issues.rows) {
       const integration = integrations.get(mapping.integrationId);
       if (integration && mapping.remoteId) {
         const id = remoteKey(integration, mapping.remoteId);
@@ -108,7 +128,6 @@ export async function backfillIssueSources(ctx: AppContext) {
           await store.remove('importedIssues', mapping.id);
         }
       }
-      const item = items.get(mapping.itemId);
       if (mapping.removed || !item || item.source || !item.externalUrl) continue;
       let url: URL;
       try {
@@ -131,13 +150,17 @@ export async function backfillIssueSources(ctx: AppContext) {
       };
       await store.put('items', item);
     }
-    const activities = new Map(
-      (await store.list<Activity>('activity')).map((row) => [row.id, row]),
+    const comments = await db.query<{
+      activity: Activity;
+      source: NonNullable<WorkItem['source']>;
+    }>(
+      `SELECT a.data AS activity, i.data->'source' AS source FROM entities m
+       JOIN entities a ON a.collection='activity' AND a.id=m.data->>'activityId'
+       JOIN entities i ON i.collection='items' AND i.id=m.data->>'itemId'
+       WHERE m.collection='importedComments' AND a.data->>'itemId'=i.id
+         AND a.data->>'source' IS NULL AND i.data->>'source' IS NOT NULL`,
     );
-    for (const mapping of await store.list<ImportedComment>('importedComments')) {
-      const activity = activities.get(mapping.activityId);
-      const source = items.get(mapping.itemId)?.source;
-      if (!activity || activity.source || !source || activity.itemId !== mapping.itemId) continue;
+    for (const { activity, source } of comments.rows) {
       // Only strip the exact legacy envelope on a mapped imported comment.
       const legacy = activity.body.match(
         /^\*\*(.+)\*\* · imported from (GitHub|Gitea)\n\n([\s\S]*)$/,
@@ -162,9 +185,6 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
     .map((value) => value.trim())
     .filter(Boolean);
   const secret = () => process.env.APP_SECRET ?? '';
-  const syncing = new Set<string>();
-  const nextImport = new Map<string, number>();
-  let nextCheck = 0;
   await migrateGitConnections(ctx);
   await registerGitConnections(app, ctx);
   await backfillIssueSources(ctx);
@@ -186,7 +206,7 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
   }
 
   async function applyIssues(
-    integration: Integration,
+    lease: SyncLease,
     remote: SourceIssue[],
     credential: GitConnection,
     cursor: string,
@@ -197,7 +217,8 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
       await db.query(
         "SELECT id FROM entities WHERE collection='system' AND id='mutation-lock' FOR UPDATE",
       );
-      // Serialize this connection across API instances as well as within a process.
+      await lease.check(store);
+      const integration = lease.integration;
       const locked = await db.query<{ data: Integration }>(
         'SELECT data FROM entities WHERE collection=$1 AND id=$2 FOR UPDATE',
         ['integrations', integration.id],
@@ -230,23 +251,24 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
         ctx.fail(403, 'The connection owner no longer has access to this project.');
       const result = { imported: 0, updated: 0, comments: 0 };
       const accounts = await userMap(store, integration);
-      const pending = await jobs(store, 'integrationId', integration.id);
+      const pending = await store.query<{ kind: string; key: string; item: string }>(
+        `SELECT data->>'kind' AS kind,data->>'key' AS key,data->>'itemId' AS item
+         FROM entities WHERE collection='gitJobs' AND data->>'integrationId'=$1`,
+        [integration.id],
+      );
+      const creates = new Set<string>();
+      const updates = new Set<string>();
+      for (const job of pending.rows) {
+        if (job.kind === 'create') creates.add(job.key);
+        if (job.kind === 'update') updates.add(job.item);
+      }
       for (const issue of remote) {
-        if (
-          pending.some(
-            (j) =>
-              j.kind === 'create' &&
-              issue.description.trimEnd().endsWith('<!-- trestl:' + j.key + ' -->'),
-          )
-        )
-          continue;
+        const key =
+          creates.size && issue.description.match(/<!-- trestl:([0-9a-f-]{36}) -->\s*$/)?.[1];
+        if (key && creates.has(key)) continue;
         const mappingId = remoteKey(integration, issue.id);
         const mapping = await store.get<ImportedIssue>('importedIssues', mappingId);
-        if (
-          mapping?.removed ||
-          (mapping && pending.some((j) => j.itemId === mapping.itemId && j.kind === 'update'))
-        )
-          continue;
+        if (mapping?.removed || (mapping && updates.has(mapping.itemId))) continue;
         let item = mapping ? await store.get<WorkItem>('items', mapping.itemId) : null;
         if (item && !(await ctx.canItem(owner, item.id, store))) continue;
         const now = ctx.now();
@@ -298,13 +320,14 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
           result.imported++;
         } else if (await applyRemote(store, item, integration, issue, accounts, now))
           result.updated++;
-        await store.put<ImportedIssue>('importedIssues', {
-          id: mappingId,
-          integrationId: integration.id,
-          itemId: item.id,
-          remoteId: issue.id,
-          sourceState: issue.closed ? 'closed' : 'open',
-        });
+        if (!mapping || mapping.sourceState !== source.state || mapping.remoteId !== issue.id)
+          await store.put<ImportedIssue>('importedIssues', {
+            id: mappingId,
+            integrationId: integration.id,
+            itemId: item.id,
+            remoteId: issue.id,
+            sourceState: source.state,
+          });
         const received = new Set<string>();
         for (const comment of issue.comments) {
           const commentId = remoteKey(integration, `comment:${comment.id}`);
@@ -339,11 +362,12 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
             await store.put('activity', activity);
             result.comments++;
           }
-          await store.put<ImportedComment>('importedComments', {
-            id: commentId,
-            itemId: item.id,
-            activityId,
-          });
+          if (existing?.id !== commentId || existing.itemId !== item.id)
+            await store.put<ImportedComment>('importedComments', {
+              id: commentId,
+              itemId: item.id,
+              activityId,
+            });
         }
         // Mirror deleted source comments without touching locally authored discussion.
         const priorComments = (
@@ -367,19 +391,18 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
         ...(integration.policy ? { cursor, ...(full ? { reconciledAt: cursor } : {}) } : {}),
       };
       await store.put('integrations', updated);
+      await lease.polled(store);
       // Missing remote issues are retained: providers can hide issues because access changed.
       return { ...result, integration: sanitize(updated) };
     });
   }
 
-  async function sync(integration: Integration, manual = true): Promise<SyncResult> {
-    if (syncing.has(integration.id))
-      ctx.fail(409, 'A repository synchronization is already running. Please retry shortly.');
-    syncing.add(integration.id);
+  async function sync(lease: SyncLease, manual: boolean): Promise<SyncResult> {
+    const integration = lease.integration;
     try {
       const connectionOwner = await ownerOf(ctx, ctx.store, integration);
-      if (integration.policy?.twoWay) await flushBinding(ctx, integration, manual);
-      const cursor = ctx.now();
+      if (integration.policy?.twoWay) await flushBinding(ctx, lease, manual);
+      const cursor = new Date(await databaseTime(ctx.db)).toISOString();
       const full =
         manual ||
         !integration.cursor ||
@@ -415,6 +438,7 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
         );
         issues = await fetchRepository(integration, token, {
           ...providerOptions(ctx, credential),
+          signal: lease.signal,
           since: full ? undefined : new Date(Date.parse(integration.cursor!) - 60000).toISOString(),
           openOnly: !!policy && !policy.includeClosed && !existing.size,
           include: (issue) =>
@@ -451,7 +475,7 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
       const current = await ctx.store.get<Integration>('integrations', integration.id);
       if (!current)
         throw new Error('The repository connection was removed during synchronization.');
-      return await applyIssues(integration, issues, credential, cursor, full);
+      return await applyIssues(lease, issues, credential, cursor, full);
     } catch (error) {
       // Only known error text is persisted; provider response bodies and token values are never logged.
       const text = error instanceof Error ? error.message : 'Repository synchronization failed.';
@@ -461,15 +485,17 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
         )
           ? text
           : 'Repository synchronization failed. Check server configuration and database availability.';
-      const current = await ctx.store.get<Integration>('integrations', integration.id);
-      if (current)
-        await ctx.db.query(
+      await locked(ctx, async (s) => {
+        // A revoked or replaced worker cannot mark a newer poll failed.
+        if (!(await ownsLease(s, integration.id, lease.token, true)) || lease.signal.aborted)
+          return;
+        await s.query(
           "UPDATE entities SET data=jsonb_set(data, '{lastError}', $3::jsonb) WHERE collection='integrations' AND id=$1 AND data->>'connectionId'=$2",
           [integration.id, integration.connectionId, JSON.stringify(message)],
         );
+        await lease.polled(s);
+      });
       ctx.fail(502, message);
-    } finally {
-      syncing.delete(integration.id);
     }
   }
 
@@ -586,37 +612,40 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
         ['integrations', id, JSON.stringify(integration)],
       );
       if (!inserted.rows.length) ctx.fail(409, 'This repository already has a connection.');
+      await store.query('INSERT INTO git_sync_schedule(integration_id) VALUES ($1)', [id]);
       if (!saved) await store.put('gitConnections', credential);
       if (data.policy?.defaultDestination) await clearDefault(store, integration);
     });
-    if (data.policy) {
-      nextImport.delete(id);
-      nextCheck = 0;
-    }
     reply.code(201);
     return sanitize(integration);
   });
   app.delete<{ Params: { id: string } }>('/api/v1/integrations/:id', async (request, reply) => {
     const user = admin(request);
-    await authorized(user, request.params.id);
-    if (syncing.has(request.params.id))
-      ctx.fail(
-        409,
-        'Wait for the running repository synchronization before removing a connection.',
-      );
-    await ctx.db.transaction(async (db) => {
-      const store = makeStore(db);
-      await db.query(
-        "SELECT id FROM entities WHERE collection='system' AND id='mutation-lock' FOR UPDATE",
-      );
-      await forgetBinding(store, request.params.id);
-      nextImport.delete(request.params.id);
+    const binding = await authorized(user, request.params.id);
+    await locked(ctx, async (s) => {
+      const current = await s.get<Integration>('integrations', binding.id);
+      if (
+        !current ||
+        current.createdAt !== binding.createdAt ||
+        current.projectId !== binding.projectId
+      )
+        ctx.fail(409, 'The repository connection changed. Reload before disconnecting.');
+      if (await syncBusy(s, binding.id))
+        ctx.fail(
+          409,
+          'Wait for the running repository synchronization before removing a connection.',
+        );
+      await forgetBinding(s, binding.id);
     });
     return reply.code(204).send();
   });
-  app.post<{ Params: { id: string } }>('/api/v1/integrations/:id/sync', async (request) =>
-    sync(await authorized(admin(request), request.params.id)),
-  );
+  app.post<{ Params: { id: string } }>('/api/v1/integrations/:id/sync', async (request) => {
+    const binding = await authorized(admin(request), request.params.id);
+    const lease = await claimSync(ctx.db, interval, binding);
+    if (!lease)
+      ctx.fail(409, 'A repository synchronization is already running. Please retry shortly.');
+    return run(lease, true);
+  });
 
   async function clearDefault(s: ReturnType<typeof makeStore>, target: Integration) {
     for (const other of await s.list<Integration>('integrations')) {
@@ -643,13 +672,14 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
       if (
         !current ||
         current.createdAt !== binding.createdAt ||
-        syncing.has(binding.id) ||
+        (await syncBusy(s, binding.id)) ||
         (await jobs(s, 'integrationId', binding.id)).length
       )
         ctx.fail(409, 'Finish pending synchronization before changing settings.');
       if (policy.defaultDestination) await clearDefault(s, current);
-      nextImport.delete(current.id);
-      nextCheck = 0;
+      await s.query('UPDATE git_sync_schedule SET last_poll=NULL WHERE integration_id=$1', [
+        current.id,
+      ]);
       return sanitize(
         await s.put('integrations', { ...current, policy, cursor: undefined, lastSyncedAt: null }),
       );
@@ -765,63 +795,50 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
       return { accepted: true };
     });
   });
-  registerGitWebhooks(app, ctx, (i) => schedule(i, true));
+  registerGitWebhooks(app, ctx, (i) => requestPoll(ctx.db, i));
   const interval = Number(process.env.INTEGRATION_SYNC_INTERVAL_MS ?? 0);
-  let stopped = false;
-  const running = new Set<Promise<void>>();
-  function schedule(i: Integration, inbound: boolean) {
-    if (stopped || syncing.has(i.id)) return;
-    const task = (async () => {
-      if (inbound) await sync(i, false);
-      else {
-        syncing.add(i.id);
-        try {
-          await flushBinding(ctx, i);
-        } finally {
-          syncing.delete(i.id);
-        }
-      }
-    })().catch(() =>
-      app.log.warn('Repository sync could not finish. Check the connection in Resources.'),
-    );
-    running.add(task);
-    void task.finally(() => running.delete(task));
+  async function run(lease: SyncLease, manual = false) {
+    lease.start();
+    try {
+      if (lease.inbound) return await sync(lease, manual);
+      await flushBinding(ctx, lease);
+    } finally {
+      await lease.release();
+    }
   }
-  // Durable edits drain independently of the inbound interval, including after restart.
-  const tick = async () => {
-    if (stopped) return;
-    const now = Date.now();
-    const pending = await ctx.store.query<{ id: string }>(
-      "SELECT DISTINCT data->>'integrationId' as id FROM entities WHERE collection='gitJobs' AND (data->>'retryAt')::bigint<=$1",
-      [now],
-    );
-    for (const { id } of pending.rows) {
-      const binding = await ctx.store.get<Integration>('integrations', id);
-      if (binding) schedule(binding, false);
+
+  // Keep the worker pool bounded. Multiple application processes can each
+  // claim a different repository without keeping a connection open per job.
+  const running = new Map<SyncLease, Promise<unknown>>();
+  let stopped = false;
+  let ticking: Promise<void> | undefined;
+  async function tick() {
+    for (let slots = 4 - running.size; !stopped && slots > 0; slots--) {
+      const lease = await claimSync(ctx.db, interval);
+      if (!lease) return;
+      if (stopped) return lease.release();
+      const task = run(lease)
+        .catch(() =>
+          app.log.warn('Repository sync could not finish. Check the connection in Resources.'),
+        )
+        .finally(() => running.delete(lease));
+      running.set(lease, task);
     }
-    if (now < nextCheck) return;
-    nextCheck = now + 15000;
-    for (const i of await ctx.store.list<Integration>('integrations')) {
-      const delay = interval >= 60000 ? interval : i.policy ? 300000 : 0;
-      if (
-        delay &&
-        !syncing.has(i.id) &&
-        now >= (nextImport.get(i.id) ?? 0) &&
-        (!i.lastSyncedAt || now - Date.parse(i.lastSyncedAt) >= delay)
-      ) {
-        nextImport.set(i.id, now + delay);
-        schedule(i, true);
-      }
-    }
-  };
-  const timer = setInterval(
-    () => void tick().catch(() => app.log.warn('Could not read pending Git changes.')),
-    2000,
-  );
+  }
+  const timer = setInterval(() => {
+    if (!ticking && !stopped)
+      ticking = tick()
+        .catch(() => app.log.warn('Could not claim pending Git changes.'))
+        .finally(() => {
+          ticking = undefined;
+        });
+  }, 2000);
   timer.unref();
   app.addHook('onClose', async () => {
     stopped = true;
     clearInterval(timer);
-    await Promise.allSettled(running);
+    for (const lease of running.keys()) lease.cancel();
+    await ticking;
+    await Promise.allSettled(running.values());
   });
 }

@@ -70,11 +70,16 @@ export function providerOptions(ctx: AppContext, c: GitConnection) {
   };
 }
 export async function forgetBinding(s: Store, id: string) {
+  await s.query('DELETE FROM git_sync_schedule WHERE integration_id=$1', [id]);
   await s.query("DELETE FROM entities WHERE collection='gitJobs' AND data->>'integrationId'=$1", [
     id,
   ]);
-  for (const item of await s.list<WorkItem>('items')) {
-    if (item.source?.integrationId === id && item.source.connected)
+  const { rows } = await s.query<{ data: WorkItem }>(
+    "SELECT data FROM entities WHERE collection='items' AND data->'source'->>'integrationId'=$1",
+    [id],
+  );
+  for (const { data: item } of rows) {
+    if (item.source?.connected)
       await s.put('items', { ...item, source: { ...item.source, connected: false } });
   }
   await s.remove('integrations', id);

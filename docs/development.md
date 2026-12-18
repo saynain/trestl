@@ -92,6 +92,7 @@ The cross-process tests each start two Trestl servers and an isolated PostgreSQL
 ```sh
 pnpm test:canvas:postgres
 pnpm test:activity:postgres
+pnpm test:git:postgres
 ```
 
 For the optional Raycast extension:
@@ -121,6 +122,6 @@ at `/api/v1/openapi.json`. Browser sessions use HTTP-only cookies and the CLI
 uses scoped bearer tokens. Database migrations run at application startup.
 
 The current storage model uses PostgreSQL JSONB documents with substantial
-filtering in application memory. Repository reconciliation runs in the API
-process. Keep one application instance until distributed worker coordination
-and concurrency testing support multiple instances.
+filtering in application memory. Each API process can claim pending Git work.
+The [shared deployment guide](../deploy/README.md#multiple-application-replicas)
+describes PostgreSQL coordination and the remaining capacity limits.

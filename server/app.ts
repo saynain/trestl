@@ -58,7 +58,7 @@ import type { FetchOptions } from './oauth/clients.ts';
 import rateLimit, { normalizeIP } from '@fastify/rate-limit';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { z } from 'zod';
-import { openDatabase, makeStore, type Store, type Database } from './db.ts';
+import { initializeSchema, openDatabase, makeStore, type Store, type Database } from './db.ts';
 import {
   sameWorkspace,
   workspaceOf,
@@ -343,7 +343,7 @@ export async function createApp(
     databaseUrl,
     dataDir: options.dataDir ?? process.env.DATA_DIR,
   });
-  await initializeCliLogin(db);
+  await initializeSchema(db, initializeCliLogin);
   const store = makeStore(db);
   await store.put('system', { id: 'mutation-lock' });
   await migrateWorkspaces(db);

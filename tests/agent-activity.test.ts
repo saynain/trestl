@@ -257,6 +257,9 @@ test(
 );
 
 test('600 reads share the MCP connection budget, leave the browser quota intact and coalesce', async (t) => {
+  // Keep the burst inside one rate window and flush interval even on a busy
+  // test host. The limiter's window rollover has its own test.
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() });
   const { auth, db, read, call, post } = await setup(t);
   const rev = async () => (await db.query('SELECT revision FROM bootstrap_revision')).rows;
   const before = await rev();
@@ -274,6 +277,7 @@ test('600 reads share the MCP connection budget, leave the browser quota intact 
     { authorization: auth.reader },
   );
   assert.equal(limited.statusCode, 429);
+  t.mock.timers.tick(500);
   for (let n = 0; n < 50; n++) {
     const page = await read('?view=all&limit=100');
     if (page.data.reduce((total, event) => total + event.count, 0) === 600) {

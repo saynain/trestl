@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 const docker = promisify(execFile);
 const receiver = `
   import {createApp} from './server/app.ts';
-  const app=await createApp({integrations:false});
+  const app=await createApp({integrations:process.argv[1]==='git'});
   process.once('disconnect',async()=>{await app.close()});
   process.send(await app.listen({host:'127.0.0.1',port:0}));
 `;
@@ -55,10 +55,10 @@ export async function withPostgres(fn: () => Promise<void>) {
   }
 }
 
-export async function startReplica() {
+export async function startReplica(integrations = false) {
   const child = spawn(
     process.execPath,
-    ['--import', 'tsx', '--input-type=module', '--eval', receiver],
+    ['--import', 'tsx', '--input-type=module', '--eval', receiver, integrations ? 'git' : 'local'],
     { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
   );
   const exited = once(child, 'exit');

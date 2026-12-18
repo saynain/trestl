@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-export async function testForge() {
+export async function testForge(beforeReply?: (method: string, url: URL) => Promise<void>) {
   const labels = [
     { id: 1, name: 'launch' },
     { id: 2, name: 'other' },
@@ -41,12 +41,14 @@ export async function testForge() {
     number: number;
   }[] = [];
   const writes: string[] = [];
-  const flags = { lostResponse: false, forbidden: false };
+  const flags = { lostResponse: false, forbidden: false, unavailable: false };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, 'http://localhost');
-    const send = (data: unknown, status = 200) => {
+    const send = async (data: unknown, status = 200) => {
+      const payload = JSON.stringify(data);
+      await beforeReply?.(req.method!, url);
       res.writeHead(status, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(data));
+      res.end(payload);
     };
     let raw = '';
     for await (const chunk of req) raw += chunk;
@@ -109,6 +111,7 @@ export async function testForge() {
         }
         return send(issue, 201);
       }
+      if (flags.unavailable) return send({}, 503);
       return send(
         match[1] === 'mobile'
           ? []

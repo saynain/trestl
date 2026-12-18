@@ -170,10 +170,11 @@ The running server exposes its API contract at `/api/v1/openapi.json`.
 
 ## Current operating limits
 
-Run **one application instance**. Repository reconciliation runs in-process,
-while substantial filtering and authorization use application memory over
-PostgreSQL JSONB documents. Large installations need further query and load
-work. Kubernetes support is a deployment path, not a high-availability claim.
+[Multiple application replicas](deploy/README.md#multiple-application-replicas)
+can share PostgreSQL for repository sync, Agent activity and canvas collaboration.
+Embedded PGlite runs in one process. Some writes still serialize and substantial
+filtering and authorization run in application memory. Load-test larger
+installations and plan for database availability separately.
 
 Each repository can sync to one project per workspace. Email/push notification delivery and
 installation-wide JSON restore are not implemented. Project export/import supports

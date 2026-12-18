@@ -11,6 +11,9 @@ import type { WorkItem } from '../shared/types.ts';
 import { repositoryClient } from '../server/integration-provider.ts';
 
 async function setup(t: import('node:test').TestContext) {
+  // These tests drive every turn via the manual sync endpoint. Keep a slow
+  // run from racing the real scheduler covered in repository-sync.postgres.ts.
+  t.mock.timers.enable({ apis: ['setInterval'] });
   const forge = await testForge();
   const env = { ...process.env };
   process.env.APP_SECRET = 'testing-only-not-a-real-credential-12345';

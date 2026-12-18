@@ -1,5 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
+import { initializeGitSchedule } from './git-coordination.ts';
 import { migrateItemIdentifiers } from './item-identifiers.ts';
 import { connectionDays } from './oauth/lifetime.ts';
 import { mkdir } from 'node:fs/promises';
@@ -74,7 +75,27 @@ export async function openDatabase(
       close: () => engine.close(),
     };
   }
-  if (options.initialize === false) return db;
+  if (options.initialize !== false) {
+    try {
+      await initializeSchema(db, initializeCore);
+    } catch (error) {
+      await db.close();
+      throw error;
+    }
+  }
+  return db;
+}
+
+// CREATE IF NOT EXISTS alone can race in the PostgreSQL catalogs when new
+// replicas start together. Release the lock automatically on commit or failure.
+export async function initializeSchema(db: Database, setup: (tx: Database) => Promise<void>) {
+  await db.transaction(async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock(hashtext('trestl:initialize'))");
+    await setup(tx);
+  });
+}
+
+async function initializeCore(db: Database) {
   await db.query(
     `CREATE TABLE IF NOT EXISTS entities (collection TEXT NOT NULL, id TEXT NOT NULL, data JSONB NOT NULL, PRIMARY KEY(collection,id))`,
   );
@@ -98,14 +119,11 @@ export async function openDatabase(
       RETURN NULL;
     END;
     $$ LANGUAGE plpgsql`);
-  await db.transaction(async (tx) => {
-    // Hold the table lock across replacement: another writer must never observe
-    // a gap with the invalidation trigger temporarily absent on restart.
-    await tx.query(`DROP TRIGGER IF EXISTS entities_bootstrap_revision ON entities`);
-    await tx.query(`CREATE TRIGGER entities_bootstrap_revision
+  // Both statements run in the schema transaction so the trigger has no gap.
+  await db.query(`DROP TRIGGER IF EXISTS entities_bootstrap_revision ON entities`);
+  await db.query(`CREATE TRIGGER entities_bootstrap_revision
       AFTER INSERT OR UPDATE OR DELETE ON entities
       FOR EACH STATEMENT EXECUTE FUNCTION bump_bootstrap_revision()`);
-  });
   await db.query(
     `CREATE TABLE IF NOT EXISTS credentials (user_id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL)`,
   );
@@ -158,8 +176,8 @@ export async function openDatabase(
     expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL,
     rotated_at TIMESTAMPTZ, successor TEXT)`);
   await db.query('CREATE INDEX IF NOT EXISTS oauth_tokens_grant ON oauth_tokens(grant_id)');
+  await initializeGitSchedule(db);
   await migrateItemIdentifiers(db);
-  return db;
 }
 export function makeStore(db: Database) {
   return {
