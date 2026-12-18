@@ -43,4 +43,4 @@ Use **⌘K / Ctrl+K** to open search and **C** to create a work item when you're
 - [CLI & agents](/docs/integrations/cli/): work from any repository or terminal.
 - [Try the demo](/play/): explore sample projects without installing anything.
 
-Trestl is an early release. Run one application instance, back up before upgrading, and retain your `APP_SECRET`. See the deployment guide for operational limits and backup instructions.
+Start with one application instance, back up before upgrading, and retain your `APP_SECRET`. Before adding replicas, check the deployment guide for your version. Multiple instances require shared PostgreSQL and coordinated repository sync.

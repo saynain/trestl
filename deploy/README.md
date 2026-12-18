@@ -1,6 +1,15 @@
 # Self-hosting Trestl
 
-The application serves its built frontend and API from the same origin. A single process also owns periodic repository reconciliation. Use one application replica with persistent PostgreSQL for shared deployments.
+The application serves its built frontend and API from the same origin. Use persistent PostgreSQL for shared deployments. The examples start one application replica.
+
+## Multiple application replicas
+
+Run the same Trestl version on every replica, sharing one PostgreSQL database, `APP_SECRET`, `APP_ORIGIN`, authentication settings, Git provider credentials and sync interval. Every replica needs network access to your Git providers, including internal DNS and trusted certificates for private hosts. Keep embedded PGlite in a single process.
+
+- Use direct PostgreSQL connections or session pooling for `LISTEN/NOTIFY`. Budget for each replica’s connection pool and one dedicated listener for [Agent activity](../docs/mcp.md#live-updates-across-server-processes) and [canvases](../docs/canvas-collaboration.md#deployment).
+- Forward WebSocket upgrades and allow long-lived, unbuffered server-sent events. Requests and signed Git webhooks can reach any replica without sticky sessions.
+- [Repository sync](../docs/repository-sync.md#delivery-and-recovery) uses database leases. When upgrading from a version without shared scheduling, stop all old workers before starting the new version. Back up before upgrading.
+- Request rate limits apply per process. Enforce installation-wide quotas at the proxy if needed. Check database load, write contention, memory and provider rate limits before adding replicas.
 
 ## Docker Compose
 
@@ -38,7 +47,7 @@ Keep `.env` outside version control. Repository credentials in the database are 
 | `SECURE_COOKIES`               | Set `true` for HTTPS deployments                                        |
 | `INTEGRATION_ALLOWED_ORIGINS`  | Comma-separated exact self-hosted Git service origins                   |
 | `CONFLUENCE_ALLOWED_ORIGINS`   | Comma-separated exact HTTPS origins for personal Confluence connections |
-| `INTEGRATION_SYNC_INTERVAL_MS` | Optional automatic sync; at least 60000, otherwise disabled when unset  |
+| `INTEGRATION_SYNC_INTERVAL_MS` | Poll interval in ms, minimum 60000. Project connections default to 300000. Legacy imports require an explicit interval.  |
 
 Compose enables five-minute repository reconciliation by default. The `/health` endpoint reports process liveness. `/ready` checks database connectivity and returns 503 when it is unavailable. Neither endpoint requires authentication. Monitor integration sync status separately.
 
@@ -49,7 +58,7 @@ images to GHCR and replicating selected versions into an internal registry.
 
 Use the [Kubernetes guide](kubernetes/README.md) for the reusable Kustomize base,
 an example overlay, and the GitOps deployment workflow. Kubernetes requires an
-external PostgreSQL database and one application replica. Environment-specific
+external PostgreSQL database. Environment-specific
 hostnames, registry locations, database provisioning, and routes belong in your
 own deployment repository.
 

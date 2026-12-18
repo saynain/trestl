@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AgentChange, AgentEvent, AgentOutcome } from '../../shared/agent-activity.ts';
 import type { WorkItem } from '../../shared/types.ts';
 import type { Bearer } from '../bearer.ts';
-import type { Database } from '../db.ts';
+import { initializeSchema, type Database } from '../db.ts';
 import { cleanName } from '../oauth/clients.ts';
 import type { LiveSignals } from '../live-signals.ts';
 
@@ -142,20 +142,22 @@ export async function createActivityService(
   if (!Number.isSafeInteger(cap) || cap < 1)
     throw new Error('MCP_ACTIVITY_LIMIT must be a positive integer');
   const readsEnabled = process.env.MCP_ACTIVITY_READS !== 'false';
-  await db.query(`CREATE TABLE IF NOT EXISTS mcp_activity (
+  await initializeSchema(db, async (tx) => {
+    await tx.query(`CREATE TABLE IF NOT EXISTS mcp_activity (
     seq BIGSERIAL PRIMARY KEY, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL,
     occurred_at TIMESTAMPTZ NOT NULL, item_id TEXT, project_id TEXT,
     changed BOOLEAN NOT NULL, record JSONB NOT NULL)`);
-  await db.query(
-    'CREATE INDEX IF NOT EXISTS mcp_activity_user ON mcp_activity(workspace_id,user_id,occurred_at DESC,seq DESC)',
-  );
-  await db.query(
-    'CREATE INDEX IF NOT EXISTS mcp_activity_changes ON mcp_activity(workspace_id,user_id,changed DESC,occurred_at DESC,seq DESC)',
-  );
-  await db.query(
-    'CREATE INDEX IF NOT EXISTS mcp_activity_item ON mcp_activity(workspace_id,user_id,item_id,occurred_at DESC,seq DESC) WHERE item_id IS NOT NULL',
-  );
-  await db.query('CREATE INDEX IF NOT EXISTS mcp_activity_age ON mcp_activity(occurred_at)');
+    await tx.query(
+      'CREATE INDEX IF NOT EXISTS mcp_activity_user ON mcp_activity(workspace_id,user_id,occurred_at DESC,seq DESC)',
+    );
+    await tx.query(
+      'CREATE INDEX IF NOT EXISTS mcp_activity_changes ON mcp_activity(workspace_id,user_id,changed DESC,occurred_at DESC,seq DESC)',
+    );
+    await tx.query(
+      'CREATE INDEX IF NOT EXISTS mcp_activity_item ON mcp_activity(workspace_id,user_id,item_id,occurred_at DESC,seq DESC) WHERE item_id IS NOT NULL',
+    );
+    await tx.query('CREATE INDEX IF NOT EXISTS mcp_activity_age ON mcp_activity(occurred_at)');
+  });
 
   const active = new Map<string, Owner>();
   function notify(entry: Entry) {

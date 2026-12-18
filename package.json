@@ -22,6 +22,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts cli/cli.test.mjs tests/*.test.mjs",
     "test:canvas:postgres": "node --import tsx --test tests/canvas-collaboration.postgres.ts",
+    "test:git:postgres": "node --import tsx --test tests/repository-sync.postgres.ts",
     "test:activity:postgres": "node --import tsx --test tests/agent-activity.postgres.ts",
     "test:docker": "node scripts/test-docker.mjs",
     "cli": "node --import tsx cli/index.ts",

@@ -1,6 +1,6 @@
 # Kubernetes
 
-Trestl runs as one non-root application pod and a ClusterIP Service, backed by
+The base runs one non-root application pod and a ClusterIP Service, backed by
 an external PostgreSQL database. The app serves both the frontend and API on
 port 4317. No application PVC is needed when using PostgreSQL; canvas images
 also live in the database.
@@ -111,9 +111,12 @@ have been exercised. Each resource should have a single Argo CD owner.
 
 ## Operations
 
-- Keep `replicas: 1` and `strategy: Recreate`. Repository reconciliation is
-  in-process; overlapping instances are not supported. Updates have a short
-  interruption. Do not add an HPA yet.
+- The base defaults to `replicas: 1`. To run more pods, follow the
+  [shared PostgreSQL guidelines](../README.md#multiple-application-replicas)
+  and set `spec.replicas` in your overlay. Use the same image digest on every pod.
+- Keep `strategy: Recreate` for upgrades from versions without coordinated
+  repository sync and for incompatible migrations. This interrupts service
+  during updates even with several replicas.
 - `/health` is process liveness. `/ready` checks the database and returns 503
   on failure. The startup probe allows up to five minutes for initialization.
 - Logs go to stdout; SIGTERM closes the server and database connection.

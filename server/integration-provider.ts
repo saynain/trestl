@@ -119,6 +119,8 @@ interface FetchOptions {
   allowedOrigins?: string[];
   fetch?: typeof fetch;
   timeoutMs?: number;
+  signal?: AbortSignal;
+  beforeWrite?: () => Promise<void>;
   maxPages?: number;
   pageSize?: number;
   bearer?: boolean;
@@ -201,9 +203,11 @@ export function repositoryClient(
     ? '/projects/' + encodeURIComponent(source.repository)
     : '/repos/' + source.repository;
   const issues = repo + '/issues';
-  const deadline = AbortSignal.timeout(options.timeoutMs ?? 120000);
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 120000);
+  const deadline = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
   let bytes = 0;
   async function request(path: string, method = 'GET', data?: JsonRecord) {
+    if (method !== 'GET') await options.beforeWrite?.();
     try {
       const response = await (options.fetch ?? fetch)(base + path, {
         method,

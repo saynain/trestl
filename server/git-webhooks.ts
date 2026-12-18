@@ -115,7 +115,7 @@ function developmentLinks(i: Integration, event: z.infer<typeof eventSchema>) {
 export function registerGitWebhooks(
   app: FastifyInstance,
   ctx: AppContext,
-  schedule: (i: Integration) => void,
+  schedule: (i: Integration) => Promise<void>,
 ) {
   app.get<{ Params: { id: string } }>(
     '/api/v1/integrations/:id/webhook',
@@ -175,15 +175,21 @@ export function registerGitWebhooks(
               const current = await s.get<Integration>('integrations', i.id);
               if (!current?.policy?.development || current.createdAt !== i.createdAt) return;
               const owner = await ownerOf(ctx, s, i);
-              const seen = new Set(
-                (await s.list<ResourceLink>('links')).map((l) => l.itemId + ' ' + l.url),
+              const existing = await s.query<{ item: string; url: string }>(
+                `SELECT data->>'itemId' AS item, data->>'url' AS url FROM entities
+                 WHERE collection='links' AND data->>'url'=ANY($1::text[])`,
+                [links.map((l) => l.url)],
               );
-              for (const item of await s.list<WorkItem>('items')) {
+              const seen = new Set(existing.rows.map((l) => l.item + ' ' + l.url));
+              const items = await s.query<{ data: WorkItem }>(
+                "SELECT data FROM entities WHERE collection='items' AND data->'source'->>'integrationId'=$1",
+                [i.id],
+              );
+              for (const { data: item } of items.rows) {
                 if (
                   item.projectId !== i.projectId ||
                   !item.source?.connected ||
-                  item.source.integrationId !== i.id ||
-                  !(await ctx.canItem(owner, item.id, s))
+                  item.source.integrationId !== i.id
                 )
                   continue;
                 const reference = new RegExp(
@@ -197,6 +203,7 @@ export function registerGitWebhooks(
                 for (const link of links) {
                   const key = item.id + ' ' + link.url;
                   if (!reference.test(link.text) || seen.has(key)) continue;
+                  if (!(await ctx.canItem(owner, item.id, s))) break;
                   await s.put<ResourceLink>('links', {
                     id: ctx.id(),
                     kind: 'repository',
@@ -214,7 +221,7 @@ export function registerGitWebhooks(
               }
             });
         }
-        schedule(i);
+        await schedule(i);
         return reply.code(202).send({ accepted: true });
       },
     );

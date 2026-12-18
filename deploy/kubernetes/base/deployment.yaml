@@ -6,7 +6,7 @@ metadata:
     app: trestl
 spec:
   replicas: 1
-  # The scheduler currently runs in-process. Avoid overlapping application workers.
+  # Avoid mixing versions during migrations and upgrades from older Git workers.
   strategy:
     type: Recreate
   selector:

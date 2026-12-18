@@ -11,6 +11,7 @@ import {
   type RepositorySource,
   type SourceIssue,
 } from './integration-provider.ts';
+import { databaseTime, ownsLease, type SyncLease } from './git-coordination.ts';
 import { sameWorkspace, workspaceOf, workspaceUser } from './workspaces.ts';
 
 export interface Integration extends RepositorySource {
@@ -50,7 +51,8 @@ interface Job {
   conflict?: IssueEdit;
   attempts: number;
   retryAt: number;
-  sendingUntil?: number;
+  sendingLease?: string;
+  sendingUntil?: number; // Existing jobs from before repository leases.
 }
 export function identity(source: RepositorySource, remoteId = '') {
   return createHash('sha256')
@@ -182,10 +184,14 @@ export async function jobs(s: Store, field: 'itemId' | 'integrationId', id: stri
     )
   ).rows.map((r) => r.data);
 }
+async function sending(s: Store, job: Job) {
+  return job.sendingLease
+    ? ownsLease(s, job.integrationId, job.sendingLease)
+    : !!job.sendingUntil && job.sendingUntil > (await databaseTime(s));
+}
 export async function forgetItem(ctx: AppContext, s: Store, item: WorkItem) {
   for (const job of await jobs(s, 'itemId', item.id)) {
-    if ((job.sendingUntil ?? 0) > Date.now())
-      ctx.fail(409, 'Wait for repository synchronization to finish.');
+    if (await sending(s, job)) ctx.fail(409, 'Wait for repository synchronization to finish.');
     await s.remove('gitJobs', job.id);
   }
   await s.query(
@@ -267,7 +273,7 @@ export async function queueIssue(
       existing.actorId !== user.id ||
       existing.conflict ||
       (existing.kind === 'create' && existing.attempts > 0) ||
-      (existing.sendingUntil ?? 0) > Date.now()
+      (await sending(s, existing))
     )
       ctx.fail(409, 'Finish or resolve the pending repository change first.');
     return s.put<Job>('gitJobs', {
@@ -409,15 +415,17 @@ async function validateJob(ctx: AppContext, s: Store, i: Integration, job: Job) 
     ctx.fail(403, 'Repository permissions changed.');
   return { connection, item };
 }
-async function flush(ctx: AppContext, i: Integration, original: Job) {
+async function flush(ctx: AppContext, lease: SyncLease, original: Job) {
+  const i = lease.integration;
   const job = await locked(ctx, async (s) => {
+    await lease.check(s);
     const row = await s.get<Job>('gitJobs', original.id);
-    if (!row || row.key !== original.key || row.conflict || (row.sendingUntil ?? 0) > Date.now())
-      return;
+    if (!row || row.key !== original.key || row.conflict || (await sending(s, row))) return;
     return s.put<Job>('gitJobs', {
       ...row,
       attempts: row.attempts + 1,
-      sendingUntil: Date.now() + 180000,
+      sendingLease: lease.token,
+      sendingUntil: undefined,
     });
   });
   if (!job) return;
@@ -425,7 +433,14 @@ async function flush(ctx: AppContext, i: Integration, original: Job) {
   try {
     const { connection, item } = await validateJob(ctx, ctx.store, i, job);
     const resolved = await resolveGitCredential(ctx, connection, i.repository);
-    const client = repositoryClient(i, resolved.token, providerOptions(ctx, connection));
+    const client = repositoryClient(i, resolved.token, {
+      ...providerOptions(ctx, connection),
+      signal: lease.signal,
+      beforeWrite: async () => {
+        await validateJob(ctx, ctx.store, i, job);
+        await lease.check();
+      },
+    });
     const suffix = marker(job.key);
     let remote: SourceIssue;
     let reply: SourceIssue['comments'][number] | undefined;
@@ -439,7 +454,6 @@ async function flush(ctx: AppContext, i: Integration, original: Job) {
             break;
           }
       }
-      await validateJob(ctx, ctx.store, i, job);
       remote =
         found ??
         (await client.save({ ...job.edit, description: (job.edit.description ?? '') + suffix }));
@@ -454,7 +468,6 @@ async function flush(ctx: AppContext, i: Integration, original: Job) {
           reply = (await client.comments(remote.number)).find((c) =>
             c.body.trimEnd().endsWith(suffix.trim()),
           );
-        await validateJob(ctx, ctx.store, i, job);
         reply ??= await client.reply(remote.number, job.body + suffix);
       } else {
         const changed = conflict(job, remote);
@@ -473,7 +486,6 @@ async function flush(ctx: AppContext, i: Integration, original: Job) {
             )
           )
             Object.assign(patch, { [field]: job.edit[field] });
-        await validateJob(ctx, ctx.store, i, job);
         if (fields(patch).length) {
           remote = await client.save(patch, remote);
           for (const field of fields(patch)) {
@@ -489,7 +501,8 @@ async function flush(ctx: AppContext, i: Integration, original: Job) {
       }
     }
     await locked(ctx, async (s) => {
-      if ((await s.get<Job>('gitJobs', job.id))?.key !== job.key) return;
+      await lease.check(s);
+      if ((await s.get<Job>('gitJobs', job.id))?.sendingLease !== lease.token) return;
       const { item } = await validateJob(ctx, s, i, job);
       if (reply) {
         const id = mappingId(i, 'comment:' + reply.id);
@@ -529,23 +542,29 @@ async function flush(ctx: AppContext, i: Integration, original: Job) {
       !!collisions ||
       (e instanceof ProviderRequestError && [400, 401, 403, 404, 422].includes(e.providerStatus));
     await locked(ctx, async (s) => {
-      if ((await s.get<Job>('gitJobs', job.id))?.key === job.key)
+      await lease.check(s);
+      if ((await s.get<Job>('gitJobs', job.id))?.sendingLease === lease.token)
         await s.put<Job>('gitJobs', {
           ...job,
-          sendingUntil: undefined,
+          sendingLease: undefined,
           error: message,
           conflict: collisions,
           retryAt: manual
             ? Number.MAX_SAFE_INTEGER
-            : Date.now() + Math.min(3600000, 5000 * 2 ** Math.min(job.attempts, 10)),
+            : (await databaseTime(s)) + Math.min(3600000, 5000 * 2 ** Math.min(job.attempts, 10)),
         });
     });
   }
 }
-export async function flushBinding(ctx: AppContext, i: Integration, manual = false) {
-  for (const job of await jobs(ctx.store, 'integrationId', i.id)) {
-    if (!job.conflict && (manual || job.retryAt <= Date.now())) await flush(ctx, i, job);
-  }
+export async function flushBinding(ctx: AppContext, lease: SyncLease, manual = false) {
+  // Bound each background turn so a hot repository cannot starve other work.
+  const due = await ctx.db.query<{ data: Job }>(
+    `SELECT data FROM entities WHERE collection='gitJobs' AND data->>'integrationId'=$1
+      AND NOT (data ? 'conflict') AND ($2::boolean OR (data->>'retryAt')::bigint<=floor(extract(epoch FROM now())*1000)::bigint)
+      ORDER BY (data->>'retryAt')::bigint, id LIMIT $3`,
+    [lease.integration.id, manual, manual ? null : 25],
+  );
+  for (const { data } of due.rows) await flush(ctx, lease, data);
 }
 export async function resolveJob(
   ctx: AppContext,
@@ -558,7 +577,7 @@ export async function resolveJob(
   const job = (await jobs(s, 'itemId', item.id)).find((change) => change.key === id);
   if (!job || job.itemId !== item.id || (job.actorId !== user.id && user.role !== 'admin'))
     ctx.fail(404, 'Change not found.');
-  if ((job.sendingUntil ?? 0) > Date.now()) ctx.fail(409, 'Synchronization is running.');
+  if (await sending(s, job)) ctx.fail(409, 'Synchronization is running.');
   if (choice === 'cancel' && job.kind !== 'update') return s.remove('gitJobs', job.id);
   if (choice === 'retry' && !job.conflict)
     return s.put<Job>('gitJobs', { ...job, retryAt: 0, error: undefined });

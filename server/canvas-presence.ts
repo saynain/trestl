@@ -1,5 +1,5 @@
 import type { CanvasPresence } from '../shared/canvas-collaboration.ts';
-import type { Database } from './db.ts';
+import { initializeSchema, type Database } from './db.ts';
 
 export const editorLimit = 40;
 type Room = { workspace: string; canvasId: string };
@@ -10,14 +10,16 @@ export type Roster = Map<string, Entry>;
 // table. A socket without a valid lease must rejoin through the normal handshake.
 // Keep this out of entities, the bootstrap counter and the write lock.
 export async function sharedPresence(db: Database) {
-  await db.query(`CREATE UNLOGGED TABLE IF NOT EXISTS canvas_peers (
+  await initializeSchema(db, async (tx) => {
+    await tx.query(`CREATE UNLOGGED TABLE IF NOT EXISTS canvas_peers (
     peer_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, canvas_id TEXT NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL, version BIGINT NOT NULL DEFAULT 0,
     profile JSONB, selection JSONB)`);
-  await db.query(
-    'CREATE INDEX IF NOT EXISTS canvas_peers_room ON canvas_peers(workspace_id,canvas_id)',
-  );
-  await db.query('CREATE INDEX IF NOT EXISTS canvas_peers_expiry ON canvas_peers(expires_at)');
+    await tx.query(
+      'CREATE INDEX IF NOT EXISTS canvas_peers_room ON canvas_peers(workspace_id,canvas_id)',
+    );
+    await tx.query('CREATE INDEX IF NOT EXISTS canvas_peers_expiry ON canvas_peers(expires_at)');
+  });
 
   async function reserve(room: Room, id: string) {
     return db.transaction(async (tx) => {

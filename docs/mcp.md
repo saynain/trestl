@@ -648,9 +648,9 @@ permission checks. During a listener outage, connected browsers recheck history 
 commit and broadcast, the saved change remains available on the next refresh.
 
 [Canvas collaboration](canvas-collaboration.md#how-servers-coordinate) shares this
-listener. Keep the [single-replica deployment](../deploy/README.md) for repository
-reconciliation. To test activity delivery
-and recovery with two independent processes, run `pnpm test:activity:postgres` with
+listener. See [multiple application replicas](../deploy/README.md#multiple-application-replicas)
+for deployment requirements. To test activity delivery and recovery with two
+independent processes, run `pnpm test:activity:postgres` with
 Docker available. It creates and removes a temporary PostgreSQL 17 container.
 
 ## Prompts

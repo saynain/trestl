@@ -87,10 +87,8 @@ in memory only; it is not an offline disk backup.
 
 The existing Fastify server hosts the WebSocket endpoint alongside the API.
 
-- Keep the [single-replica deployment](../deploy/README.md) while repository
-  synchronization still runs independently in each process. Canvas collaboration
-  itself supports editors connected to different servers sharing PostgreSQL.
-  It needs no sticky sessions or separate coordination service.
+- Editors can connect to [different servers sharing PostgreSQL](../deploy/README.md#multiple-application-replicas).
+  Collaboration needs no sticky sessions or separate coordination service.
 - Canvas and [Agent activity](mcp.md#live-updates-across-server-processes) share
   one PostgreSQL listener per server. Use a direct connection or session pooling
   for `DATABASE_URL`. Embedded PGlite uses local rooms only.
