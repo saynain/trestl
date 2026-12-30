@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ListTree, MoreHorizontal, Unlink, UserRound } from 'lucide-react';
 import type { WorkItem } from '../../shared/types';
 import { assigneeOptions } from '../lib/assignees';
+import { itemAccessMembers } from '../lib/project-access';
 import { parentCandidates } from '../lib/hierarchy';
 import { useApp } from '../lib/context';
 import { priorities, statuses } from '../lib/model';
@@ -153,7 +154,7 @@ export function HierarchyMenu({
         : []),
     ];
     if (!onUpdate) return hierarchy;
-    const users = assigneeOptions(data.users, item.assigneeId);
+    const users = assigneeOptions(data.users, item.assigneeId, itemAccessMembers(item, data));
     return [
       {
         kind: 'submenu',

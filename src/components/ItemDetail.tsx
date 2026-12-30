@@ -8,6 +8,8 @@ import { ImageMarkdownTextarea } from './ImageMarkdownTextarea';
 import { DateField } from './DateField';
 import { workItemOptions } from '../lib/work-item-options';
 import { assigneeOptions } from '../lib/assignees';
+import { itemAccessMembers, sharedLabel } from '../lib/project-access';
+import { ItemAccess, useAccessConfirm } from './ItemAccess';
 import { useShortcuts, activateItemControl, isTyping } from '../lib/keyboard';
 import { formatShortcut, itemActions, type ItemAction } from '../lib/shortcuts';
 import { Select } from './Select';
@@ -285,7 +287,7 @@ function activityText(body: string, data: Bootstrap) {
                         : key === 'visibility'
                           ? value === 'private'
                             ? 'Private'
-                            : 'Workspace'
+                            : 'Shared'
                           : key === 'recurrence'
                             ? value.charAt(0).toUpperCase() + value.slice(1)
                             : value;
@@ -460,6 +462,7 @@ export default function ItemDetail({
     if (comment) saveDraft(commentKey, { body: comment });
     else clearDraft(commentKey);
   }, [commentKey, id, comment, detail?.item.id]);
+  const { confirmAccess, accessDialog } = useAccessConfirm();
   async function update(changes: Partial<WorkItem>, expectedRevision = detail?.item.revision ?? 0) {
     if (savingNow.current) return false;
     setSaving(true);
@@ -507,6 +510,11 @@ export default function ItemDetail({
     } finally {
       setSaving(false);
     }
+  }
+  /** A move to another project or parent, confirmed first when it gives more people access. */
+  async function move(changes: Partial<WorkItem>) {
+    if (!detail || !(await confirmAccess([detail.item], changes))) return false;
+    return update(changes);
   }
   async function mutate(action: () => Promise<unknown>, after?: () => void) {
     if (savingNow.current) return;
@@ -797,7 +805,7 @@ export default function ItemDetail({
             item={item}
             disabled={saving}
             onParent={() => setShowParent(true)}
-            onClear={() => void update({ parentId: null })}
+            onClear={() => void move({ parentId: null })}
           />
           <button
             className="icon-button"
@@ -1719,7 +1727,11 @@ export default function ItemDetail({
                     onChange={(e) => void update({ assigneeId: e.target.value || null })}
                   >
                     <option value="">Unassigned</option>
-                    {assigneeOptions(data.users, item.assigneeId).map((u) => (
+                    {assigneeOptions(
+                      data.users,
+                      item.assigneeId,
+                      itemAccessMembers(item, data),
+                    ).map((u) => (
                       <option key={u.id} value={u.id} disabled={u.disabled}>
                         {u.label}
                       </option>
@@ -1744,7 +1756,7 @@ export default function ItemDetail({
                   <Select
                     shortcut="shift+p"
                     value={item.projectId || ''}
-                    onChange={(e) => void update({ projectId: e.target.value || null })}
+                    onChange={(e) => void move({ projectId: e.target.value || null })}
                   >
                     <option value="">Personal inbox</option>
                     {data.projects.map((p) => (
@@ -1777,7 +1789,7 @@ export default function ItemDetail({
                     items={data.items}
                     movingIds={[id]}
                     value={item.parentId}
-                    onChange={(parentId) => void update({ parentId })}
+                    onChange={(parentId) => void move({ parentId })}
                   />
                 </Property>
               </div>
@@ -1843,10 +1855,11 @@ export default function ItemDetail({
                     value={item.visibility}
                     onChange={(e) => void update({ visibility: e.target.value as Visibility })}
                   >
-                    <option value="workspace">Workspace</option>
+                    <option value="workspace">{sharedLabel(item.projectId, data.projects)}</option>
                     <option value="private">Private</option>
                   </Select>
                 </Property>
+                <ItemAccess item={item} />
                 <div
                   className="item-property item-tags"
                   data-property="Tags"
@@ -1954,9 +1967,10 @@ export default function ItemDetail({
         <ParentPicker
           items={[item]}
           onClose={() => setShowParent(false)}
-          onSave={(parentId) => update({ parentId })}
+          onSave={(parentId) => move({ parentId })}
         />
       )}
+      {accessDialog}
     </>
   );
   return presentation === 'page' ? (

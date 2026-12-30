@@ -19,6 +19,7 @@ import {
   saveDraft,
 } from '../lib/drafts';
 import { useApp } from '../lib/context';
+import { defaultItemVisibility, itemAccessMembers, sharedLabel } from '../lib/project-access';
 import { priorities, statuses, types } from '../lib/model';
 import { Modal, useAutoGrow } from './ui';
 import './item.css';
@@ -35,6 +36,8 @@ interface CreationDraft {
   dueDate: string;
   followUpDate: string;
   visibility: Visibility;
+  /** Set once someone picks a visibility; otherwise it follows the project. */
+  visibilityChosen?: boolean;
 }
 const isCreationDraft = (value: unknown): value is CreationDraft => {
   if (!value || typeof value !== 'object') return false;
@@ -85,9 +88,27 @@ export default function ItemForm({
   const [startDate, setStartDate] = useState(recovered?.startDate || '');
   const [dueDate, setDueDate] = useState(recovered?.dueDate || '');
   const [followUpDate, setFollowUpDate] = useState(recovered?.followUpDate || '');
-  const [visibility, setVisibility] = useState<Visibility>(
-    recovered?.visibility || parent?.visibility || (projectId ? 'workspace' : 'private'),
+  // Follows the project until someone chooses. Drafts from before the choice was recorded only
+  // keep the stricter setting.
+  const [chosenVisibility, setChosenVisibility] = useState<Visibility | null>(
+    recovered && (recovered.visibilityChosen ?? recovered.visibility === 'private')
+      ? recovered.visibility
+      : null,
   );
+  const visibility = chosenVisibility ?? defaultItemVisibility(project || null, parent);
+  const people = itemAccessMembers(
+    {
+      projectId: project || null,
+      parentId: parentId || null,
+      visibility,
+      creatorId: data.user.id,
+    },
+    data,
+  );
+  const assigneeAllowed = !assigneeId || people.some((user) => user.id === assigneeId);
+  useEffect(() => {
+    if (!assigneeAllowed) setAssignee('');
+  }, [assigneeAllowed]);
   const { rows, loading: repoLoading, error: repoError } = useRepositories(project);
   const [choice, setChoice] = useState<string | undefined>(recovered ? '' : undefined);
   const destinations =
@@ -122,6 +143,7 @@ export default function ItemForm({
         dueDate,
         followUpDate,
         visibility,
+        visibilityChosen: chosenVisibility !== null,
       });
     else clearDraft(storageKey);
   }, [
@@ -137,6 +159,7 @@ export default function ItemForm({
     dueDate,
     followUpDate,
     visibility,
+    chosenVisibility,
   ]);
   async function submit(e?: FormEvent, keepOpen = false) {
     e?.preventDefault();
@@ -231,6 +254,8 @@ export default function ItemForm({
         value={project}
         onChange={(e) => {
           setProject(e.target.value);
+          // "Project members" in one project can mean everyone elsewhere, so ask for it again.
+          if (chosenVisibility === 'workspace') setChosenVisibility(null);
           setChoice('');
         }}
       >
@@ -338,7 +363,7 @@ export default function ItemForm({
                   onChange={(e) => setAssignee(e.target.value)}
                 >
                   <option value="">Unassigned</option>
-                  {assigneeOptions(data.users).map((u) => (
+                  {assigneeOptions(data.users, null, people).map((u) => (
                     <option key={u.id} value={u.id} disabled={u.disabled}>
                       {u.label}
                     </option>
@@ -372,17 +397,17 @@ export default function ItemForm({
                   value={followUpDate}
                   onChange={setFollowUpDate}
                 />
-                {/* The default (workspace) is a quiet icon; only a private item spells it out. */}
+                {/* The project default (shared) is a quiet icon; only a private item spells it out. */}
                 <Select
                   aria-label="Visibility"
                   className={`pill ${visibility === 'workspace' ? 'icon-only' : ''}`}
                   value={visibility}
                   onChange={(e) => {
-                    setVisibility(e.target.value as Visibility);
+                    setChosenVisibility(e.target.value as Visibility);
                     setChoice('');
                   }}
                 >
-                  <option value="workspace">Workspace</option>
+                  <option value="workspace">{sharedLabel(project || null, data.projects)}</option>
                   <option value="private">Private · only you</option>
                 </Select>
               </div>

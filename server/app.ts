@@ -1484,6 +1484,17 @@ export async function createApp(
         fail(400, 'Assignee does not exist in this workspace');
       if (assignee.disabledAt && item.assigneeId !== previous?.assigneeId)
         fail(400, 'This account is disabled. Choose an active assignee.');
+      // Check the item as it will be saved. An existing assignment survives later access changes.
+      const prospective: Store = {
+        ...s,
+        get: async <T>(name: string, key: string): Promise<T | null> =>
+          name === 'items' && key === item.id ? (item as T) : s.get<T>(name, key),
+      };
+      if (
+        item.assigneeId !== previous?.assigneeId &&
+        !(await canItemIn(prospective, assignee, item.id))
+      )
+        fail(400, 'The assignee cannot open this work item. Choose someone with access to it.');
     }
     // A newly created item cannot introduce a cycle through a parent already
     // authorized in the same locked planning transaction.
