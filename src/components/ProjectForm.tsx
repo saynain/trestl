@@ -22,6 +22,7 @@ export default function ProjectForm({
   const { data, refresh, toast } = useApp();
   const [name, setName] = useState(project?.name || '');
   const [key, setKey] = useState(project?.key || '');
+  const initialKey = useRef(project?.key).current;
   const [keyEdited, setKeyEdited] = useState(!!project);
   const [description, setDescription] = useState(project?.description || '');
   const [parent, setParent] = useState(project?.parentId || parentId || '');
@@ -36,6 +37,7 @@ export default function ProjectForm({
   const ownerId = project?.ownerId ?? data.user.id;
   const owner = data.users.find((user) => user.id === ownerId);
   const canManageAccess = ownerId === data.user.id;
+  const canChangeKey = canManageAccess || data.user.role === 'admin';
   const members = data.users.filter((user) => user.id !== ownerId);
   const matchingMembers = members.filter((user) =>
     `${user.name} ${user.email}`.toLowerCase().includes(memberSearch.trim().toLowerCase()),
@@ -60,7 +62,7 @@ export default function ProjectForm({
     try {
       const payload = {
         name: name.trim(),
-        ...(key.trim() ? { key: key.trim().toUpperCase() } : {}),
+        ...(key.trim() && key.trim() !== initialKey ? { key: key.trim().toUpperCase() } : {}),
         description,
         parentId: parent || null,
         color,
@@ -168,8 +170,13 @@ export default function ProjectForm({
                 placeholder="e.g. K8S"
                 required
                 pattern="[A-Z][A-Z0-9]{1,9}"
-                title="2–10 letters or digits, starting with a letter"
+                title={
+                  canChangeKey
+                    ? '2–10 letters or digits, starting with a letter'
+                    : 'Only the owner or an admin can change the identifier'
+                }
                 value={key}
+                disabled={!canChangeKey}
                 onChange={(e) => {
                   setKeyEdited(true);
                   setKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));

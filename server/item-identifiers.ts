@@ -4,6 +4,29 @@ import type { Database } from './db.ts';
 export const formatItemIdentifier = (prefix: string, number: string | number) =>
   `${prefix}-${String(number).padStart(2, '0')}`;
 
+/** Prefix of items without a project, so no project may take it as its key. */
+export const inboxPrefix = 'INBOX';
+
+/**
+ * Prefixes a project cannot take because items elsewhere in the workspace still carry them.
+ * Renaming a project leaves its existing identifiers behind, so a key can outlive its project's use.
+ */
+export async function reservedProjectKeys(
+  db: Pick<Database, 'query'>,
+  workspaceId: string,
+  projectId?: string,
+): Promise<Set<string>> {
+  const { rows } = await db.query<{ prefix: string }>(
+    `SELECT DISTINCT upper(substring(data->>'identifier' from '^(.+)-[0-9]+$')) AS prefix
+     FROM entities
+     WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
+       AND data->>'identifier' ~ '^.+-[0-9]+$'
+       AND ($2::text IS NULL OR data->>'projectId' IS DISTINCT FROM $2::text)`,
+    [workspaceId, projectId ?? null],
+  );
+  return new Set([inboxPrefix, ...rows.map((row) => row.prefix)]);
+}
+
 /** The UPSERT reserves a number atomically and keeps deleted numbers consumed. */
 export async function nextItemIdentifier(
   db: Database,
@@ -25,7 +48,7 @@ export async function nextItemIdentifier(
      RETURNING last_number::text AS number`,
     [workspaceId, projectId ?? ''],
   );
-  return formatItemIdentifier(project?.key ?? 'INBOX', rows[0]!.number);
+  return formatItemIdentifier(project?.key ?? inboxPrefix, rows[0]!.number);
 }
 
 /** One-time renumbering, with an audit map and counters committed together. */

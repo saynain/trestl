@@ -88,6 +88,8 @@ Renaming the application does not rename an existing PostgreSQL database or role
 
 Each project has a persistent counter; each workspace also has its own inbox counter. Identifiers use a minimum of two digits (`PROJ-01`, `PROJ-99`, `PROJ-100`, `PROJ-1000`). Deleting an item does not recycle its number. Moving an item assigns the next number in its destination project or inbox, while its internal UUID stays unchanged. Manual creation, recurring follow-ups, demo data, and repository imports share the same allocator.
 
+Only a project's owner, or an admin with access to it, can change its key. Existing items keep the identifiers they already have, and another project cannot take a key while those items still use it. `INBOX` is reserved for items without a project.
+
 On the first startup with project numbering, an automatic transaction renumbers existing items from `01` in each project, preserving their previous numeric order. It also initializes counters and updates cached creation-retry identifiers. Later restarts do not renumber again. UUID-based links, relations, comments, and source repository issue numbers are preserved; old textual Trestl identifiers change. The `item_identifier_changes` table records the old and new identifiers for each migrated item. Back up the database before upgrading an existing installation.
 
 ### Project repository sync
