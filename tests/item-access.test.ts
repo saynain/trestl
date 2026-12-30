@@ -182,6 +182,20 @@ test('the API enforces project access and rejects assignees who cannot open the 
     const moved = await owner('PATCH', path, { projectId: null, assigneeId: outsider.id });
     assert.equal(moved.statusCode, 200, moved.body);
 
+    // Without a project, items are personal unless they are shared or join a shared parent.
+    const capture = async (fields: object) => {
+      const response = await owner('POST', '/items', { title: 'Capture', ...fields });
+      assert.equal(response.statusCode, 201, response.body);
+      return response.json();
+    };
+    const personal = await capture({});
+    assert.equal(personal.visibility, 'private');
+    assert.equal((await outsider.api('GET', `/items/${personal.id}`)).statusCode, 404);
+    assert.equal((await capture({ parentId: personal.id })).visibility, 'private');
+    const shared = await capture({ visibility: 'workspace' });
+    assert.equal((await outsider.api('GET', `/items/${shared.id}`)).statusCode, 200);
+    assert.equal((await capture({ parentId: shared.id })).visibility, 'workspace');
+
     // Losing access later does not block unrelated edits.
     const other = (await create({ assigneeId: member.id })).json();
     await owner('PATCH', `/projects/${secret.id}`, { memberIds: [] });

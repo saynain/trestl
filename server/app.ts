@@ -1602,6 +1602,9 @@ export async function createApp(
     validatedParents?: ReadonlySet<string>,
   ) => {
     const stamp = now();
+    // Project items follow the project. Inbox items are personal, unless they join a shared parent.
+    const parent =
+      !input.projectId && input.parentId ? await s.get<WorkItem>('items', input.parentId) : null;
     const item: WorkItem = {
       id: id(),
       identifier: await nextItemIdentifier(tx, input.projectId ?? null, workspaceOf(u)),
@@ -1618,7 +1621,7 @@ export async function createApp(
       followUpDate: null,
       recurrence: null,
       labels: [],
-      visibility: 'workspace',
+      visibility: input.projectId ? 'workspace' : (parent?.visibility ?? 'private'),
       creatorId: u.id,
       creationActorId: u.id,
       workspaceId: workspaceOf(u),

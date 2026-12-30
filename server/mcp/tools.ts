@@ -805,7 +805,8 @@ export const tools: ToolDefinition[] = [
   defineTool({
     name: 'create_work_item',
     title: 'Create a work item',
-    description: 'Create a work item. Without a project it goes to your personal inbox.',
+    description:
+      'Create a work item. Without a project it goes to your personal inbox, private to you unless its parent item is shared.',
     write: true,
     destructive: false,
     // A repeat with the same idempotencyKey returns the item already created.

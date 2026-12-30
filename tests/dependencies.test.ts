@@ -86,13 +86,25 @@ test('API loads visible dependencies, guards schedules atomically and rejects cy
         headers: { cookie: session },
         ...(payload ? { payload } : {}),
       });
-    const a = (await api('POST', '/items', { title: 'Build', dueDate: '2026-09-05' })).json();
+    const a = (
+      await api('POST', '/items', {
+        title: 'Build',
+        visibility: 'workspace',
+        dueDate: '2026-09-05',
+      })
+    ).json();
     const b = (
-      await api('POST', '/items', { title: 'Test', startDate: '2026-09-06', dueDate: '2026-09-09' })
+      await api('POST', '/items', {
+        title: 'Test',
+        visibility: 'workspace',
+        startDate: '2026-09-06',
+        dueDate: '2026-09-09',
+      })
     ).json();
     const c = (
       await api('POST', '/items', {
         title: 'Release',
+        visibility: 'workspace',
         startDate: '2026-09-10',
         dueDate: '2026-09-12',
       })
@@ -136,7 +148,11 @@ test('API loads visible dependencies, guards schedules atomically and rejects cy
     );
     // A late relationship is observed even when the task revision hasn't changed.
     const d = (
-      await api('POST', '/items', { title: 'Late dependency', dueDate: '2026-09-08' })
+      await api('POST', '/items', {
+        title: 'Late dependency',
+        visibility: 'workspace',
+        dueDate: '2026-09-08',
+      })
     ).json();
     await api('POST', `/items/${d.id}/relations`, { targetId: b.id, kind: 'blocks' });
     assert.equal(

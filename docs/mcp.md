@@ -561,7 +561,7 @@ Lists return summaries; read one item for its description and discussion.
 | `claim_work_item`    | yes                | Assign yourself and start, only if the item is still ready. One of several concurrent claims wins.                                      |
 | `hand_off_work_item` | yes                | Move your claimed item to review, with the pull request and how you validated it.                                                       |
 | `release_work_item`  | yes                | Put your claimed item back in the queue.                                                                                                |
-| `create_work_item`   | yes                | Create an item (in your inbox without a project).                                                                                       |
+| `create_work_item`   | yes                | Create an item (private in your inbox without a project).                                                                               |
 | `update_work_item`   | yes, replaces text | Change only the fields you pass. The only tool marked `destructiveHint`, because a new title or description replaces the old one.       |
 | `add_comment`        | yes                | Comment on an item (Markdown).                                                                                                          |
 | `show_work_item`     |                    | The item as an interactive card (see [Apps](#apps)).                                                                                    |

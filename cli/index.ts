@@ -104,7 +104,7 @@ Options:
   --due <YYYY-MM-DD|none>       Delivery deadline
   --follow-up <YYYY-MM-DD|none> Review date
   --assignee <user-id|none>      Assign or clear owner
-  --visibility <visibility>     workspace|private
+  --visibility <visibility>     workspace|private (new inbox items default to private)
   --json                        Print machine-readable JSON
   --help                        Show this help
 
