@@ -34,7 +34,7 @@ See the [user guide](docs/user-guide.md) for the complete workflows.
 
 ## Install the desktop app
 
-The desktop app and its bundled server are aligned to **v0.8.1**. Signed macOS,
+The desktop app and its bundled server are aligned to **v0.8.2**. Signed macOS,
 Windows, and Linux release installers are pending signing configuration; they
 are not included in the current web/CLI release. Test installers are available
 from successful **Desktop installers** workflow runs in GitHub Actions; downloading
@@ -44,12 +44,12 @@ platform requirements, backups, and checksum verification.
 
 ## Install the CLI
 
-Download the tarball and checksum from [GitHub Releases](https://github.com/saynain/trestl/releases/latest), or pull the identical artifact from `ghcr.io/saynain/trestl-cli:v0.8.1` using ORAS. Node.js 22.9+ is required on macOS, Linux and Windows.
+Download the tarball and checksum from [GitHub Releases](https://github.com/saynain/trestl/releases/latest), or pull the identical artifact from `ghcr.io/saynain/trestl-cli:v0.8.2` using ORAS. Node.js 22.9+ is required on macOS, Linux and Windows.
 
 ```sh
-gh release download v0.8.1 --repo saynain/trestl --pattern 'trestl-cli-*.tgz' --pattern SHA256SUMS
+gh release download v0.8.2 --repo saynain/trestl --pattern 'trestl-cli-*.tgz' --pattern SHA256SUMS
 shasum -a 256 -c SHA256SUMS  # Linux: sha256sum -c SHA256SUMS
-npm install --global ./trestl-cli-0.8.1.tgz --ignore-scripts
+npm install --global ./trestl-cli-0.8.2.tgz --ignore-scripts
 trestl login --profile work --url https://projects.example.com
 trestl auth status --profile work
 ```
@@ -132,17 +132,18 @@ With Docker and the Compose plugin installed:
 cp .env.example .env
 # Generate two independent values with: openssl rand -hex 32
 # Put them in APP_SECRET and POSTGRES_PASSWORD in .env.
-docker compose up --build -d
+docker compose up -d
 ```
 
-Open **http://localhost:4317**. Compose starts the application and PostgreSQL;
+Open **http://localhost:4317**. Compose pulls the published image, for x86-64 and
+ARM64 (including Raspberry Pi with a 64-bit OS), and starts it with PostgreSQL;
 its database is separate from your development `.data/` directory. If you
 already have a `.env`, edit it instead of overwriting it. See the
 [self-hosting guide](deploy/README.md) for HTTPS, configuration, and backups.
 
 ### Kubernetes
 
-Build the same Docker image, provide PostgreSQL and a Secret, and consume the
+Use the same published image, provide PostgreSQL and a Secret, and consume the
 portable Kustomize base from your deployment repository. Preview the example:
 
 ```sh

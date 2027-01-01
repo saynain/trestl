@@ -18,11 +18,13 @@ Copy `.env.example` to `.env` in the repository root. Generate two independent v
 ```sh
 cp .env.example .env
 # Edit .env and set the two generated secrets.
-docker compose up --build -d
+docker compose up -d
 docker compose logs -f app
 ```
 
-Open [localhost:4317](http://localhost:4317), then create your administrator account. Compose binds the app to loopback and keeps PostgreSQL on its internal network. The named `postgres-data` volume retains data across restarts. Do not remove the volume unless you intend to delete the workspace.
+Open [localhost:4317](http://localhost:4317), then create your administrator account. Nothing is built: Compose pulls `ghcr.io/saynain/trestl` at the release your checkout names, for `linux/amd64` and `linux/arm64`. A Raspberry Pi needs a 64-bit operating system; `docker version --format '{{.Server.Arch}}'` should say `arm64`. Compose reads only `compose.yaml` and `.env`, so a server needs those two files and not the rest of the checkout.
+
+Compose binds the app to loopback and keeps PostgreSQL on its internal network. The named `postgres-data` volume retains data across restarts. Do not remove the volume unless you intend to delete the workspace.
 
 For access from other machines, put an HTTPS reverse proxy in front of port 4317 and set:
 
@@ -32,6 +34,25 @@ APP_ORIGIN=https://projects.example.com
 ```
 
 `APP_ORIGIN` must exactly match the public browser origin, including scheme and a non-default port if used. The proxy must preserve the public Host header. The provided Compose configuration uses `SECURE_COOKIES=false` solely for its loopback HTTP setup. The app defaults to secure cookies when `NODE_ENV=production` unless explicitly overridden.
+
+### Upgrade
+
+[Back up](#backup-and-restore) first. Then get the new release's `compose.yaml`, with `git pull` in a checkout or by replacing the file on your server, and run:
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+Your `.env` and the `postgres-data` volume stay as they are. To choose the version yourself, set `TRESTL_IMAGE` in `.env` to a [release tag](https://github.com/saynain/trestl/releases) or a digest. ARM64 images start with v0.8.2. There is no `latest` tag, so an installation never changes version on its own.
+
+### Build from source
+
+To run your own changes, add the build file. It builds `trestl:local` from the checkout:
+
+```sh
+docker compose -f compose.yaml -f compose.build.yaml up --build -d
+```
 
 Keep `.env` outside version control. Repository credentials in the database are encrypted using `APP_SECRET`; store that key alongside your backup secrets. If you change the key, remove and reconnect repository integrations. TLS termination, DNS, certificate provisioning, and proxy configuration depend on your environment and are not deployed by this repository.
 

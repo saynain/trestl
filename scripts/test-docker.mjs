@@ -68,7 +68,7 @@ if (smokeImage) {
     JSON.stringify({ services: { app: { image: smokeImage, pull_policy: 'never' } } }),
   );
   composeArgs.push('--file', override);
-}
+} else composeArgs.push('--file', join(root, 'compose.build.yaml'));
 async function compose(...args) {
   await new Promise((resolve, reject) => {
     const child = spawn('docker', [...composeArgs, ...args], {

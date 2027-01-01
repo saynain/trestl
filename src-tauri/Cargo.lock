@@ -4381,7 +4381,7 @@ dependencies = [
 
 [[package]]
 name = "trestl-desktop"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "open",
  "rfd",

@@ -1,9 +1,12 @@
 # Container releases
 
 The **Publish image** GitHub Actions workflow publishes to
-`ghcr.io/saynain/trestl`. It runs the complete reusable CI workflow, builds a
-`linux/amd64` image, smoke-tests that exact image with isolated PostgreSQL, and
-pushes it without rebuilding. ARM64 publication is not configured yet.
+`ghcr.io/saynain/trestl` for `linux/amd64` and `linux/arm64`. It runs the complete
+reusable CI workflow, then builds each architecture on a machine of that
+architecture, smoke-tests that exact image with isolated PostgreSQL, and pushes it
+without rebuilding. Only when both have passed does it join them under one tag, so
+the same tag or digest works on a server, an Apple Silicon Mac and a Raspberry Pi
+with a 64-bit OS. Releases up to v0.8.1 are `linux/amd64` only.
 
 The smoke test covers initial setup, authenticated requests, persistence after
 an app restart, and database outage/recovery. To test an already-built image:
@@ -24,19 +27,24 @@ gh workflow run publish-image.yml --repo saynain/trestl --ref main
 Manual runs publish a unique `sha-<full-commit>-<run-id>-<attempt>` tag. Only
 manual runs from `main` are accepted. The workflow summary records the source
 commit, image tag and digest to hand to the deployment repository. There is no
-automatic deployment and no mutable `latest` tag.
+automatic deployment and no mutable `latest` tag. The `build-…-amd64` and
+`build-…-arm64` tags in the package are the two halves of a release, kept so the
+registry does not drop them; use the release tag instead.
 
 ## Publish a version
 
-After merging and verifying a release commit on `main`, push a new version tag:
+`compose.yaml` names the image of the version in `package.json`, and a test keeps the
+two equal. From the moment a release commit is merged until its tag is published, a
+fresh checkout of `main` points at an image that does not exist yet, so tag soon
+after merging. After verifying the release commit on `main`, push a new version tag:
 
 ```sh
-git tag v0.8.1 <release-commit>
-git push origin refs/tags/v0.8.1
+git tag v0.8.2 <release-commit>
+git push origin refs/tags/v0.8.2
 ```
 
 Use the next unused version, optionally with a prerelease suffix such as
-`v0.8.1-rc.1`. The workflow rejects other tag formats and commits outside main's
+`v0.8.2-rc.1`. The workflow rejects other tag formats and commits outside main's
 history. Treat release tags as immutable: never move or reuse one. Deployment
 repositories must pin digests, not rely on tags being technically immutable.
 
@@ -111,7 +119,7 @@ time through these non-secret Docker build arguments (also available as runtime
 environment variables for other deployment systems):
 
 - `TRESTL_BUILD_COMMIT`: full source commit.
-- `TRESTL_BUILD_REF`: source tag or branch, such as `v0.8.1` or `main`.
+- `TRESTL_BUILD_REF`: source tag or branch, such as `v0.8.2` or `main`.
 - `TRESTL_BUILD_ID`: deployment/build identifier.
 - `TRESTL_BUILD_DATE`: ISO 8601 UTC build timestamp.
 
