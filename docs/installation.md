@@ -1,6 +1,6 @@
 # Installation setup
 
-Trestl runs as one installation with one name and one user account per person. There is no central Trestl account, required hosted identity service, or workspace switcher. A project may represent an ongoing responsibility or a bounded delivery. Private projects and personal follow-ups coexist with shared work.
+Trestl runs as one installation with one name and one user account per person. There is no central Trestl account, hosted Trestl service, required identity service, or workspace switcher. A project may represent an ongoing responsibility or a bounded delivery. Private projects and personal follow-ups coexist with shared work.
 
 ## First visit
 
@@ -29,7 +29,7 @@ Disabling a person in People revokes their Trestl sessions and API tokens. Remov
 
 The server needs network access to each Git host. See [repository sync](repository-sync.md) for personal OAuth, shared service accounts and webhook setup. Limit shared credentials to repositories appropriate for the whole workspace. Two-way sync needs permission to write issues.
 
-CLI and Raycast currently use an installation URL plus a personal Trestl API token from Account settings. One token covers the same accessible projects as that account, limited by its scope. Browser-based OAuth authorization for native clients is a separate follow-up; do not put the Google/OIDC client secret in a CLI or extension.
+The [CLI](../cli/README.md) signs in through your browser, and [AI clients](mcp.md) connect over MCP. Raycast and scripts use the installation URL plus a personal API token from Account settings. Each acts as your account, limited by its scope and your current permissions. Disabling an account revokes its tokens and sessions. Do not put the Google/OIDC client secret in a CLI or extension.
 
 ## Migrating experimental workspaces
 

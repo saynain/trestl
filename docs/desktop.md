@@ -11,7 +11,8 @@ remote repository and documentation integrations still need a connection.
 The desktop app and bundled server use **v0.8.1**, matching the web app and CLI.
 Signed installers for this release are **pending signing configuration** and are
 not included in its web/CLI downloads. The **Desktop installers** workflow
-provides test artifacts from successful pull-request or branch workflow runs.
+provides test artifacts from successful pull-request or branch workflow runs;
+downloading them requires a GitHub account.
 These are not signed release installers and do not provide a published updater feed.
 
 Once signing is configured, the workflow attaches installers and
