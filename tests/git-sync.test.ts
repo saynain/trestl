@@ -249,6 +249,57 @@ test('OAuth binds the project, renews encrypted credentials and maps synced labe
   assert.deepEqual((await get(item.id)).labels, ['launch']);
   assert.equal((await get(item.id)).assigneeId, null);
 });
+test('an assignee who loses project access can still be replaced or removed', async (t) => {
+  const { ctx, app, headers, projectId, request, forge, binding, sync, items, get } =
+    await setup(t);
+  const { authorizationUrl } = await request('POST', '/git/oauth/authorize', {
+    projectId,
+    provider: 'gitea',
+  });
+  const state = new URL(authorizationUrl).searchParams.get('state');
+  await app.inject({
+    method: 'GET',
+    headers,
+    url: '/api/v1/git/oauth/callback?code=test&state=' + state,
+  });
+  const connections =
+    await ctx.store.list<import('../server/git-connections.ts').GitConnection>('gitConnections');
+  const mine = connections.find((row) => row.oauth)!;
+  const alice = await request('POST', '/users', {
+    name: 'Alice',
+    email: 'alice@example.test',
+    password: 'local-fixture-password',
+  });
+  await ctx.store.put('gitConnections', {
+    ...mine,
+    id: 'alice-connection',
+    userId: alice.id,
+    oauth: { ...mine.oauth!, login: 'alice' },
+  });
+  await request('PATCH', '/integrations/' + binding.id, { ...binding.policy, syncAssignees: true });
+  await sync();
+  const [{ id }] = await items();
+  const assign = (assigneeId: string) => request('PATCH', '/items/' + id, { assigneeId });
+  await assign(alice.id);
+  await sync();
+  assert.deepEqual(forge.issues[0].assignees, [{ login: 'alice' }]);
+
+  await request('PATCH', '/projects/' + projectId, { visibility: 'private' });
+  await assign(mine.userId);
+  await sync();
+  assert.deepEqual(await request('GET', '/items/' + id + '/git'), []);
+  assert.deepEqual(forge.issues[0].assignees, [{ login: 'developer' }]);
+
+  // Someone without access is never assigned from the repository, but is cleared with it.
+  forge.issues[0].assignees = [{ login: 'alice' }];
+  await sync();
+  assert.equal((await get(id)).assigneeId, mine.userId);
+  await ctx.store.put<WorkItem>('items', { ...(await get(id)), assigneeId: alice.id });
+  forge.issues[0].assignees = [];
+  await sync();
+  assert.equal((await get(id)).assigneeId, null);
+});
+
 test('verified development events link the pull request once and move active work into review', async (t) => {
   const { app, request, sync, binding, items, get } = await setup(t);
   await sync();

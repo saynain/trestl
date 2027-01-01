@@ -291,7 +291,9 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
             status: issue.closed ? 'done' : integration.policy ? 'backlog' : 'todo',
             priority: 'none',
             assigneeId:
-              issue.assignees.length === 1 ? (accounts.get(issue.assignees[0]) ?? null) : null,
+              issue.assignees.length === 1
+                ? (accounts.assignable.get(issue.assignees[0]) ?? null)
+                : null,
             dueDate: null,
             followUpDate: null,
             recurrence: null,

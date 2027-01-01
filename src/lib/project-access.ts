@@ -177,14 +177,17 @@ export function accessSteps(
     return steps;
   }
   const parent = data.items.find((entry) => entry.id === item.parentId);
-  if (parent)
+  if (parent) {
+    // Each level only narrows, so leave out people the project already excludes.
+    const above = new Set(steps[steps.length - 1].people?.map((user) => user.id));
     steps.push({
       id: parent.id,
       kind: parent.visibility === 'private' ? 'private' : 'items',
       title: `Parent item ${parent.identifier}`,
       rule: 'Subtasks are limited to people who can open the parent',
-      people: itemAccessMembers(parent, data),
+      people: itemAccessMembers(parent, data).filter((user) => above.has(user.id)),
     });
+  }
   steps.push({
     id: item.id,
     kind: item.visibility === 'private' ? 'private' : 'items',

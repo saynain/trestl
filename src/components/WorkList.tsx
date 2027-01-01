@@ -1866,7 +1866,6 @@ export default function WorkList({
           </button>
         </div>
       )}
-      {accessDialog}
       {parentTargets && (
         <ParentPicker
           items={parentTargets}
@@ -1874,6 +1873,8 @@ export default function WorkList({
           onSave={(parentId) => setParentForItems(parentTargets, parentId)}
         />
       )}
+      {/* After the picker, which stays open while this asks. */}
+      {accessDialog}
       {saveOpen && (
         <Modal title="Save this view" onClose={() => setSaveOpen(false)}>
           <form

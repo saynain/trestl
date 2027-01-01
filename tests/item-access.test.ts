@@ -127,6 +127,16 @@ test('the overview narrows level by level', () => {
   );
 });
 
+test('a parent in a more open project never widens the overview', () => {
+  const parent = item('parent', { projectId: 'open' });
+  const child = item('child', { projectId: 'secret', parentId: 'parent' });
+  const data = { users, projects, items: [parent, child] };
+  assert.deepEqual(
+    accessSteps({ item: child }, data).map((step) => step.people?.length),
+    [3, 2, 2, 2],
+  );
+});
+
 test('people without access are not offered as assignees, but a current one stays visible', () => {
   const allowed = users.slice(0, 2);
   assert.deepEqual(

@@ -682,7 +682,7 @@ export default function ItemDetail({
     if (!conflict || saving) return;
     const textConflict =
       editing && (conflict.title !== undefined || conflict.description !== undefined);
-    const changes = textConflict
+    const changes: Partial<WorkItem> = textConflict
       ? draftTextChanges({ title, description }, editBase.current)
       : conflict;
     if (textConflict && (!title.trim() || descriptionUploading)) return;
@@ -693,7 +693,10 @@ export default function ItemDetail({
         finishEditing();
         return;
       }
-      if (await update(changes, latest.item.revision ?? 0)) {
+      const moves = changes.projectId !== undefined || changes.parentId !== undefined;
+      const confirmed = moves ? await confirmMove(latest.item, changes) : changes;
+      if (!confirmed) return;
+      if (await update(confirmed, latest.item.revision ?? 0)) {
         if (textConflict) finishEditing();
       }
     } catch (err) {

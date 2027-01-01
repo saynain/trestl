@@ -92,8 +92,17 @@ export function account(c: GitConnection) {
     (c.oauth?.provider === 'gitlab' ? String(c.oauth.accountId) : c.oauth?.login)
   );
 }
-export async function userMap(ctx: AppContext, s: Store, i: Integration) {
-  const result = new Map<string, string>();
+/** Repository logins and the people they belong to. */
+export interface Accounts {
+  /** Everyone linked, so a current assignee is still recognized after losing project access. */
+  known: Map<string, string>;
+  /** Only people who can open the project, and so may be assigned its items. */
+  assignable: Map<string, string>;
+}
+export async function userMap(ctx: AppContext, s: Store, i: Integration): Promise<Accounts> {
+  const known = new Map<string, string>();
+  const assignable = new Map<string, string>();
+  const result = { known, assignable };
   if (!i.policy?.syncAssignees) return result;
   const project = await s.get<Project>('projects', i.projectId);
   if (!project) return result;
@@ -109,11 +118,15 @@ export async function userMap(ctx: AppContext, s: Store, i: Integration) {
     )
       continue;
     const member = await workspaceUser(s, connection.userId, workspaceOf(project));
-    if (!member || member.disabledAt || !(await ctx.canProject(member, project.id, s))) continue;
-    if (result.has(login) && result.get(login) !== connection.userId) ambiguous.add(login);
-    result.set(login, connection.userId);
+    if (!member || member.disabledAt) continue;
+    if (known.has(login) && known.get(login) !== connection.userId) ambiguous.add(login);
+    known.set(login, connection.userId);
+    if (await ctx.canProject(member, project.id, s)) assignable.set(login, connection.userId);
   }
-  for (const key of ambiguous) result.delete(key);
+  for (const key of ambiguous) {
+    known.delete(key);
+    assignable.delete(key);
+  }
   return result;
 }
 export async function writer(s: Store, user: User, i: Integration) {
@@ -244,15 +257,15 @@ export async function queueIssue(
       if (old) before.labels = old.labels;
     }
     if (policy.syncAssignees && (!old || old.assigneeId !== item.assigneeId)) {
-      const map = await userMap(ctx, s, i);
-      const assignment = (id: string | null) => {
-        const names = [...map].filter(([, u]) => u === id);
+      const { known, assignable } = await userMap(ctx, s, i);
+      const assignment = (id: string | null, accounts: Map<string, string>) => {
+        const names = [...accounts].filter(([, u]) => u === id);
         return names.length === 1 ? [names[0][0]] : id ? undefined : [];
       };
-      const next = assignment(item.assigneeId);
+      const next = assignment(item.assigneeId, assignable);
       if (next) {
         edit.assignees = next;
-        if (old) before.assignees = assignment(old.assigneeId) ?? [];
+        if (old) before.assignees = assignment(old.assigneeId, known) ?? [];
       }
     }
     if (!Object.keys(edit).length) return;
@@ -335,7 +348,7 @@ export async function applyRemote(
   item: WorkItem,
   i: Integration,
   remote: SourceIssue,
-  accounts: Map<string, string>,
+  accounts: Accounts,
   now: string,
 ) {
   const previous = item.source;
@@ -359,12 +372,12 @@ export async function applyRemote(
   if (i.policy?.syncLabels) update.labels = remote.labels;
   if (i.policy?.syncAssignees) {
     const [login] = remote.assignees;
-    if (remote.assignees.length === 1 && accounts.has(login))
-      update.assigneeId = accounts.get(login)!;
+    if (remote.assignees.length === 1 && accounts.assignable.has(login))
+      update.assigneeId = accounts.assignable.get(login)!;
     if (
       !remote.assignees.length &&
       item.assigneeId &&
-      [...accounts.values()].includes(item.assigneeId)
+      [...accounts.known.values()].includes(item.assigneeId)
     )
       update.assigneeId = null;
   }
@@ -594,7 +607,8 @@ export async function resolveJob(
     if (job.conflict.assignees) {
       const binding = await s.get<Integration>('integrations', job.integrationId);
       if (binding)
-        item.assigneeId = (await userMap(ctx, s, binding)).get(job.conflict.assignees[0]) ?? null;
+        item.assigneeId =
+          (await userMap(ctx, s, binding)).assignable.get(job.conflict.assignees[0]) ?? null;
     }
     await s.put('items', { ...item, updatedAt: ctx.now() });
   }

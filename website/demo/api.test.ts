@@ -13,13 +13,13 @@ import type {
 } from '../../shared/types';
 const write = (method: string, body: unknown) => ({ method, body: JSON.stringify(body) });
 
-test('activity heatmaps aggregate scoped demo history and respond to new comments', async () => {
+test('activity heatmaps aggregate scoped demo history and respond to new comments', async (t) => {
+  // Sample history is relative to today, so a fixed date keeps it within one calendar year.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-07-01T12:00:00Z') });
   const api = createDemoApi();
   const year = new Date().getUTCFullYear();
   const before = await api<ActivityHeatmap>(`/activity/heatmap?year=${year}`);
-  const previous = await api<ActivityHeatmap>(`/activity/heatmap?year=${year - 1}`);
-  // Sample history is relative to today, so early in January it falls in the previous year.
-  assert.ok(before.total + previous.total > 0);
+  assert.ok(before.total > 0);
   assert.equal(
     before.total,
     before.days.reduce((sum, day) => sum + day.count, 0),
