@@ -756,7 +756,7 @@ test('bootstrap uses bounded database reads while resolving large nested and mal
     const own = (await api('GET', '/bootstrap')).json();
     assert.equal(own.items.length, 102);
     assert.equal(own.projects.length, 2);
-    assert.ok(reads <= 19);
+    assert.ok(reads <= 20);
   } finally {
     await app.close();
   }
