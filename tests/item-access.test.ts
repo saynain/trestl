@@ -9,6 +9,7 @@ import {
   defaultItemVisibility,
   gainedAccess,
   itemAccessMembers,
+  joinsProjectPrivately,
   sharedLabel,
 } from '../src/lib/project-access.ts';
 
@@ -83,6 +84,22 @@ test('subtasks are limited by their parent, and moves report only people who gai
   // Corrupt hierarchies must not hang or grant access.
   const loop = item('loop', { parentId: 'loop' });
   assert.deepEqual(itemAccessMembers(loop, { ...data, items: [loop] }), []);
+});
+
+test('sharing is offered only when a private inbox item joins a project', () => {
+  const capture = item('capture', { visibility: 'private' });
+  const into = { projectId: 'secret' };
+  assert.equal(joinsProjectPrivately(capture, into), true);
+  assert.equal(joinsProjectPrivately(capture, { ...into, visibility: 'workspace' }), false);
+  assert.equal(joinsProjectPrivately(capture, { projectId: null }), false);
+  assert.equal(joinsProjectPrivately(item('shared'), into), false);
+  // Made private inside a project: a deliberate choice, so moving on does not ask again.
+  assert.equal(joinsProjectPrivately({ ...capture, projectId: 'open' }, into), false);
+  const data = { users, projects, items: [capture] };
+  assert.deepEqual(gainedAccess([capture], into, data), []);
+  assert.deepEqual(ids(gainedAccess([capture], { ...into, visibility: 'workspace' }, data)), [
+    'member',
+  ]);
 });
 
 test('the overview narrows level by level', () => {

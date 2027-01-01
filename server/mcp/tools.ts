@@ -158,6 +158,11 @@ const labels = z
   .array(z.string().trim().min(1).max(40).describe('A label'))
   .max(30)
   .describe('Labels');
+const visibility = z
+  .enum(['workspace', 'private'])
+  .describe(
+    '"private": only its creator can open it. "workspace": everyone who can open its project, or the whole workspace without one. Share a private item only when the user asks.',
+  );
 const person = reference(100).describe('"me", "none" to clear, or a user ID');
 export const pageInput = {
   limit: z.number().int().min(1).max(200).optional().describe('Page size (default 50)'),
@@ -195,6 +200,7 @@ export const workItemSchema = z
   .looseObject({
     ...workItemSummarySchema.shape,
     description: z.string().describe('Description (Markdown), written by people'),
+    visibility: visibility.optional(),
     revision: z.number().optional().describe('Revision; send it as expectedRevision to update'),
     startDate: nullableString('Start date, YYYY-MM-DD').optional(),
     labels: z.array(z.string().describe('A label')).optional().describe('Labels'),
@@ -455,8 +461,15 @@ type ItemDetail = {
 };
 export const readItem = (api: Api, ref: string) => api<ItemDetail>('GET', `items/${enc(ref)}`);
 
+/** Says so when teammates cannot see an item, which is easy to miss after moving it to a project. */
+function privateNote(item: WorkItem) {
+  if (item.visibility !== 'private') return '';
+  return item.projectId
+    ? 'It is private: only its creator can open it, not the other people in the project.'
+    : 'It is private: only its creator can open it.';
+}
 function changed(verb: string, item: WorkItem) {
-  return `${verb} ${itemLine(item)}.`;
+  return [`${verb} ${itemLine(item)}.`, privateNote(item)].filter(Boolean).join(' ');
 }
 
 // ---- Tools --------------------------------------------------------------------------------
@@ -689,6 +702,7 @@ export const tools: ToolDefinition[] = [
         itemLine(item),
         `Type ${item.type} · project ${project ? `${project.key} ${project.name}` : 'personal inbox'} · assignee ${assignee?.name ?? 'none'}${item.labels?.length ? ` · labels ${item.labels.join(', ')}` : ''}`,
         `ID ${item.id} · ${data.webUrl}`,
+        ...(item.visibility === 'private' ? [privateNote(item)] : []),
         '',
         discussionText(
           item.description,
@@ -806,7 +820,7 @@ export const tools: ToolDefinition[] = [
     name: 'create_work_item',
     title: 'Create a work item',
     description:
-      'Create a work item. Without a project it goes to your personal inbox, private to you unless its parent item is shared.',
+      'Create a work item. Without a project it goes to your personal inbox, private to you unless its parent item is shared or you set visibility.',
     write: true,
     destructive: false,
     // A repeat with the same idempotencyKey returns the item already created.
@@ -825,6 +839,7 @@ export const tools: ToolDefinition[] = [
         startDate: day.optional().describe('Start date, YYYY-MM-DD'),
         dueDate: day.optional().describe('Due date, YYYY-MM-DD'),
         labels: labels.optional(),
+        visibility: visibility.optional(),
       })
       .strict(),
     output: z.object({ item: workItemSchema }),
@@ -844,7 +859,7 @@ export const tools: ToolDefinition[] = [
   defineTool({
     name: 'update_work_item',
     title: 'Update a work item',
-    description: `Change only the supplied fields; a new title or description replaces the old text. Requires the revision you read; on a conflict, read the item again before deciding what to do. Use claim, hand off and release for queue work instead of setting status and assignee. ${peopleText}`,
+    description: `Change only the supplied fields; a new title or description replaces the old text. Requires the revision you read; on a conflict, read the item again before deciding what to do. Use claim, hand off and release for queue work instead of setting status and assignee. Moving a private item into a project keeps it private unless you also set visibility; only its creator can change that. ${peopleText}`,
     write: true,
     // A new title or description replaces what people wrote.
     destructive: true,
@@ -871,6 +886,7 @@ export const tools: ToolDefinition[] = [
         startDate: day.nullable().optional().describe('YYYY-MM-DD, or null to clear'),
         dueDate: day.nullable().optional().describe('YYYY-MM-DD, or null to clear'),
         labels: labels.optional().describe('Labels; replaces the existing labels'),
+        visibility: visibility.optional(),
       })
       .strict(),
     output: z.object({ item: workItemSchema }),

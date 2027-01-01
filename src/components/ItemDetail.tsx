@@ -462,7 +462,7 @@ export default function ItemDetail({
     if (comment) saveDraft(commentKey, { body: comment });
     else clearDraft(commentKey);
   }, [commentKey, id, comment, detail?.item.id]);
-  const { confirmAccess, accessDialog } = useAccessConfirm();
+  const { confirmMove, accessDialog } = useAccessConfirm();
   async function update(changes: Partial<WorkItem>, expectedRevision = detail?.item.revision ?? 0) {
     if (savingNow.current) return false;
     setSaving(true);
@@ -511,10 +511,10 @@ export default function ItemDetail({
       setSaving(false);
     }
   }
-  /** A move to another project or parent, confirmed first when it gives more people access. */
+  /** A move to another project or parent, after asking about any change in who can open it. */
   async function move(changes: Partial<WorkItem>) {
-    if (!detail || !(await confirmAccess([detail.item], changes))) return false;
-    return update(changes);
+    const confirmed = detail && (await confirmMove(detail.item, changes));
+    return confirmed ? update(confirmed) : false;
   }
   async function mutate(action: () => Promise<unknown>, after?: () => void) {
     if (savingNow.current) return;

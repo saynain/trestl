@@ -114,6 +114,13 @@ export function gainedAccess(
   return data.users.filter((user) => gained.has(user.id));
 }
 
+/**
+ * Inbox items start private, so moving one into a project may or may not mean sharing it. Private
+ * items that already belong to a project were made private there and are left alone.
+ */
+export const joinsProjectPrivately = (item: WorkItem, changes: Partial<WorkItem>) =>
+  !item.projectId && !!changes.projectId && (changes.visibility ?? item.visibility) === 'private';
+
 export interface AccessStep {
   id: string;
   kind: 'workspace' | 'project' | 'items' | 'private';

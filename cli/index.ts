@@ -218,7 +218,7 @@ function commandHelp(command: string): string {
     create:
       'Use a parent item to group work into epics or features; keep --type task, bug, idea or followup. Milestones must belong to the item project; parents must be accessible.',
     update:
-      'Only supplied fields change. Use none to clear dates, project, assignee or labels. --no-parent and --no-milestone clear those assignments. Without --expected-revision the CLI reads the current revision before updating.',
+      'Only supplied fields change. Use none to clear dates, project, assignee or labels. --no-parent and --no-milestone clear those assignments. A private item stays private in its new project unless you add --visibility workspace. Without --expected-revision the CLI reads the current revision before updating.',
     delete:
       'Requires --expected-revision from get --json. Stale revisions fail without deleting. Move or delete child items first.',
     'relation-remove':

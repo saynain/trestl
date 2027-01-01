@@ -347,6 +347,52 @@ test('MCP tools declare titles, annotations and output schemas, and follow token
   }
 });
 
+test('MCP agents see and set who can open an item', async () => {
+  const { app, auth, call, projectId } = await mcpApp();
+  try {
+    const create = (fields: object, idempotencyKey: string) =>
+      call(auth.writer, 'create_work_item', { title: 'Note', idempotencyKey, ...fields });
+    const visible = async (item: string) =>
+      !(await call(auth.member, 'get_work_item', { item })).error;
+
+    const note = await create({}, 'note-1');
+    assert.equal(note.data.item.visibility, 'private');
+    assert.match(note.text, /It is private: only its creator can open it\.$/);
+    assert.equal(await visible(note.data.item.id), false);
+    const shared = await create({ visibility: 'workspace' }, 'note-2');
+    assert.doesNotMatch(shared.text, /private/);
+    assert.equal(await visible(shared.data.item.id), true);
+
+    // A move alone never shares the item, and the result says so.
+    const moved = await call(auth.writer, 'update_work_item', {
+      item: note.data.item.id,
+      expectedRevision: note.data.item.revision,
+      project: 'K8S',
+    });
+    assert.equal(moved.data.item.projectId, projectId);
+    assert.match(moved.text, /not the other people in the project\.$/);
+    assert.equal(await visible(note.data.item.id), false);
+    const detail = await call(auth.writer, 'get_work_item', { item: note.data.item.id });
+    assert.match(detail.text, /It is private/);
+
+    const opened = await call(auth.writer, 'update_work_item', {
+      item: note.data.item.id,
+      expectedRevision: moved.data.item.revision,
+      visibility: 'workspace',
+    });
+    assert.equal(opened.error, undefined, opened.error);
+    assert.equal(await visible(note.data.item.id), true);
+    const hide = await call(auth.member, 'update_work_item', {
+      item: note.data.item.id,
+      expectedRevision: opened.data.item.revision,
+      visibility: 'private',
+    });
+    assert.match(hide.error!, /Only the creator can change item visibility/);
+  } finally {
+    await app.close();
+  }
+});
+
 test('MCP agents create, read, update, comment and work the ready queue through the API', async () => {
   const { app, auth, call, projectId } = await mcpApp();
   try {

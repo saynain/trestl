@@ -66,6 +66,7 @@ const fields: Record<string, string> = {
   startDate: 'Start date',
   dueDate: 'Due date',
   followUpDate: 'Follow-up date',
+  visibility: 'Visibility',
 };
 const value = (s?: string | null) =>
   s ? s.charAt(0).toUpperCase() + s.slice(1).replaceAll('_', ' ') : 'None';
