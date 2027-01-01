@@ -278,6 +278,11 @@ export async function applyProjectKey(
       [projectId],
     )
   ).rows[0]!;
+  // `.` follows `-`, so this range is every identifier with the prefix, and can use the index.
+  const withPrefix = (value: string) =>
+    `upper(data->>'identifier') COLLATE "C" >= ${value}::text || '-'
+     AND upper(data->>'identifier') COLLATE "C" < ${value}::text || '.'
+     AND data->>'identifier' ~ '^.+-[0-9]+$'`;
   const number = `substring(data->>'identifier' from '([0-9]+)$')`;
   const prefix = `upper(substring(data->>'identifier' from '^(.+)-[0-9]+$'))`;
   const numbered = `collection='items' AND data->>'projectId'=$1 AND data->>'identifier' ~ '^.+-[0-9]+$'`;
@@ -295,13 +300,13 @@ export async function applyProjectKey(
     await db.query<{ number: string }>(
       `SELECT substring(data->>'identifier' from '([0-9]+)$')::numeric::text AS number FROM entities
        WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
-         AND data->>'projectId' IS DISTINCT FROM $3::text AND ${prefix}=$2::text
+         AND data->>'projectId' IS DISTINCT FROM $3::text AND ${withPrefix('$2')}
        UNION
        SELECT substring(f.identifier from '([0-9]+)$')::numeric::text
        FROM item_former_identifiers f
        LEFT JOIN entities i ON i.collection='items' AND i.id=f.item_id
          AND i.data->>'projectId'=$3::text
-       WHERE f.workspace_id=$1 AND f.identifier LIKE $2::text || '-%'
+       WHERE f.workspace_id=$1 AND f.identifier >= $2::text || '-' AND f.identifier < $2::text || '.'
          AND substring(f.identifier from '([0-9]+)$')::numeric
            IS DISTINCT FROM substring(i.data->>'identifier' from '([0-9]+)$')::numeric
        UNION
@@ -312,14 +317,18 @@ export async function applyProjectKey(
       [project.workspace, project.key.toUpperCase(), projectId],
     )
   ).rows.map((row) => row.number);
-  const held = (
-    await db.query<{ identifier: string }>(
-      `SELECT upper(data->>'identifier') AS identifier FROM entities
-       WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
-         AND data->>'projectId' IS DISTINCT FROM $2::text AND ${prefix}=ANY($3::text[])`,
-      [project.workspace, projectId, prefixes],
-    )
-  ).rows.map((row) => row.identifier);
+  const held: string[] = [];
+  for (const earlier of prefixes)
+    held.push(
+      ...(
+        await db.query<{ identifier: string }>(
+          `SELECT upper(data->>'identifier') AS identifier FROM entities
+           WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
+             AND data->>'projectId' IS DISTINCT FROM $2::text AND ${withPrefix('$3')}`,
+          [project.workspace, projectId, earlier],
+        )
+      ).rows.map((row) => row.identifier),
+    );
   const free = `NOT ${number}::numeric::text = ANY($3::text[])`;
   const skipped = taken.length
     ? (
@@ -378,9 +387,14 @@ export async function migrateProjectItemKeys(db: Database): Promise<void> {
       `SELECT id, COALESCE(data->>'workspaceId','default') AS workspace, data->>'key' AS key
        FROM entities WHERE collection='projects' ORDER BY id`,
     );
-    for (const { id, workspace, key } of projects.rows) {
-      if (key.toUpperCase() === inboxPrefix) continue;
-      if (![...(earlier.get(id) ?? [])].some((prefix) => prefix !== key)) continue;
+    const renamed = projects.rows.filter(
+      ({ id, key }) =>
+        key.toUpperCase() !== inboxPrefix &&
+        [...(earlier.get(id) ?? [])].some((prefix) => prefix !== key),
+    );
+    // PGlite never collects statistics by itself, and without them each project reads every item.
+    if (renamed.length) await tx.query('ANALYZE entities');
+    for (const { id, workspace, key } of renamed) {
       const { changed, skipped } = await applyProjectKey(tx, id, ambiguous.get(workspace));
       if (changed) console.log(`Project ${key}: ${changed} work item(s) now use its current key.`);
       if (skipped)
