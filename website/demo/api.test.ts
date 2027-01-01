@@ -17,7 +17,9 @@ test('activity heatmaps aggregate scoped demo history and respond to new comment
   const api = createDemoApi();
   const year = new Date().getUTCFullYear();
   const before = await api<ActivityHeatmap>(`/activity/heatmap?year=${year}`);
-  assert.ok(before.total > 0);
+  const previous = await api<ActivityHeatmap>(`/activity/heatmap?year=${year - 1}`);
+  // Sample history is relative to today, so early in January it falls in the previous year.
+  assert.ok(before.total + previous.total > 0);
   assert.equal(
     before.total,
     before.days.reduce((sum, day) => sum + day.count, 0),
