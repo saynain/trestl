@@ -3,6 +3,7 @@ import { providerNames } from '../../shared/git';
 import { PublishIssue, SyncChanges } from './ItemRepository';
 import { AgentHint } from './AgentStrip';
 import { CanvasBacklinks } from './CanvasBacklinks';
+import { formerIdentifiers } from '../../shared/identifiers';
 import { ParentSelect, ParentPicker, HierarchyMenu } from './ParentPicker';
 import { ImageMarkdownTextarea } from './ImageMarkdownTextarea';
 import { DateField } from './DateField';
@@ -624,6 +625,7 @@ export default function ItemDetail({
   }
   const SourceIcon = source?.provider === 'github' ? GitHubIcon : GitFork;
   const project = data.projects.find((p) => p.id === item?.projectId);
+  const previousIdentifiers = item ? formerIdentifiers(item, project) : [];
   const parent = data.items.find((i) => i.id === item?.parentId);
   const subtasks = data.items.filter((i) => i.parentId === id);
   const creator = data.users.find((u) => u.id === item?.creatorId);
@@ -1926,6 +1928,12 @@ export default function ItemDetail({
                 <dt>Updated</dt>
                 <dd>{shortDate(item.updatedAt)}</dd>
               </div>
+              {previousIdentifiers.length > 0 && (
+                <div>
+                  <dt>Previously</dt>
+                  <dd>{previousIdentifiers.join(', ')}</dd>
+                </div>
+              )}
               {item.importedFrom?.identifier && (
                 <div>
                   <dt>Imported from</dt>

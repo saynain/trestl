@@ -449,7 +449,16 @@ export function createDemoApi() {
       }
       if (!child && method === 'GET') return project;
       if (!child && method === 'PATCH') {
+        const { key: previousKey } = project;
         Object.assign(project, body);
+        if (project.key !== previousKey) {
+          project.formerKeys = [...new Set([...(project.formerKeys ?? []), previousKey])].filter(
+            (former) => former !== project.key,
+          );
+          for (const item of data.items)
+            if (item.projectId === project.id)
+              item.identifier = item.identifier.replace(/^.+(?=-[0-9]+$)/, project.key);
+        }
         return project;
       }
       if (!child && method === 'DELETE') {

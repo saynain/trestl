@@ -70,6 +70,7 @@ import {
 } from './workspaces.ts';
 import { registerWorkspaceRoutes } from './workspace-routes.ts';
 import {
+  applyProjectKey,
   findItemByIdentifier,
   hasNumberedItems,
   nextItemIdentifier,
@@ -1409,6 +1410,7 @@ export async function createApp(
       )
         fail(403, 'Only the owner can move a project in a way that changes who can access it');
       const saved = await s.put('projects', p);
+      if (saved.key !== old.key) await applyProjectKey(s, saved.id);
       return saved.roadmap
         ? (await visibleData(u, s)).projects.find((project) => project.id === saved.id)!
         : saved;

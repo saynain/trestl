@@ -173,6 +173,97 @@ export async function migrateFormerKeys(db: Database): Promise<void> {
   });
 }
 
+/**
+ * Gives every item in the project its current key and keeps the numbers. Former keys cover the old
+ * identifiers; any other prefix is kept on the item. Item revisions stay as they are, because
+ * nothing an editor could overwrite has changed.
+ *
+ * Identifiers that another item has or had are skipped, which only happens in installations from
+ * before keys were reserved. Returns the number of changed and skipped items.
+ */
+export async function applyProjectKey(
+  db: Pick<Database, 'query'>,
+  projectId: string,
+): Promise<{ changed: number; skipped: number }> {
+  const project = (
+    await db.query<{ data: Project }>(
+      "SELECT data FROM entities WHERE collection='projects' AND id=$1",
+      [projectId],
+    )
+  ).rows[0]!.data;
+  const pending = `collection='items' AND data->>'projectId'=$1
+    AND data->>'identifier' ~ '^.+-[0-9]+$'
+    AND data->>'identifier' <> $2::text || '-' || substring(data->>'identifier' from '([0-9]+)$')`;
+  const workspace = project.workspaceId ?? 'default';
+  // Normally empty, so the update below can stay a plain statement over the project's own items.
+  const taken = (
+    await db.query<{ number: string }>(
+      `SELECT substring(identifier from '([0-9]+)$')::numeric::text AS number FROM (
+         SELECT data->>'identifier' AS identifier FROM entities
+         WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
+           AND data->>'projectId' IS DISTINCT FROM $2::text
+         UNION ALL
+         SELECT jsonb_array_elements_text(data->'formerIdentifiers') FROM entities
+         WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
+           AND data->>'projectId' IS DISTINCT FROM $2::text AND data ? 'formerIdentifiers'
+       ) others WHERE upper(identifier) ~ ('^' || $3::text || '-[0-9]+$')
+       UNION
+       SELECT substring(data->>'identifier' from '([0-9]+)$')::numeric::text FROM entities
+       WHERE collection='items' AND data->>'projectId'=$2::text
+         AND data->>'identifier' ~ '^.+-[0-9]+$'
+       GROUP BY 1 HAVING count(*)>1`,
+      [workspace, projectId, project.key],
+    )
+  ).rows.map((row) => row.number);
+  const free = `NOT substring(data->>'identifier' from '([0-9]+)$')::numeric::text = ANY($3::text[])`;
+  const skipped = taken.length
+    ? (
+        await db.query<{ count: number }>(
+          `SELECT count(*)::integer AS count FROM entities WHERE ${pending} AND NOT (${free})`,
+          [projectId, project.key, taken],
+        )
+      ).rows[0]!.count
+    : 0;
+  const changed = await db.query<{ count: number }>(
+    `WITH updated AS (
+       UPDATE entities SET data=data
+         || jsonb_build_object('identifier',
+              $2::text || '-' || substring(data->>'identifier' from '([0-9]+)$'))
+         || CASE WHEN upper(substring(data->>'identifier' from '^(.+)-[0-9]+$')) = ANY($4::text[])
+              THEN '{}'::jsonb
+              ELSE jsonb_build_object('formerIdentifiers',
+                COALESCE(data->'formerIdentifiers','[]'::jsonb)
+                || to_jsonb(upper(data->>'identifier'))) END
+       WHERE ${pending} AND ${free}
+       RETURNING 1
+     ) SELECT count(*)::integer AS count FROM updated`,
+    [projectId, project.key, taken, [project.key, ...(project.formerKeys ?? [])]],
+  );
+  return { changed: changed.rows[0]!.count, skipped };
+}
+
+/** Projects renamed before items followed along: give their items the current key, once. */
+export async function migrateProjectItemKeys(db: Database): Promise<void> {
+  await db.transaction(async (tx) => {
+    const started = await tx.query(
+      `INSERT INTO entities(collection,id,data) VALUES ('system','project-item-keys-v1','{}')
+       ON CONFLICT DO NOTHING RETURNING id`,
+    );
+    if (!started.rows.length) return;
+    const projects = await tx.query<{ id: string; key: string }>(
+      "SELECT id, data->>'key' AS key FROM entities WHERE collection='projects' ORDER BY id",
+    );
+    for (const { id, key } of projects.rows) {
+      const { changed, skipped } = await applyProjectKey(tx, id);
+      if (changed) console.log(`Project ${key}: ${changed} work item(s) now use its current key.`);
+      if (skipped)
+        console.warn(
+          `Project ${key}: ${skipped} work item(s) keep an earlier key, because their new identifier already belongs to another item.`,
+        );
+    }
+  });
+}
+
 /** One-time renumbering, with an audit map and counters committed together. */
 export async function migrateItemIdentifiers(db: Database): Promise<void> {
   await db.transaction(async (tx) => {

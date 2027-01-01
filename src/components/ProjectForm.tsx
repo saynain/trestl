@@ -7,8 +7,10 @@ import type { Project, Visibility } from '../../shared/types';
 import { patch, post } from '../lib/api';
 import { useApp } from '../lib/context';
 import { descendants, navigate } from '../lib/model';
+import { parseIdentifier } from '../../shared/identifiers';
 import { Avatar, Modal, useAutoGrow } from './ui';
 import './item.css';
+import './project-access.css';
 const colors = ['#34775a', '#537ba6', '#9470b0', '#bb8550', '#b46e79', '#5b9193', '#657280'];
 export default function ProjectForm({
   onClose,
@@ -49,10 +51,26 @@ export default function ProjectForm({
   const formRef = useRef<HTMLFormElement>(null);
   useAutoGrow(formRef, 'textarea.project-description-input', description);
   const excluded = project ? descendants(data.projects, project.id) : new Set<string>();
-  async function submit(e: FormEvent<HTMLFormElement>) {
+  const [confirmingKey, setConfirmingKey] = useState(false);
+  const newKey = key.trim();
+  const keyChanges = !!project && !!newKey && newKey !== savedKey.current;
+  const projectItems = project ? data.items.filter((item) => item.projectId === project.id) : [];
+  const renamed = projectItems
+    .flatMap((item) => {
+      const number = parseIdentifier(item.identifier)?.number;
+      return number ? [{ id: item.id, from: item.identifier, to: `${newKey}-${number}` }] : [];
+    })
+    .sort((a, b) => a.to.localeCompare(b.to, undefined, { numeric: true }));
+  const formerKeys = (project?.formerKeys ?? []).filter((former) => former !== newKey);
+  function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (saving || !name.trim()) return;
-    const formData = new FormData(e.currentTarget);
+    if (keyChanges && renamed.length) setConfirmingKey(true);
+    else void save();
+  }
+  async function save() {
+    setConfirmingKey(false);
+    if (saving || !name.trim() || !formRef.current) return;
+    const formData = new FormData(formRef.current);
     const submittedStartDate = String(formData.get('startDate') || '');
     const submittedDueDate = String(formData.get('dueDate') || '');
     if (submittedStartDate && submittedDueDate && submittedDueDate < submittedStartDate) {
@@ -90,7 +108,7 @@ export default function ProjectForm({
       setSaving(false);
     }
   }
-  return (
+  const form = (
     <Modal
       title={project ? 'Edit project' : parentId ? 'New subproject' : 'New project'}
       onClose={onClose}
@@ -185,8 +203,14 @@ export default function ProjectForm({
                   setKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
                 }}
                 maxLength={10}
+                aria-describedby={formerKeys.length ? 'project-former-keys' : undefined}
               />
             </label>
+            {formerKeys.length > 0 && (
+              <p id="project-former-keys" className="privacy-hint">
+                Previously {formerKeys.join(', ')}. Old work item identifiers still work.
+              </p>
+            )}
             <label className="project-form-row">
               <span className="project-form-label">Parent</span>
               <Select
@@ -373,5 +397,46 @@ export default function ProjectForm({
         </footer>
       </form>
     </Modal>
+  );
+  return (
+    <>
+      {form}
+      {confirmingKey && (
+        <Modal
+          title={`Change the identifier to ${newKey}?`}
+          className="project-access-dialog"
+          onClose={() => setConfirmingKey(false)}
+        >
+          <div className="project-access-summary">
+            <p>All work items in this project get the new identifier and keep their numbers:</p>
+            <ul className="project-key-examples">
+              {renamed.slice(0, 3).map((item) => (
+                <li key={item.id}>
+                  <code>{item.from}</code>
+                  <ArrowRight size={13} aria-label="becomes" />
+                  <code>{item.to}</code>
+                </li>
+              ))}
+            </ul>
+            <p>
+              Old identifiers still lead to the same work items, and no other project can use{' '}
+              {savedKey.current}.
+            </p>
+          </div>
+          <div className="modal-footer">
+            <button
+              type="button"
+              className="button ghost lg"
+              onClick={() => setConfirmingKey(false)}
+            >
+              Cancel
+            </button>
+            <button type="button" className="button primary lg" onClick={() => void save()}>
+              Change identifier
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
