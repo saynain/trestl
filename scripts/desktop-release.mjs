@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readdir, readFile, mkdir, copyFile, writeFile } from 'node:fs/promises';
 import { basename, resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -137,9 +138,9 @@ export async function configureUpdater(root = '.') {
   const key = (await readFile(join(root, 'src-tauri/updater.pub'), 'utf8')).trim();
   if (config.plugins?.updater?.pubkey !== key)
     throw new Error('Bundler and native updater public keys must agree');
-  let overrides = {};
-  if (process.platform === 'win32')
-    overrides = JSON.parse(await readFile(join(root, 'src-tauri/signing.release.json'), 'utf8'));
+  // Windows signing has settings of its own, when it is configured.
+  const signing = join(root, 'src-tauri/signing.release.json');
+  const overrides = existsSync(signing) ? JSON.parse(await readFile(signing, 'utf8')) : {};
   overrides.bundle = { ...overrides.bundle, createUpdaterArtifacts: true };
   await writeFile(join(root, 'src-tauri/updater.release.json'), JSON.stringify(overrides));
 }

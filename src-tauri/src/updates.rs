@@ -135,7 +135,10 @@ pub async fn check(app: tauri::AppHandle, background: bool) {
         Ok(Some(mut update)) => {
             // The feed can only point to our immutable GitHub release assets.
             if !allowed_download(update.download_url.as_str()) {
-                fail(&app, "The update contains an unexpected download address. Please try again later.");
+                fail(
+                    &app,
+                    "The update contains an unexpected download address. Please try again later.",
+                );
                 return;
             }
             update.timeout = Some(Duration::from_secs(15 * 60));
@@ -149,13 +152,27 @@ pub async fn check(app: tauri::AppHandle, background: bool) {
                 inner.update = Some(update);
                 fresh
             };
-            if background && newly_available { let _ = open(&app, false); }
+            if background && newly_available {
+                let _ = open(&app, false);
+            }
         }
         Ok(None) => change(&app, |inner| {
-            inner.status.phase = "current".into(); inner.status.version = None;
-            inner.status.notes.clear(); inner.update = None;
+            inner.status.phase = "current".into();
+            inner.status.version = None;
+            inner.status.notes.clear();
+            inner.update = None;
         }),
-        Err(_) => fail(&app, "Could not check for updates. Check your connection and try again. Downloads become available when the GitHub release is public."),
+        // GitHub answered, but the latest release has no update feed.
+        Err(tauri_plugin_updater::Error::ReleaseNotFound) => change(&app, |inner| {
+            inner.status.phase = "manual".into();
+            inner.status.version = None;
+            inner.status.notes.clear();
+            inner.update = None;
+        }),
+        Err(_) => fail(
+            &app,
+            "Could not check for updates. Check your connection and try again.",
+        ),
     }
 }
 fn allowed_download(value: &str) -> bool {

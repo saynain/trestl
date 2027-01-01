@@ -34,13 +34,12 @@ See the [user guide](docs/user-guide.md) for the complete workflows.
 
 ## Install the desktop app
 
-The desktop app and its bundled server are aligned to **v0.8.2**. Signed macOS,
-Windows, and Linux release installers are pending signing configuration; they
-are not included in the current web/CLI release. Test installers are available
-from successful **Desktop installers** workflow runs in GitHub Actions; downloading
-workflow artifacts requires a GitHub account. The app includes its runtime and local
-database; no server setup is needed. See the [desktop guide](docs/desktop.md) for
-platform requirements, backups, and checksum verification.
+Download Trestl for macOS, Windows or Linux from the
+[latest release](https://github.com/saynain/trestl/releases/latest). The app includes
+its runtime and local database; no server setup is needed. The installers are not signed
+by Apple or Microsoft yet, so macOS and Windows ask you to allow the app the first time.
+See the [desktop guide](docs/desktop.md#install-and-get-started) for those steps, platform
+requirements, backups, and checksum verification.
 
 ## Install the CLI
 

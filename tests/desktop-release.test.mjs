@@ -9,6 +9,7 @@ import {
   assetNames,
   collectInstallers,
   checksumInstallers,
+  configureUpdater,
   targets,
 } from '../scripts/desktop-release.mjs';
 import { ensureRelease } from '../scripts/ensure-release.mjs';
@@ -106,6 +107,26 @@ test('desktop checksums cover exactly all platforms without colliding with CLI c
     await rm(join(output, 'unexpected.exe'));
     await writeFile(join(output, names[0]), '');
     await assert.rejects(checksumInstallers(root, output), /Empty installer/);
+  });
+});
+test('the update feed can be built with or without Windows signing', async () => {
+  await fixture(async (root) => {
+    const read = async () =>
+      JSON.parse(await readFile(join(root, 'src-tauri/updater.release.json'), 'utf8'));
+    await writeFile(
+      join(root, 'src-tauri/tauri.conf.json'),
+      JSON.stringify({ version: '0.4.0', plugins: { updater: { pubkey: 'key' } } }),
+    );
+    await writeFile(join(root, 'src-tauri/updater.pub'), 'key\n');
+    await configureUpdater(root);
+    assert.deepEqual(await read(), { bundle: { createUpdaterArtifacts: true } });
+    const windows = { signCommand: { cmd: 'pwsh' } };
+    await writeFile(
+      join(root, 'src-tauri/signing.release.json'),
+      JSON.stringify({ bundle: { windows } }),
+    );
+    await configureUpdater(root);
+    assert.deepEqual(await read(), { bundle: { windows, createUpdaterArtifacts: true } });
   });
 });
 test('CLI and desktop release creation tolerate a concurrent creator without editing a release', () => {

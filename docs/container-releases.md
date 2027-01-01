@@ -97,8 +97,8 @@ See [Harbor replication endpoints](https://goharbor.io/docs/main/administration/
 and [replication rules](https://goharbor.io/docs/main/administration/configuring-replication/create-replication-rules/).
 
 The same release tag publishes the CLI to GitHub Releases.
-[Desktop installers](desktop.md) publish from that tag when signing is configured;
-otherwise desktop publication is explicitly pending while the image and CLI ship.
+[Desktop installers](desktop.md#release-v082) join that release when all four
+platforms are built and tested.
 
 ## Version information in Administration
 

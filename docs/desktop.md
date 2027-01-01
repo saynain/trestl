@@ -9,20 +9,28 @@ remote repository and documentation integrations still need a connection.
 ## Install and get started
 
 The desktop app and bundled server use **v0.8.2**, matching the web app and CLI.
-Signed installers for this release are **pending signing configuration** and are
-not included in its web/CLI downloads. The **Desktop installers** workflow
-provides test artifacts from successful pull-request or branch workflow runs.
-These are not signed release installers and do not provide a published updater feed.
-
-Once signing is configured, the workflow attaches installers and
-`desktop-SHA256SUMS` to the same [GitHub Release](https://github.com/saynain/trestl/releases)
-as the CLI:
+Download the installer for your computer from the
+[latest release](https://github.com/saynain/trestl/releases/latest). Desktop
+installers start with v0.8.2:
 
 | Platform      | Architecture                             | Installer                      |
 | ------------- | ---------------------------------------- | ------------------------------ |
 | macOS 12+     | Apple Silicon and Intel, separate builds | `.dmg` containing `Trestl.app` |
 | Windows 10/11 | x64                                      | NSIS `.exe` or `.msi`          |
 | Linux         | x64                                      | `.AppImage`, `.deb`, `.rpm`    |
+
+The installers are not signed by Apple or Microsoft yet, so the system stops the app
+the first time:
+
+- **macOS:** move Trestl to Applications and open it. macOS says it could not verify the
+  app. Choose **Done**, open **System Settings → Privacy & Security**, and choose
+  **Open Anyway** next to Trestl.
+- **Windows:** if SmartScreen appears, choose **More info → Run anyway**.
+- **Linux:** make the AppImage executable, or install the package, for example with
+  `sudo apt install ./trestl-desktop-<version>-x86_64-unknown-linux-gnu.deb`.
+
+To check a download first, compare it with `desktop-SHA256SUMS` from the same release;
+see [checksums](#verify-a-download).
 
 Windows installers include an offline WebView2 installer. Linux packages use the
 system WebKitGTK 4.1 runtime. AppImages may need FUSE or the distribution's
@@ -89,7 +97,12 @@ logout` only removes the CLI's saved copy.
 ## Updates
 
 The footer of the **Check for Updates…** window shows the installed version, even when
-the release feed is unavailable. On macOS, **Trestl → About Trestl** shows it too. Development builds can share a version number:
+the release feed is unavailable. On macOS, **Trestl → About Trestl** shows it too.
+
+Updates install themselves from releases that include an update feed, `latest.json`.
+v0.8.2 has none yet. When the latest release has no feed, **Check for Updates…** opens
+the downloads on GitHub instead: quit Trestl and install the newer version over the old
+one. Your data stays in the data folder. Development builds can share a version number:
 replacing a local `0.8.2` build with a newer `0.8.2` build requires a manual
 installation because the updater only offers higher versions.
 
@@ -121,7 +134,7 @@ verify the automatic restart reports the newer version with the task and
 `app-secret` preserved. Also verify a modified download is rejected and an
 unsaved draft prevents installation. Repeat the check after upgrading to ensure
 the same version is not offered again. Local feed testing does not replace
-testing signed/notarized installers and public GitHub downloads on each platform.
+testing the published installers and public GitHub downloads on each platform.
 
 ## Local data and backups
 
@@ -184,8 +197,7 @@ installed applications do not. Generated runtime/resources live in ignored
 
 Merge the tested release into `main` before tagging. The app, CLI, and desktop
 share one version and release tag, which must point to a commit already in
-main's history. Desktop publication can follow the web/CLI release after the
-required signing configuration is available.
+main's history.
 
 Before tagging, run `pnpm desktop:version`. The root package, CLI package,
 Tauri config, Cargo manifest, and Cargo lockfile must all say `0.8.2`. The workflow
@@ -202,34 +214,39 @@ tests its shipped runtime and resources. Each runner then installs the finished
 package as a user would, opens the app, and fails unless its window loads the
 workspace: the `.dmg` on both Macs, the NSIS setup on Windows, and the `.deb` and
 `.AppImage` on Linux. Screenshots are kept as `desktop-window-<target>` workflow
-artifacts. Release builds verify the signatures of
-that extracted application and runtime.
+artifacts. When Windows signing is configured, release builds also verify the
+signatures of that extracted application and runtime.
 
 The seven installers are named
 `trestl-desktop-0.8.2-<target-triple>.<extension>`. The publishing job validates the
-complete set, verifies updater signatures with the same Minisign verifier used
-by Tauri, calculates SHA-256 checksums, and attaches the files to the shared
-GitHub Release. It uploads `latest.json` last, after every referenced artifact.
-The feed includes separate Windows MSI and NSIS entries and both Mac architectures. `desktop-SHA256SUMS` is separate from the CLI's `SHA256SUMS`.
+complete set, calculates SHA-256 checksums, and attaches the files to the shared
+GitHub Release. With the updater key it also verifies the updater signatures, with
+the same Minisign verifier used by Tauri, and uploads `latest.json` last, after every
+referenced artifact. The feed includes separate Windows MSI and NSIS entries and both
+Mac architectures. `desktop-SHA256SUMS` is separate from the CLI's `SHA256SUMS`.
 The CLI and desktop jobs can finish in either order without racing release
 creation. Installers are never silently overwritten. For a partial upload, inspect
 existing assets before retrying; do not move published tags or replace downloads
 with a different build under the same version.
 
-After downloading the installers and checksum file, verify with
-`shasum -a 256 -c desktop-SHA256SUMS` on macOS or
-`sha256sum -c desktop-SHA256SUMS` on Linux (download all listed files for a full
-manifest check). On Windows, compare
+### Verify a download
+
+Put the installer and `desktop-SHA256SUMS` in the same folder. On Linux, run
+`sha256sum --ignore-missing -c desktop-SHA256SUMS`. On macOS, compare
+`shasum -a 256 <installer>` with its line in the file. On Windows, compare
 `Get-FileHash .\trestl-desktop-0.8.2-x86_64-pc-windows-msvc.exe -Algorithm SHA256`
 with the matching line in the checksum file.
 
 ## Signing setup
 
-PR and branch workflow builds need no signing credentials. **Tagged releases
-never publish unsigned desktop installers.** If required signing settings are
-missing, the workflow reports desktop publication as pending and skips native
-release builds and uploads. Invalid configured credentials still fail the build.
-Configure these repository secrets before publishing desktop installers:
+Signing is optional, and each kind is separate. Without the Apple settings the macOS
+apps get an ad-hoc signature: it identifies nobody, but it seals the app, so macOS
+offers **Open Anyway** instead of calling the app damaged. Without the Azure settings
+the Windows installers are unsigned. Without the [updater key](#updater-signing-key)
+the release has no update feed. The workflow summary of a release says which of these
+apply. Settings that are only partly filled in, or invalid, fail the build.
+
+Configure these repository secrets to sign the installers:
 
 | Secret                       | Purpose                                               |
 | ---------------------------- | ----------------------------------------------------- |
@@ -260,10 +277,8 @@ and Gatekeeper assessment. See
 Credentials are never committed to the repository and signing runs only on
 trusted version tags, not pull requests.
 
-After configuring the signing settings and the existing updater private key,
-rerun **Desktop installers** for the immutable `v0.8.2` tag. Do not move the tag,
-replace existing release assets, or generate a new updater key. Verify all
-installers, checksums, and `latest.json` before marking desktop downloads available.
+New signing settings apply from the next version. Do not move a tag or replace the
+installers of a published release, and do not generate a new updater key.
 
 ## Updater signing key
 

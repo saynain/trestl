@@ -18,7 +18,9 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     outputs:
-      signing_ready: ${{ steps.signing.outputs.ready }}
+      apple: ${{ steps.signing.outputs.apple }}
+      windows: ${{ steps.signing.outputs.windows }}
+      updates: ${{ steps.signing.outputs.updates }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,7 +38,9 @@ jobs:
         run: |
           git merge-base --is-ancestor HEAD origin/main
           node scripts/desktop-release.mjs verify "$RELEASE_TAG"
-      - name: Check desktop release signing readiness
+      # Nothing here is required. Without a certificate the installers are published unsigned, and
+      # without the updater key the release has no update feed. Half a configuration is a mistake.
+      - name: See which signing is configured
         id: signing
         if: github.ref_type == 'tag'
         env:
@@ -54,31 +58,35 @@ jobs:
           AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
-          missing=()
-          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET AZURE_TENANT_ID AZURE_SIGNING_ENDPOINT AZURE_SIGNING_ACCOUNT AZURE_SIGNING_PROFILE TAURI_SIGNING_PRIVATE_KEY; do
-            if [[ -z "${!name}" ]]; then missing+=("$name"); fi
-          done
-          if (( ${#missing[@]} )); then
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-            echo '::notice::Desktop publication is pending signing configuration. No desktop release artifacts will be published.'
-            {
-              echo '### Desktop publication pending'
-              echo 'The app version is aligned, but signed installers and the updater feed are not published.'
-              printf -- '- Missing signing setting: `%s`\n' "${missing[@]}"
-              echo 'Configure the existing signing credentials and rerun this workflow on the same immutable release tag.'
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
-          fi
+          configured() {
+            local output=$1 without=$2 missing=() name
+            shift 2
+            for name in "$@"; do if [[ -z "${!name}" ]]; then missing+=("$name"); fi; done
+            if (( ${#missing[@]} == 0 )); then
+              echo "$output=true" >> "$GITHUB_OUTPUT"
+            elif (( ${#missing[@]} == $# )); then
+              echo "$output=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::$without"
+              echo "- $without" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error::Signing for $output is only partly configured. Missing: ${missing[*]}"
+              exit 1
+            fi
+          }
+          configured apple 'The macOS apps are not signed by Apple. People allow them in System Settings the first time.' \
+            APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          configured windows 'The Windows installers are not signed. SmartScreen warns people the first time.' \
+            AZURE_CLIENT_ID AZURE_CLIENT_SECRET AZURE_TENANT_ID AZURE_SIGNING_ENDPOINT AZURE_SIGNING_ACCOUNT AZURE_SIGNING_PROFILE
+          configured updates 'This release has no update feed. People download newer versions themselves.' \
+            TAURI_SIGNING_PRIVATE_KEY
 
   release-checks:
     needs: verify
-    if: github.ref_type == 'tag' && needs.verify.outputs.signing_ready == 'true'
+    if: github.ref_type == 'tag'
     uses: ./.github/workflows/ci.yml
 
   desktop:
     needs: verify
-    if: github.ref_type != 'tag' || needs.verify.outputs.signing_ready == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -124,22 +132,13 @@ jobs:
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
-      - name: Configure macOS release signing
-        if: github.ref_type == 'tag' && runner.os == 'macOS'
+      - name: Check the macOS signing identity
+        if: needs.verify.outputs.apple == 'true' && runner.os == 'macOS'
         env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
-            if [[ -z "${!name}" ]]; then echo "::error::Missing release signing secret: $name"; exit 1; fi
-          done
-          [[ "$APPLE_SIGNING_IDENTITY" == "Developer ID Application:"* ]]
+        run: '[[ "$APPLE_SIGNING_IDENTITY" == "Developer ID Application:"* ]]'
       - name: Configure Windows release signing
-        if: github.ref_type == 'tag' && runner.os == 'Windows'
+        if: needs.verify.outputs.windows == 'true' && runner.os == 'Windows'
         shell: pwsh
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -157,12 +156,8 @@ jobs:
           $script = Join-Path $env:GITHUB_WORKSPACE 'scripts/sign-desktop-windows.ps1'
           @{ bundle = @{ windows = @{ signCommand = @{ cmd = 'pwsh'; args = @('-NoProfile', '-File', $script, '%1') } } } } | ConvertTo-Json -Depth 6 | Set-Content src-tauri/signing.release.json
       - name: Configure signed updater artifacts
-        if: github.ref_type == 'tag'
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then echo '::error::Missing TAURI_SIGNING_PRIVATE_KEY'; exit 1; fi
-          node scripts/desktop-release.mjs configure-updater
+        if: needs.verify.outputs.updates == 'true'
+        run: node scripts/desktop-release.mjs configure-updater
       - name: Build test installers
         if: github.ref_type != 'tag'
         env:
@@ -185,7 +180,20 @@ jobs:
           AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
           AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
           AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
-        run: pnpm desktop:build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config src-tauri/updater.release.json -- --locked
+        run: |
+          # Tauri would try to sign with a setting that is there but empty.
+          for name in "${!APPLE_@}" TAURI_SIGNING_PRIVATE_KEY; do
+            if [[ -z "${!name}" ]]; then unset "$name"; fi
+          done
+          # Without a certificate, a local signature still seals the macOS app. An unsealed one
+          # is reported as damaged, and people cannot open it at all.
+          export APPLE_SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:--}"
+          config=()
+          for file in signing updater; do
+            # The updater's settings include those for signing on Windows.
+            if [[ -f "src-tauri/$file.release.json" ]]; then config=(--config "src-tauri/$file.release.json"); fi
+          done
+          pnpm desktop:build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} "${config[@]}" -- --locked
       - name: Verify macOS bundle integrity
         if: runner.os == 'macOS'
         run: |
@@ -193,7 +201,7 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --verify --strict --verbose=2 "$app/Contents/MacOS/trestl-node"
       - name: Verify macOS notarization
-        if: github.ref_type == 'tag' && runner.os == 'macOS'
+        if: needs.verify.outputs.apple == 'true' && runner.os == 'macOS'
         run: |
           app="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Trestl.app"
           xcrun stapler validate "$app"
@@ -207,10 +215,10 @@ jobs:
       - name: Collect installers
         run: |
           args=()
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then args+=(--updates); fi
+          if [[ '${{ needs.verify.outputs.updates }}' == true ]]; then args+=(--updates); fi
           node scripts/desktop-release.mjs collect ${{ matrix.target }} "${args[@]}"
       - name: Verify Windows signatures
-        if: github.ref_type == 'tag' && runner.os == 'Windows'
+        if: needs.verify.outputs.windows == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
           $files = @(Get-ChildItem dist/desktop-release -File | Where-Object { $_.Extension -in @('.exe', '.msi') })
@@ -222,7 +230,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         env:
-          VERIFY_SIGNATURE: ${{ github.ref_type == 'tag' }}
+          VERIFY_SIGNATURE: ${{ needs.verify.outputs.windows == 'true' }}
         run: |
           $msi = (Get-ChildItem dist/desktop-release -Filter '*.msi').FullName
           $destination = Join-Path $env:RUNNER_TEMP 'trestl-msi-payload'
@@ -288,7 +296,7 @@ jobs:
           retention-days: ${{ github.event_name == 'pull_request' && 1 || 14 }}
 
   publish:
-    if: github.ref_type == 'tag' && needs.verify.outputs.signing_ready == 'true'
+    if: github.ref_type == 'tag'
     needs: [verify, release-checks, desktop]
     runs-on: ubuntu-latest
     permissions:
@@ -309,11 +317,16 @@ jobs:
       - name: Validate complete release and checksum installers
         env:
           RELEASE_TAG: ${{ github.ref_name }}
+          UPDATES: ${{ needs.verify.outputs.updates }}
         run: |
           node scripts/desktop-release.mjs verify "$RELEASE_TAG"
-          node scripts/desktop-release.mjs verify-signatures dist/desktop-release
-          node scripts/desktop-release.mjs manifest dist/desktop-release
-          node scripts/desktop-release.mjs checksums dist/desktop-release --updates
+          args=()
+          if [[ "$UPDATES" == true ]]; then
+            node scripts/desktop-release.mjs verify-signatures dist/desktop-release
+            node scripts/desktop-release.mjs manifest dist/desktop-release
+            args+=(--updates)
+          fi
+          node scripts/desktop-release.mjs checksums dist/desktop-release "${args[@]}"
           (cd dist/desktop-release && sha256sum -c desktop-SHA256SUMS)
       - name: Attach installers to the shared GitHub Release
         env:
@@ -329,4 +342,6 @@ jobs:
           done
           gh release upload "$RELEASE_TAG" "${files[@]}"
           # Make the feed visible only after every referenced download is uploaded.
-          gh release upload "$RELEASE_TAG" dist/desktop-release/latest.json
+          if [[ -f dist/desktop-release/latest.json ]]; then
+            gh release upload "$RELEASE_TAG" dist/desktop-release/latest.json
+          fi
