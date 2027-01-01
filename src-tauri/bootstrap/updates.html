@@ -4,14 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Trestl Updates</title>
+    <link rel="stylesheet" href="window.css" />
     <link rel="stylesheet" href="updates.css" />
+    <script src="window.js" defer></script>
     <script src="updates.js" defer></script>
   </head>
-  <body>
+  <body data-window="updates">
     <div class="drag" data-tauri-drag-region aria-hidden="true"></div>
     <main>
-      <img class="app-icon" src="app-icon.svg" alt="" width="52" height="52" />
-      <p class="eyebrow">TRESTL</p>
+      <img src="app-icon.svg" alt="" width="52" height="52" />
       <h1 id="title">Software updates</h1>
       <p id="description" class="description" aria-live="polite">Checking for a newer version…</p>
       <section id="notes-section" hidden>

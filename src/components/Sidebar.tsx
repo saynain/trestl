@@ -18,6 +18,7 @@ import {
   PanelLeftClose,
   Plug,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Shapes,
@@ -32,6 +33,7 @@ import { favoriteEntries } from '../lib/navigation';
 import { openProject, readProjectHistory } from '../lib/project-picker';
 import { projectSection, workTab, type ProjectSection } from '../lib/project-sections';
 import { formatShortcut, shortcuts } from '../lib/shortcuts';
+import { windowAction, windowFrame } from '../lib/desktop-window';
 import AgentStrip from './AgentStrip';
 import { FavoritesDialog } from './Favorites';
 import { Avatar, Brand, ProjectIcon } from './ui';
@@ -459,6 +461,31 @@ export default function Sidebar({
                   Keyboard shortcuts
                   <kbd>?</kbd>
                 </button>
+                {['page', 'compositor'].includes(windowFrame() ?? '') && (
+                  <>
+                    <div className="menu-separator" role="separator" />
+                    <button
+                      className="menu-item"
+                      onClick={() => {
+                        setAccountMenu(false);
+                        void windowAction('updates');
+                      }}
+                    >
+                      <RefreshCw size={15} />
+                      Check for updates…
+                    </button>
+                    <button
+                      className="menu-item"
+                      onClick={() => {
+                        setAccountMenu(false);
+                        void windowAction('data');
+                      }}
+                    >
+                      <FolderOpen size={15} />
+                      Open data folder
+                    </button>
+                  </>
+                )}
                 <div className="menu-separator" role="separator" />
                 <button className="menu-item" disabled={signingOut} onClick={() => void signOut()}>
                   <LogOut size={15} />

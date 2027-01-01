@@ -32,8 +32,10 @@ test('desktop gateway protects assets and APIs, rejects foreign hosts/origins, a
     403,
   );
   const launch = await request(`/__desktop/launch?token=${token}`);
-  assert.equal(launch.statusCode, 302);
-  assert.equal(launch.headers.location, '/');
+  // Not a redirect: after the bundled start page that would be a cross-site request, which
+  // the webview sends without the strict cookie.
+  assert.equal(launch.statusCode, 200);
+  assert.match(launch.body, /<meta http-equiv="refresh" content="0;url=\/">/);
   assert.equal(launch.headers['referrer-policy'], 'no-referrer');
   assert.ok(
     launch.headers['content-security-policy']?.includes(`connect-src 'self' ws://${host};`),

@@ -69,6 +69,24 @@ test('release collection rejects missing or duplicate installers and preserves b
     await assert.rejects(collectInstallers(root, target, output), /found 2/);
   });
 });
+test('release collection leaves out the tools that build an AppImage', async () => {
+  await fixture(async (root) => {
+    const target = 'x86_64-unknown-linux-gnu';
+    const bundle = join(root, 'src-tauri/target', target, 'release/bundle');
+    await mkdir(bundle, { recursive: true });
+    for (const tool of ['linuxdeploy', 'linuxdeploy-plugin-appimage'])
+      await writeFile(join(bundle, `${tool}-x86_64.AppImage`), 'tool');
+    for (const extension of ['deb', 'rpm'])
+      await writeFile(join(bundle, `Trestl.${extension}`), extension);
+    const output = join(root, 'output');
+    await assert.rejects(collectInstallers(root, target, output), /AppImage installer, found 0/);
+    await writeFile(join(bundle, 'Trestl.AppImage'), 'application');
+    const files = await collectInstallers(root, target, output);
+    assert.equal(await readFile(join(output, files[0]), 'utf8'), 'application');
+    await writeFile(join(bundle, 'Trestl_old.AppImage'), 'old');
+    await assert.rejects(collectInstallers(root, target, output), /AppImage installer, found 2/);
+  });
+});
 test('desktop checksums cover exactly all platforms without colliding with CLI checksums', async () => {
   await fixture(async (root) => {
     const output = join(root, 'output');

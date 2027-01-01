@@ -1,0 +1,55 @@
+/* Shown while the local database starts. A quick start shows only the window's own colour. */
+main {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding-bottom: 6vh;
+  animation: appear 240ms ease-out 350ms both;
+}
+.mark {
+  fill: #c45532;
+}
+p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+#stopped {
+  max-width: 420px;
+  text-align: center;
+}
+h1 {
+  margin: 0 0 12px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+  letter-spacing: -0.02em;
+}
+#stopped p {
+  line-height: 1.55;
+}
+#reason {
+  margin-bottom: 8px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.actions {
+  justify-content: center;
+  margin-top: 24px;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  main {
+    animation-duration: 1ms;
+  }
+}

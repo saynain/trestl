@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { onMenuAction } from './desktop-window';
 import {
   ShortcutMatcher,
   shortcuts,
@@ -121,6 +122,15 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
         if (available.get(result.id)?.() !== false) event.preventDefault();
       } else reset();
     };
+    // The macOS menu bar runs the workspace's own actions. An open dialog or the canvas editor
+    // may hold unsaved work, so it blocks them as it blocks their keys.
+    const stopMenu = onMenuAction((action) => {
+      if (document.querySelector('.canvas-editor, [role="dialog"]')) return;
+      for (const get of scopes.current.values()) {
+        const scope = get();
+        if (scope.name === 'global' && scope.enabled) scope.actions[action]?.();
+      }
+    });
     window.addEventListener('keydown', handle);
     window.addEventListener('blur', reset);
     document.addEventListener('pointerdown', reset, true);
@@ -128,6 +138,7 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
     window.addEventListener('hashchange', reset);
     return () => {
       reset();
+      stopMenu();
       window.removeEventListener('keydown', handle);
       window.removeEventListener('blur', reset);
       document.removeEventListener('pointerdown', reset, true);

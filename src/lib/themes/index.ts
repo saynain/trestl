@@ -1,4 +1,5 @@
 import type { User } from '../../../shared/types';
+import { rememberWindowLook } from '../desktop-window';
 import { readTheme } from '../preferences';
 import {
   BUILT_IN_THEMES,
@@ -179,6 +180,7 @@ export function watchAppearance(user: Profile, onChange?: (preferences: ThemePre
   let current = readAppearance(user);
   const apply = () => {
     applyAppearance(current);
+    rememberWindowLook();
     onChange?.(current);
   };
   const media = window.matchMedia('(prefers-color-scheme: dark)');

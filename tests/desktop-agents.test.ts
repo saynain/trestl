@@ -29,7 +29,7 @@ test('desktop service: a local CLI signs in through the app window, then agents 
     url: `/__desktop/launch?token=${desktopToken}`,
     headers: { host },
   });
-  assert.equal(launch.statusCode, 302);
+  assert.equal(launch.statusCode, 200);
   const desktopCookie = `trestl_desktop=${launch.cookies[0].value}`;
   const setup = await window(
     'POST',

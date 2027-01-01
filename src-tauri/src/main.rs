@@ -1,18 +1,24 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod chrome;
+mod menu;
 mod updates;
 
 use std::{
     io::{BufRead, BufReader, Write},
+    path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::{mpsc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Mutex, OnceLock,
+    },
     time::{Duration, Instant},
 };
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
-    webview::{DownloadEvent, NewWindowResponse},
-    Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
+    webview::{DownloadEvent, NewWindowResponse, PageLoadEvent},
+    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
+use tauri_plugin_window_state::StateFlags;
 
 struct Service(Mutex<Option<Child>>);
 impl Service {
@@ -73,6 +79,17 @@ impl Drop for Service {
     }
 }
 
+/// Where the database, its key and the log are.
+struct DataFolder(PathBuf);
+pub fn open_data_folder(app: &AppHandle) {
+    let _ = open::that_detached(&app.state::<DataFolder>().0);
+}
+
+/// A page that ships inside the application, never one from the network.
+pub fn bundled(url: &tauri::Url) -> bool {
+    url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
+}
+
 fn external(url: &tauri::Url) {
     if matches!(url.scheme(), "https" | "http" | "mailto") {
         let _ = open::that_detached(url.as_str());
@@ -101,9 +118,103 @@ fn show_cli_login(app: &tauri::AppHandle) {
     });
 }
 
-fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+type Failure = Box<dyn std::error::Error + Send + Sync>;
+
+/// The pages of the main window: the bundled start page, and the workspace once it is there.
+#[derive(Default)]
+struct Pages {
+    start: OnceLock<tauri::Url>,
+    workspace: OnceLock<String>,
+    stopped: AtomicBool,
+}
+impl Pages {
+    /// Only the start page shows until the workspace is there. Going back in the history never
+    /// leads to it again, unless it has to say that Trestl has stopped.
+    fn shows(&self, url: &tauri::Url) -> bool {
+        if bundled(url) {
+            return self.workspace.get().is_none() || self.stopped.load(Ordering::Relaxed);
+        }
+        self.is_workspace(url)
+    }
+    fn is_workspace(&self, url: &tauri::Url) -> bool {
+        self.workspace
+            .get()
+            .is_some_and(|origin| url.origin().ascii_serialization() == *origin)
+    }
+}
+
+/// The window comes first, in the colours of the last time, and says that the workspace is
+/// opening. The database can need a few seconds, which used to look like nothing happened.
+fn start(app: &mut tauri::App) -> Result<(), Failure> {
     let data = app.path().app_data_dir()?;
     std::fs::create_dir_all(&data)?;
+    app.manage(chrome::Appearance::load(data.join("appearance.json")));
+    app.manage(DataFolder(data.clone()));
+    let handle = app.handle().clone();
+    // Windows and Linux keep these commands in the page; a menu bar would be a second header.
+    if cfg!(target_os = "macos") {
+        app.set_menu(menu::build(&handle)?)?;
+        app.on_menu_event(|app, event| menu::chosen(app, event.id().as_ref()));
+    }
+    app.manage(Pages::default());
+    open_window(&handle)?;
+    let log = data.join("desktop.log");
+    let launched = spawn_service(&handle, data)?;
+    std::thread::spawn(move || {
+        let opened = launch_address(&launched).and_then(|url| {
+            allow_workspace(&handle, &url)?;
+            let _ = handle
+                .state::<Pages>()
+                .workspace
+                .set(url.origin().ascii_serialization());
+            let window = handle
+                .get_webview_window("main")
+                .ok_or("The window was closed")?;
+            window.navigate(url)?;
+            Ok(())
+        });
+        match opened {
+            Ok(()) => watch_service(handle),
+            // Somebody closed the window before the workspace was there: that is a normal end.
+            Err(_) if handle.get_webview_window("main").is_none() => {}
+            Err(error) => {
+                let reason = last_line(&log).unwrap_or_else(|| error.to_string());
+                show_stopped(&handle, "start", &reason);
+            }
+        }
+    });
+    Ok(())
+}
+
+/// What the service said last before it ended, such as that another copy of Trestl is open.
+fn last_line(log: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(log).ok()?;
+    let line = text.lines().map(str::trim).rfind(|line| !line.is_empty())?;
+    Some(line.chars().take(300).collect())
+}
+
+/// Say on the start page that Trestl has stopped, and why. A system dialog would need a helper
+/// program on Linux, and many desktops do not have it.
+fn show_stopped(app: &AppHandle, when: &str, reason: &str) {
+    let pages = app.state::<Pages>();
+    let (Some(window), Some(start)) = (app.get_webview_window("main"), pages.start.get()) else {
+        return app.exit(1);
+    };
+    pages.stopped.store(true, Ordering::Relaxed);
+    let mut page = start.clone();
+    page.query_pairs_mut()
+        .append_pair("stopped", when)
+        .append_pair("reason", reason);
+    if window.navigate(page).is_err() {
+        app.exit(1);
+    }
+}
+
+/// Start the bundled server. Its first line of output is the address to open.
+fn spawn_service(
+    app: &AppHandle,
+    data: PathBuf,
+) -> Result<mpsc::Receiver<std::io::Result<String>>, Failure> {
     let resources = app.path().resource_dir()?.join("resources");
     // Tauri places externalBin beside the application executable on all desktop targets.
     let executable = std::env::current_exe()?
@@ -162,8 +273,9 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         "{}",
         serde_json::json!({"dataDir": data, "resources": resources})
     )?;
+    app.manage(service);
     let (tx, rx) = mpsc::channel();
-    let shell = app.handle().clone();
+    let shell = app.clone();
     std::thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
         let mut line = String::new();
@@ -183,8 +295,17 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
-    let line = rx.recv_timeout(Duration::from_secs(90))??;
-    let ready: serde_json::Value = serde_json::from_str(&line)?;
+    Ok(rx)
+}
+
+fn launch_address(
+    launched: &mpsc::Receiver<std::io::Result<String>>,
+) -> Result<tauri::Url, Failure> {
+    let line = launched
+        .recv_timeout(Duration::from_secs(90))
+        .map_err(|_| "The local database did not start in time.")??;
+    let ready: serde_json::Value =
+        serde_json::from_str(&line).map_err(|_| "The local database stopped while starting.")?;
     let url: tauri::Url = ready["url"]
         .as_str()
         .ok_or("Missing desktop launch URL")?
@@ -192,18 +313,22 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if url.scheme() != "http" || url.host_str() != Some("127.0.0.1") || url.port().is_none() {
         return Err("Invalid desktop launch URL".into());
     }
+    Ok(url)
+}
+
+/// What the workspace's page may ask of the window, and only from its exact local origin.
+/// No filesystem, process, network, or shell commands are exposed to web content.
+fn allow_workspace(app: &AppHandle, url: &tauri::Url) -> Result<(), Failure> {
     let origin = url.origin();
-    let popup_origin = origin.clone();
-    // Only this app's exact loopback origin may drag/zoom its own native window.
-    // No filesystem, process, network, or shell commands are exposed to web content.
-    #[cfg(target_os = "macos")]
     app.add_capability(
-        tauri::ipc::CapabilityBuilder::new("native-titlebar")
+        tauri::ipc::CapabilityBuilder::new("window-frame")
             .local(false)
             .window("main")
             .remote(format!("{}/*", origin.ascii_serialization()))
             .permission("core:window:allow-start-dragging")
-            .permission("core:window:allow-internal-toggle-maximize"),
+            .permission("core:window:allow-internal-toggle-maximize")
+            .permission("allow-window-look")
+            .permission("allow-window-action"),
     )?;
     app.add_capability(
         tauri::ipc::CapabilityBuilder::new("workspace-update-preparation")
@@ -223,80 +348,39 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             .permission("allow-update-releases")
             .permission("core:window:allow-start-dragging"),
     )?;
-    app.manage(service);
-    let menu = Menu::with_items(
-        app,
-        &[
-            &Submenu::with_items(
-                app,
-                "Trestl",
-                true,
-                &[
-                    &PredefinedMenuItem::about(app, Some("About Trestl"), None)?,
-                    &MenuItem::with_id(app, "updates", "Check for Updates…", true, None::<&str>)?,
-                    &MenuItem::with_id(app, "data", "Open Data Folder", true, None::<&str>)?,
-                    &PredefinedMenuItem::separator(app)?,
-                    &PredefinedMenuItem::quit(app, Some("Quit Trestl"))?,
-                ],
-            )?,
-            &Submenu::with_items(
-                app,
-                "Edit",
-                true,
-                &[
-                    &PredefinedMenuItem::undo(app, None)?,
-                    &PredefinedMenuItem::redo(app, None)?,
-                    &PredefinedMenuItem::separator(app)?,
-                    &PredefinedMenuItem::cut(app, None)?,
-                    &PredefinedMenuItem::copy(app, None)?,
-                    &PredefinedMenuItem::paste(app, None)?,
-                    &PredefinedMenuItem::select_all(app, None)?,
-                ],
-            )?,
-            &Submenu::with_items(
-                app,
-                "Window",
-                true,
-                &[
-                    &PredefinedMenuItem::minimize(app, None)?,
-                    &PredefinedMenuItem::maximize(app, None)?,
-                    &PredefinedMenuItem::fullscreen(app, None)?,
-                ],
-            )?,
-        ],
+    Ok(())
+}
+
+fn open_window(app: &AppHandle) -> Result<(), Failure> {
+    // The start page has the same buttons: a window must close even when nothing else works.
+    app.add_capability(
+        tauri::ipc::CapabilityBuilder::new("start-page")
+            .window("main")
+            .permission("core:window:allow-start-dragging")
+            .permission("core:window:allow-internal-toggle-maximize")
+            .permission("allow-window-action"),
     )?;
-    app.set_menu(menu)?;
-    app.on_menu_event(move |app, event| {
-        if event.id().as_ref() == "updates" {
-            let _ = updates::open(app, true);
-            let handle = app.clone();
-            tauri::async_runtime::spawn(async move {
-                updates::check(handle, false).await;
-            });
-        }
-        if event.id().as_ref() == "data" {
-            let _ = open::that_detached(&data);
-        }
-    });
-    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url));
+    let (navigated, popped) = (app.clone(), app.clone());
+    let (width, height) = chrome::fitting_size(app, (1320.0, 860.0));
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()));
+    let window = chrome::dress(app, window);
     #[cfg(target_os = "macos")]
+    let window = window.traffic_light_position(tauri::LogicalPosition::new(18.0, 20.0));
     let window = window
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .traffic_light_position(tauri::LogicalPosition::new(18.0, 20.0));
-    window
         .title("Trestl")
-        .inner_size(1320.0, 860.0)
+        .inner_size(width, height)
         .min_inner_size(900.0, 600.0)
         .on_navigation(move |url| {
-            if url.origin() == origin {
-                return true;
+            let pages = navigated.state::<Pages>();
+            let shows = pages.shows(url);
+            if !shows && pages.workspace.get().is_some() && !bundled(url) {
+                external(url);
             }
-            external(url);
-            false
+            shows
         })
         .on_new_window(move |url, _| {
-            if url.origin() != popup_origin {
+            let pages = popped.state::<Pages>();
+            if pages.workspace.get().is_some() && !pages.is_workspace(&url) {
                 external(&url);
             }
             NewWindowResponse::Deny
@@ -321,11 +405,28 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
             true
         })
+        .on_page_load(|window, page| {
+            if page.event() == PageLoadEvent::Finished {
+                chrome::tell_size(&window);
+            }
+        })
         .build()?;
-    let handle = app.handle().clone();
-    std::thread::spawn(move || loop {
+    let _ = app.state::<Pages>().start.set(window.url()?);
+    chrome::follow_system(&window);
+    let resized = window.clone();
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Resized(_)) {
+            chrome::tell_size(&resized);
+        }
+    });
+    Ok(())
+}
+
+/// The workspace cannot go on without its database process.
+fn watch_service(app: AppHandle) {
+    loop {
         std::thread::sleep(Duration::from_secs(1));
-        let state = handle.state::<Service>();
+        let state = app.state::<Service>();
         let mut guard = state.0.lock().unwrap();
         let Some(child) = guard.as_mut() else {
             break;
@@ -333,17 +434,10 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         if let Ok(Some(_)) = child.try_wait() {
             guard.take();
             drop(guard);
-            let dialog_handle = handle.clone();
-            let _ = handle.run_on_main_thread(move || {
-                rfd::MessageDialog::new().set_title("Trestl stopped unexpectedly")
-                    .set_description("The local database process stopped. Restart Trestl to continue. Check desktop.log in the data folder if this happens again.")
-                    .set_level(rfd::MessageLevel::Error).show();
-                dialog_handle.exit(1);
-            });
+            show_stopped(&app, "running", "The local database process stopped.");
             break;
         }
-    });
-    Ok(())
+    }
 }
 
 fn main() {
@@ -351,20 +445,24 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![updates::update_status, updates::update_check,
             updates::update_download, updates::update_install, updates::update_prepared,
-            updates::update_close, updates::update_releases])
+            updates::update_close, updates::update_releases,
+            chrome::window_look, chrome::window_action])
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize(); let _ = window.show(); let _ = window.set_focus();
             }
         }))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Who draws the frame depends on the system and its desktop, not on the last time.
+        .plugin(tauri_plugin_window_state::Builder::default()
+            .with_state_flags(StateFlags::all() - StateFlags::DECORATIONS - StateFlags::VISIBLE)
+            .build())
         .setup(|app| {
             app.manage(updates::Updates::new(app.package_info().version.to_string()));
             if let Err(error) = start(app) {
                 rfd::MessageDialog::new().set_title("Trestl could not start")
                     .set_description(format!("{error}\n\nYour data has been kept. Check desktop.log in the Trestl data folder for details."))
                     .set_level(rfd::MessageLevel::Error).show();
-                return Err(error);
+                return Err(error as Box<dyn std::error::Error>);
             }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -385,4 +483,43 @@ fn main() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_shows_only_trestl() {
+        let url = |value: &str| tauri::Url::parse(value).unwrap();
+        let start = url("tauri://localhost/index.html");
+        let pages = Pages::default();
+        assert!(pages.shows(&start));
+        assert!(pages.shows(&url("http://tauri.localhost/index.html")));
+        assert!(!pages.shows(&url("http://127.0.0.1:4000/")));
+        pages.workspace.set("http://127.0.0.1:4000".into()).unwrap();
+        assert!(pages.shows(&url("http://127.0.0.1:4000/#/home")));
+        for other in [
+            "http://127.0.0.1:4001/",
+            "http://127.0.0.1.evil.test:4000/",
+            "https://127.0.0.1:4000/",
+            "https://example.com/",
+        ] {
+            assert!(!pages.shows(&url(other)), "{other}");
+        }
+        assert!(!pages.shows(&start), "the start page does not come back");
+        pages.stopped.store(true, Ordering::Relaxed);
+        assert!(pages.shows(&start));
+    }
+
+    #[test]
+    fn a_failed_start_repeats_what_the_service_said_last() {
+        let log = std::env::temp_dir().join(format!("trestl-log-{}.log", std::process::id()));
+        assert_eq!(last_line(&log), None);
+        std::fs::write(&log, "one\nThis database is in use.\n\n").unwrap();
+        assert_eq!(last_line(&log).unwrap(), "This database is in use.");
+        std::fs::write(&log, "é".repeat(400)).unwrap();
+        assert_eq!(last_line(&log).unwrap().chars().count(), 300);
+        std::fs::remove_file(&log).unwrap();
+    }
 }

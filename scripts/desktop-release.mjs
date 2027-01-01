@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdir, readFile, mkdir, copyFile, writeFile } from 'node:fs/promises';
-import { resolve, join } from 'node:path';
+import { basename, resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const targets = {
@@ -48,7 +48,10 @@ export async function collectInstallers(root, target, output, updates = false) {
   const files = await filesUnder(join(root, 'src-tauri/target', target, 'release/bundle'));
   await mkdir(output, { recursive: true });
   for (const [index, extension] of targets[target].entries()) {
-    const candidates = files.filter((file) => file.endsWith(`.${extension}`));
+    const candidates = files.filter(
+      // Tauri leaves the tools that build an AppImage beside it, and they are AppImages too.
+      (file) => file.endsWith(`.${extension}`) && !basename(file).startsWith('linuxdeploy'),
+    );
     if (candidates.length !== 1)
       throw new Error(`Expected one ${target} .${extension} installer, found ${candidates.length}`);
     await copyFile(candidates[0], join(output, names[index]));

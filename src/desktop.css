@@ -1,4 +1,9 @@
-/* Native macOS chrome: the content extends behind the real traffic lights. */
+/*
+ * Trestl Desktop. The page runs to the window's top edge on every system (src-tauri/src/chrome.rs):
+ * - overlay: macOS lays its own buttons over the page's top left.
+ * - page: on Windows and floating Linux desktops the page draws the buttons in its top right.
+ * - compositor: a tiling compositor manages the window, and nothing is drawn.
+ */
 .desktop-drag-strip,
 .desktop-sidebar-drag-area {
   display: none;
@@ -60,12 +65,132 @@
 [data-desktop='macos'] .auth-page {
   padding-top: 56px;
 }
-[data-desktop='macos'] [data-tauri-drag-region] {
+[data-desktop] [data-tauri-drag-region] {
   cursor: default;
+}
+/* In full screen macOS takes its buttons away, and nothing has to clear them. */
+[data-desktop='macos'][data-fullscreen] .sidebar {
+  padding-top: 8px;
+}
+[data-desktop='macos'][data-fullscreen] .desktop-sidebar-drag-area {
+  display: none;
+}
+[data-desktop='macos'][data-fullscreen] .zen-mode .topbar,
+[data-desktop='macos'][data-fullscreen] .canvas-editor-header {
+  padding-left: 8px;
+}
+
+/* The page's own frame. Headers that reach the top right leave room for the buttons and share
+   their centre line, so the buttons stay where they are while sheets and editors open. */
+:root[data-frame='page'] {
+  --window-inset: calc(var(--panel-gap) + 1px);
+  --window-controls-width: 110px;
+}
+[data-frame='page'] .window-controls {
+  position: fixed;
+  top: var(--window-inset);
+  right: var(--window-inset);
+  /* Above dialogs: a window can always be moved away and closed. */
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--header-height);
+  padding-right: 8px;
+}
+.window-controls button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  border-radius: var(--radius);
+  color: var(--muted);
+  cursor: default;
+}
+.window-controls button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.window-controls button:active {
+  background: var(--surface-active);
+}
+.window-controls .window-close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+.window-controls .window-close:active {
+  background: #a32115;
+  color: #fff;
+}
+/* A maximized window closes from the very corner of the screen. */
+[data-maximized] .window-close::after {
+  content: '';
+  position: absolute;
+  inset: -17px -17px 0 0;
+}
+[data-frame='page'] .desktop-drag-strip {
+  display: block;
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 105;
+  height: var(--panel-gap);
+}
+[data-frame='page']:has(.auth-page, .loading-screen) .desktop-drag-strip {
+  height: 56px;
+}
+[data-frame='page'] :is(.topbar, .desktop-drag-strip, .canvas-editor-header) {
+  user-select: none;
+  -webkit-user-select: none;
+}
+[data-frame='page'] .topbar {
+  padding-right: var(--window-controls-width);
+}
+[data-frame='page'] .canvas-editor-header,
+[data-frame='page']
+  .modal-overlay
+  > .item-detail-modal:not(.item-detail-centered)
+  > .item-sheet-header {
+  height: calc(var(--header-height) + var(--window-inset));
+  padding-top: var(--window-inset);
+  padding-right: calc(var(--window-controls-width) + var(--window-inset));
+}
+[data-frame='page'] .modal-panel.item-detail-modal:not(.item-detail-centered) {
+  grid-template-rows: calc(var(--header-height) + var(--window-inset)) minmax(0, 1fr);
+}
+/* Closing the sheet and closing the window never sit side by side: the sheet's button moves to
+   its left edge, next to where the sheet came from. */
+[data-frame='page']
+  .item-detail-modal:not(.item-detail-centered)
+  .item-sheet-header
+  > .modal-close {
+  order: -1;
+  margin-left: -8px;
+}
+[data-frame='page']
+  .item-detail-modal:not(.item-detail-centered)
+  .item-sheet-header
+  .item-header-actions::after {
+  content: none;
+}
+[data-frame='page'] .roadmap.is-presenting {
+  padding-top: 60px;
+}
+/* Without a system frame the window would melt into a page of the same colour behind it. */
+[data-frame='page'][data-desktop='linux']:not([data-maximized]) body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  border: 1px solid var(--border-strong);
+  pointer-events: none;
 }
 @media print {
   .desktop-drag-strip,
-  .desktop-sidebar-drag-area {
+  .desktop-sidebar-drag-area,
+  .window-controls,
+  [data-frame='page'] body::after {
     display: none !important;
   }
 }

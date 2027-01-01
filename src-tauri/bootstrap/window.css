@@ -1,0 +1,143 @@
+/* The bundled windows: the same neutral colours as the workspace (src/styles/tokens.css). */
+:root {
+  color-scheme: light;
+  --frame: #f1f2f4;
+  --surface: #ffffff;
+  --hover: #e5e7eb;
+  --border: #e6e8eb;
+  --border-strong: #d5d8dd;
+  --text: #16181d;
+  --muted: #6a707c;
+  --accent: #c2502c;
+  --danger: #cc3b35;
+  --primary: #16181d;
+  --primary-text: #ffffff;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  color: var(--text);
+  background: var(--frame);
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --frame: #0e0f11;
+  --surface: #1a1c20;
+  --hover: #292c33;
+  --border: #23262b;
+  --border-strong: #31353c;
+  --text: #e8eaed;
+  --muted: #878d98;
+  --accent: #e8805a;
+  --danger: #f0746c;
+  --primary: #c9cdd4;
+  --primary-text: #15161a;
+}
+/* The first time, before anybody chose a theme. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --frame: #0e0f11;
+    --surface: #1a1c20;
+    --hover: #292c33;
+    --border: #23262b;
+    --border-strong: #31353c;
+    --text: #e8eaed;
+    --muted: #878d98;
+    --accent: #e8805a;
+    --danger: #f0746c;
+    --primary: #c9cdd4;
+    --primary-text: #15161a;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.drag {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 52px;
+}
+.window-controls {
+  position: fixed;
+  top: 9px;
+  right: 17px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 44px;
+}
+.window-controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+.window-controls button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.window-controls .window-close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+/* Without a system frame the window would melt into what is behind it. */
+[data-outlined] body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  border: 1px solid var(--border-strong);
+  pointer-events: none;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+}
+.actions button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: default;
+}
+.actions button:hover:enabled {
+  background: var(--hover);
+}
+.actions button.primary {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-text);
+}
+.actions button.primary:hover:enabled {
+  background: color-mix(in srgb, var(--primary) 86%, var(--frame));
+}
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+button:disabled {
+  opacity: 0.5;
+}
+[hidden] {
+  display: none !important;
+}

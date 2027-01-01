@@ -115,7 +115,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf rpm
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf rpm xvfb imagemagick
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test:desktop
@@ -240,6 +240,43 @@ jobs:
           }
           pnpm test:desktop-package
           if ($LASTEXITCODE -ne 0) { throw 'Packaged Windows runtime smoke test failed' }
+      # The steps above test the bundled service. These install Trestl as people do and open its
+      # window on the webview of each system.
+      - name: Install and open the macOS app
+        if: runner.os == 'macOS'
+        run: |
+          volume=$(mktemp -d)
+          hdiutil attach dist/desktop-release/*.dmg -nobrowse -readonly -mountpoint "$volume"
+          cp -R "$volume/Trestl.app" /Applications/
+          hdiutil detach "$volume"
+          node scripts/test-desktop-launch.mjs /Applications/Trestl.app/Contents/MacOS/trestl-desktop dist/desktop-window/${{ matrix.target }}.png
+      - name: Install and open the Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist/desktop-release -Filter '*.exe').FullName
+          $result = Start-Process $setup -Wait -PassThru -ArgumentList '/S'
+          if ($result.ExitCode -ne 0) { throw "Setup failed: $($result.ExitCode)" }
+          node scripts/test-desktop-launch.mjs "$env:LOCALAPPDATA\Trestl\trestl-desktop.exe" dist/desktop-window/${{ matrix.target }}.png
+          if ($LASTEXITCODE -ne 0) { throw 'The installed app did not open the workspace' }
+      - name: Install and open the Linux app
+        if: runner.os == 'Linux'
+        env:
+          # The runner has no FUSE for AppImages.
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          sudo apt-get install -y ./dist/desktop-release/*.deb
+          screen=(xvfb-run -a -s '-screen 0 1440x940x24' dbus-run-session --)
+          "${screen[@]}" node scripts/test-desktop-launch.mjs /usr/bin/trestl-desktop dist/desktop-window/${{ matrix.target }}-deb.png
+          "${screen[@]}" node scripts/test-desktop-launch.mjs dist/desktop-release/*.AppImage dist/desktop-window/${{ matrix.target }}-appimage.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        continue-on-error: true
+        with:
+          name: desktop-window-${{ matrix.target }}
+          if-no-files-found: ignore
+          path: dist/desktop-window/*
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 14 }}
       - uses: actions/upload-artifact@v7
         # PR installers aid inspection, but upload quota must not invalidate
         # successful build, integrity and runtime checks. Release uploads stay required.

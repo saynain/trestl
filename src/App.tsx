@@ -28,6 +28,7 @@ import {
   saveProjectHistory,
 } from './lib/project-picker';
 import { applyBootstrapItems } from './lib/bootstrap';
+import { dragRegion, rememberedDark } from './lib/desktop-window';
 import {
   Activity,
   Archive,
@@ -177,9 +178,11 @@ export default function App() {
   useEffect(() => {
     if (data?.user) return watchAppearance(data.user);
     // Signed out (sign-in, setup, loading): follow the system scheme with the default palette.
+    // The desktop app keeps the scheme it closed with, so its window never changes while it loads.
     const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const apply = () =>
-      applyAppearance({ mode: 'system', light: 'trestl', dark: 'trestl', custom: [] });
+    const dark = rememberedDark();
+    const mode = dark === undefined ? 'system' : dark ? 'dark' : 'light';
+    const apply = () => applyAppearance({ mode, light: 'trestl', dark: 'trestl', custom: [] });
     apply();
     media.addEventListener('change', apply);
     return () => media.removeEventListener('change', apply);
@@ -670,9 +673,7 @@ export default function App() {
         <main className="main-area">
           <header
             className={`topbar ${route.page === 'projects' ? 'has-text-switch' : ''}`}
-            data-tauri-drag-region={
-              import.meta.env.VITE_TRESTL_DESKTOP_PLATFORM === 'darwin' ? 'deep' : undefined
-            }
+            data-tauri-drag-region={dragRegion()}
           >
             <button
               className="icon-button sidebar-toggle"

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, open, readFile, unlink, writeFile } from 'node:fs/promises';
+import type { IncomingMessage } from 'node:http';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import fastifyStatic from '@fastify/static';
@@ -137,6 +138,15 @@ async function main() {
       origin = await app.listen({ host: '127.0.0.1', port: 0 });
     }
     await writeFile(portPath, new URL(origin).port, { mode: 0o600 });
+    // One line in desktop.log tells a window that never showed the workspace from one that did
+    // (scripts/test-desktop-launch.mjs). Only the signed-in page sends a cookie.
+    const { server } = app;
+    const firstRequest = (request: IncomingMessage) => {
+      if (!request.headers.cookie || !request.url?.startsWith('/api/')) return;
+      server.off('request', firstRequest);
+      console.error('The window has opened the workspace.');
+    };
+    server.on('request', firstRequest);
     initializing = false;
     if (requestedExit !== undefined) {
       await stop(requestedExit);

@@ -1,1 +1,40 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><title>Trestl</title><body>Starting Trestl…</body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Trestl</title>
+    <link rel="stylesheet" href="window.css" />
+    <link rel="stylesheet" href="start.css" />
+    <script src="window.js" defer></script>
+    <script src="start.js" defer></script>
+  </head>
+  <body>
+    <div class="drag" data-tauri-drag-region aria-hidden="true"></div>
+    <main>
+      <svg class="mark" viewBox="0 0 40 32" width="50" height="40" aria-hidden="true">
+        <path d="M3 4 8 2 37 7.5V12L32.5 13.5 3 8Z" />
+        <path
+          fill-rule="evenodd"
+          d="m6 10 7.5 1.5L18 24l-4 1-1-3-6 2-1.5 4L1 26.5Zm3.5 4L7.5 20l4-1.3Z"
+        />
+        <path
+          fill-rule="evenodd"
+          d="m26 14 7.5 1.5L39 28.5 34.5 30 33 26l-6 2-1 3-4.5-1.5Zm3.5 4L27 24.5l4.5-1.5Z"
+        />
+      </svg>
+      <p id="opening" role="status">Opening your workspace…</p>
+      <section id="stopped" role="alert" hidden>
+        <h1 id="title"></h1>
+        <p id="reason"></p>
+        <p>
+          Your data has been kept. If this happens again, look at desktop.log in the data folder.
+        </p>
+        <div class="actions">
+          <button id="data" type="button">Open data folder</button>
+          <button id="quit" type="button" class="primary">Quit Trestl</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

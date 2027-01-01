@@ -29,6 +29,17 @@ const approvalPage = `<!doctype html>
 <p>If you don't see it, open Trestl and run the sign-in again.</p></main></body></html>`;
 
 /**
+ * Opens the workspace after a launch. The window navigates here from its bundled start page, so a
+ * redirect would still count as coming from another site and the browser would leave out the strict
+ * cookie this answer sets. A page of this origin that moves on by itself does not have that problem.
+ * The shell sets data-theme (src-tauri/src/chrome.rs), which keeps the window's colour meanwhile.
+ */
+const launchedPage = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/">
+<title>Trestl</title><style>[data-theme=light]{background:#f1f2f4}[data-theme=dark]{background:#0e0f11}</style>
+</head><body></body></html>`;
+
+/**
  * Two kinds of client may reach the private desktop service, and only on its loopback host:
  *
  * - The native window. It receives a one-use launch URL over the private stdout pipe and
@@ -94,7 +105,8 @@ export function registerDesktopGateway(app: FastifyInstance, token: string) {
             sameSite: 'strict',
             path: '/',
           })
-          .redirect('/');
+          .type('text/html; charset=utf-8')
+          .send(launchedPage);
       }
       if (!matches(request.cookies.trestl_desktop, token)) {
         if (url.pathname === '/cli-login' && request.method === 'GET')
