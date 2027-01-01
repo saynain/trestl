@@ -19,10 +19,12 @@ export function applyBootstrapItems(
       const next = byId.get(item.id);
       byId.delete(item.id);
       if (!next || (next.revision ?? 0) < (item.revision ?? 0)) return item;
-      // Update responses leave these out.
-      return item.formerIdentifiers && !next.formerIdentifiers
-        ? { ...next, formerIdentifiers: item.formerIdentifiers }
-        : next;
+      if (next.formerIdentifiers) return next;
+      // Update responses leave these out. A move adds the identifier the item just had.
+      const former = new Set(item.formerIdentifiers);
+      if (next.identifier !== item.identifier) former.add(item.identifier);
+      former.delete(next.identifier);
+      return former.size ? { ...next, formerIdentifiers: [...former] } : next;
     });
   items.push(...byId.values());
   return {

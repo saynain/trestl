@@ -73,9 +73,9 @@ import {
   findItemByIdentifier,
   hasNumberedItems,
   inboxPrefix,
+  isProjectKeyReserved,
   nextItemIdentifier,
   recordIdentifier,
-  reservedProjectKeys,
   withFormerIdentifiers,
 } from './item-identifiers.ts';
 import { matchedFormerIdentifier } from '../shared/identifiers.ts';
@@ -1308,7 +1308,7 @@ export async function createApp(
       // A project can always take back a key it had before.
       (p.key !== previous?.key &&
         (p.key === inboxPrefix || !previous?.formerKeys?.includes(p.key)) &&
-        (await reservedProjectKeys(s, workspaceOf(u), p.id)).has(p.key))
+        (await isProjectKeyReserved(s, workspaceOf(u), p.key, p.id)))
     )
       fail(409, 'Project key is already in use');
   };

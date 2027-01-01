@@ -209,6 +209,10 @@ test('search matches former identifiers, but not every item for a former key', (
   ]);
   assert.equal(updated.items[0].title, 'Changed');
   assert.deepEqual(updated.items[0].formerIdentifiers, ['OLD-12']);
+  // A moved item is found by the identifier it just had, before the page reloads.
+  const moved = { ...updated.items[0], identifier: 'TO-01', formerIdentifiers: undefined };
+  const { items: after } = applyBootstrapItems(updated, [{ ...moved, revision: 3 }]);
+  assert.deepEqual(after[0].formerIdentifiers, ['OLD-12', 'NEW-12']);
 });
 
 test('earlier renames are recovered once, and contested keys are reported instead', async () => {
