@@ -108,6 +108,9 @@ test('INBOX is reserved, without locking existing projects that use it', async (
     assert.equal(edit.statusCode, 200, edit.body);
 
     const pack = (await admin('GET', `${path}/export`)).json();
+    // Only the reservation can now reject INBOX: no stored project shares its key or name.
+    const moved = await admin('PATCH', path, { key: 'WORK', name: 'Work' });
+    assert.equal(moved.statusCode, 200, moved.body);
     const preview = await admin('POST', '/project-import/preview', { package: pack });
     assert.equal(preview.json().options.projects[0].key, 'INBOX2');
     const options = preview.json().options;

@@ -22,7 +22,8 @@ export default function ProjectForm({
   const { data, refresh, toast } = useApp();
   const [name, setName] = useState(project?.name || '');
   const [key, setKey] = useState(project?.key || '');
-  const initialKey = useRef(project?.key).current;
+  // Last key the server confirmed, so a retry after a failed refresh compares with what is stored.
+  const savedKey = useRef(project?.key);
   const [keyEdited, setKeyEdited] = useState(!!project);
   const [description, setDescription] = useState(project?.description || '');
   const [parent, setParent] = useState(project?.parentId || parentId || '');
@@ -62,7 +63,7 @@ export default function ProjectForm({
     try {
       const payload = {
         name: name.trim(),
-        ...(key.trim() && key.trim() !== initialKey ? { key: key.trim().toUpperCase() } : {}),
+        ...(key.trim() && key.trim() !== savedKey.current ? { key: key.trim().toUpperCase() } : {}),
         description,
         parentId: parent || null,
         color,
@@ -77,6 +78,7 @@ export default function ProjectForm({
       const result = project
         ? await patch<Project>(`/projects/${project.id}`, payload)
         : await post<Project>('/projects', payload);
+      if (project) savedKey.current = result.key;
       await refresh();
       onClose();
       if (!project) navigate('project', result.id);
