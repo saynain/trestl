@@ -4383,6 +4383,7 @@ dependencies = [
 name = "trestl-desktop"
 version = "0.8.2"
 dependencies = [
+ "dunce",
  "open",
  "rfd",
  "serde",
