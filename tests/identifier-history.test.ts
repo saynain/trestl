@@ -368,7 +368,9 @@ test('a key change that would redirect an old identifier is refused as a whole',
   const fresh = await item(bb.id);
   assert.equal(fresh.identifier, 'BB-02');
   const before = await identifiers();
-  assert.equal((await admin('PATCH', `/projects/${bb.id}`, { key: 'AA' })).status, 409);
+  const refused = await admin('PATCH', `/projects/${bb.id}`, { key: 'AA' });
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.message, /^This key was used before/);
   assert.deepEqual(await identifiers(), before);
   assert.equal((await admin('GET', `/projects/${bb.id}`)).body.key, 'BB');
 

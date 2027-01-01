@@ -312,11 +312,6 @@ export async function applyProjectKey(
       [projectId],
     )
   ).rows[0]!;
-  // `.` follows `-`, so this range is every identifier with the prefix, and can use the index.
-  const withPrefix = (value: string) =>
-    `upper(data->>'identifier') COLLATE "C" >= ${value}::text || '-'
-     AND upper(data->>'identifier') COLLATE "C" < ${value}::text || '.'
-     AND data->>'identifier' ~ '^.+-[0-9]+$'`;
   const number = `substring(data->>'identifier' from '([0-9]+)$')`;
   const prefix = `upper(substring(data->>'identifier' from '^(.+)-[0-9]+$'))`;
   const numbered = `collection='items' AND data->>'projectId'=$1 AND data->>'identifier' ~ '^.+-[0-9]+$'`;
@@ -334,13 +329,13 @@ export async function applyProjectKey(
     await db.query<{ number: string }>(
       `SELECT substring(data->>'identifier' from '([0-9]+)$')::numeric::text AS number FROM entities
        WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
-         AND data->>'projectId' IS DISTINCT FROM $3::text AND ${withPrefix('$2')}
+         AND data->>'projectId' IS DISTINCT FROM $3::text AND ${withPrefix(currentIdentifier, '$2')}
        UNION
        SELECT substring(f.identifier from '([0-9]+)$')::numeric::text
        FROM item_former_identifiers f
        LEFT JOIN entities i ON i.collection='items' AND i.id=f.item_id
          AND i.data->>'projectId'=$3::text
-       WHERE f.workspace_id=$1 AND f.identifier >= $2::text || '-' AND f.identifier < $2::text || '.'
+       WHERE f.workspace_id=$1 AND ${withPrefix('f.identifier', '$2')}
          AND substring(f.identifier from '([0-9]+)$')::numeric
            IS DISTINCT FROM substring(i.data->>'identifier' from '([0-9]+)$')::numeric
        UNION
@@ -358,7 +353,7 @@ export async function applyProjectKey(
         await db.query<{ identifier: string }>(
           `SELECT upper(data->>'identifier') AS identifier FROM entities
            WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
-             AND data->>'projectId' IS DISTINCT FROM $2::text AND ${withPrefix('$3')}`,
+             AND data->>'projectId' IS DISTINCT FROM $2::text AND ${withPrefix(currentIdentifier, '$3')}`,
           [project.workspace, projectId, earlier],
         )
       ).rows.map((row) => row.identifier),

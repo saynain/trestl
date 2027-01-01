@@ -1420,7 +1420,10 @@ export async function createApp(
       const saved = await s.put('projects', p);
       // All or nothing: a partial change would leave the project with two keys in use.
       if (saved.key !== old.key && (await applyProjectKey(s, saved.id)).skipped)
-        fail(409, 'Project key is already in use');
+        fail(
+          409,
+          'This key was used before, and some of its work item numbers match items in this project. Choose another key.',
+        );
       return saved.roadmap
         ? (await visibleData(u, s)).projects.find((project) => project.id === saved.id)!
         : saved;
