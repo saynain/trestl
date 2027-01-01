@@ -22,7 +22,8 @@ export default function ProjectForm({
   const { data, refresh, toast } = useApp();
   const [name, setName] = useState(project?.name || '');
   const [key, setKey] = useState(project?.key || '');
-  // Last key the server confirmed, so a retry after a failed refresh compares with what is stored.
+  // Last key this form loaded or saved. A retry after a failed refresh can then restore an earlier
+  // key, while an untouched key is never sent over someone else's change.
   const savedKey = useRef(project?.key);
   const [keyEdited, setKeyEdited] = useState(!!project);
   const [description, setDescription] = useState(project?.description || '');
@@ -78,7 +79,7 @@ export default function ProjectForm({
       const result = project
         ? await patch<Project>(`/projects/${project.id}`, payload)
         : await post<Project>('/projects', payload);
-      if (project) savedKey.current = result.key;
+      if (project && payload.key) savedKey.current = payload.key;
       await refresh();
       onClose();
       if (!project) navigate('project', result.id);
