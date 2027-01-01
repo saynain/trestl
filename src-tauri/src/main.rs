@@ -161,7 +161,7 @@ fn start(app: &mut tauri::App) -> Result<(), Failure> {
     let log = data.join("desktop.log");
     let launched = spawn_service(&handle, data)?;
     std::thread::spawn(move || {
-        let opened = launch_address(&launched).and_then(|url| {
+        let opened = launch_address(&launched, || service_ended(&handle)).and_then(|url| {
             allow_workspace(&handle, &url)?;
             let _ = handle
                 .state::<Pages>()
@@ -189,7 +189,19 @@ fn start(app: &mut tauri::App) -> Result<(), Failure> {
 /// What the service said last before it ended, such as that another copy of Trestl is open.
 fn last_line(log: &std::path::Path) -> Option<String> {
     let text = std::fs::read_to_string(log).ok()?;
-    let line = text.lines().map(str::trim).rfind(|line| !line.is_empty())?;
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let last = lines.next_back()?;
+    // After a crash Node ends with its own version. The error is above it: "TypeError: …".
+    let line = if last.starts_with("Node.js v") {
+        let error = |line: &&str| {
+            line.split([':', ' '])
+                .next()
+                .is_some_and(|word| word.ends_with("Error"))
+        };
+        lines.rfind(error).unwrap_or(last)
+    } else {
+        last
+    };
     Some(line.chars().take(300).collect())
 }
 
@@ -216,6 +228,8 @@ fn spawn_service(
     data: PathBuf,
 ) -> Result<mpsc::Receiver<std::io::Result<String>>, Failure> {
     let resources = app.path().resource_dir()?.join("resources");
+    // Windows gives this as \\?\C:\…, and Node cannot start a script from such a path.
+    let resources = dunce::simplified(&resources).to_path_buf();
     // Tauri places externalBin beside the application executable on all desktop targets.
     let executable = std::env::current_exe()?
         .parent()
@@ -298,12 +312,32 @@ fn spawn_service(
     Ok(rx)
 }
 
+/// Whether the local service is gone. Its output does not tell: on Windows the webview can hold
+/// the other end open.
+fn service_ended(app: &AppHandle) -> bool {
+    let state = app.state::<Service>();
+    let mut guard = state.0.lock().unwrap();
+    guard
+        .as_mut()
+        .is_none_or(|child| matches!(child.try_wait(), Ok(Some(_))))
+}
+
 fn launch_address(
     launched: &mpsc::Receiver<std::io::Result<String>>,
+    ended: impl Fn() -> bool,
 ) -> Result<tauri::Url, Failure> {
-    let line = launched
-        .recv_timeout(Duration::from_secs(90))
-        .map_err(|_| "The local database did not start in time.")??;
+    let deadline = Instant::now() + Duration::from_secs(90);
+    let line = loop {
+        match launched.recv_timeout(Duration::from_millis(200)) {
+            Ok(line) => break line?,
+            Err(mpsc::RecvTimeoutError::Timeout) if !ended() => {
+                if Instant::now() >= deadline {
+                    return Err("The local database did not start in time.".into());
+                }
+            }
+            Err(_) => return Err("The local database stopped while starting.".into()),
+        }
+    };
     let ready: serde_json::Value =
         serde_json::from_str(&line).map_err(|_| "The local database stopped while starting.")?;
     let url: tauri::Url = ready["url"]
@@ -370,6 +404,8 @@ fn open_window(app: &AppHandle) -> Result<(), Failure> {
         .title("Trestl")
         .inner_size(width, height)
         .min_inner_size(900.0, 600.0)
+        // Only the first time: afterwards the window comes back where it was.
+        .center()
         .on_navigation(move |url| {
             let pages = navigated.state::<Pages>();
             let shows = pages.shows(url);
@@ -513,11 +549,28 @@ mod tests {
     }
 
     #[test]
+    fn a_service_that_ended_is_not_waited_for() {
+        // The sender stays, as when another process holds the service's output open.
+        let (sender, launched) = mpsc::channel();
+        let before = Instant::now();
+        assert!(launch_address(&launched, || true).is_err());
+        assert!(before.elapsed() < Duration::from_secs(5));
+        sender
+            .send(Ok(r#"{"url":"http://127.0.0.1:4000/x"}"#.into()))
+            .unwrap();
+        let url = launch_address(&launched, || true).unwrap();
+        assert_eq!(url.port(), Some(4000), "an address that did arrive counts");
+    }
+
+    #[test]
     fn a_failed_start_repeats_what_the_service_said_last() {
         let log = std::env::temp_dir().join(format!("trestl-log-{}.log", std::process::id()));
         assert_eq!(last_line(&log), None);
         std::fs::write(&log, "one\nThis database is in use.\n\n").unwrap();
         assert_eq!(last_line(&log).unwrap(), "This database is in use.");
+        let crash = "node:fs:1\n  const out;\n\nError: EISDIR: lstat 'C:'\n    at Object.x\n  errno: 1\n}\n\nNode.js v22.1.0\n";
+        std::fs::write(&log, crash).unwrap();
+        assert_eq!(last_line(&log).unwrap(), "Error: EISDIR: lstat 'C:'");
         std::fs::write(&log, "é".repeat(400)).unwrap();
         assert_eq!(last_line(&log).unwrap().chars().count(), 300);
         std::fs::remove_file(&log).unwrap();
