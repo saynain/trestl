@@ -1489,6 +1489,17 @@ export async function createApp(
         fail(400, 'Assignee does not exist in this workspace');
       if (assignee.disabledAt && item.assigneeId !== previous?.assigneeId)
         fail(400, 'This account is disabled. Choose an active assignee.');
+      // Check the item as it will be saved. An existing assignment survives later access changes.
+      const prospective: Store = {
+        ...s,
+        get: async <T>(name: string, key: string): Promise<T | null> =>
+          name === 'items' && key === item.id ? (item as T) : s.get<T>(name, key),
+      };
+      if (
+        item.assigneeId !== previous?.assigneeId &&
+        !(await canItemIn(prospective, assignee, item.id))
+      )
+        fail(400, 'The assignee cannot open this work item. Choose someone with access to it.');
     }
     // A newly created item cannot introduce a cycle through a parent already
     // authorized in the same locked planning transaction.
@@ -1596,6 +1607,9 @@ export async function createApp(
     validatedParents?: ReadonlySet<string>,
   ) => {
     const stamp = now();
+    // Project items follow the project. Inbox items are personal, unless they join a shared parent.
+    const parent =
+      !input.projectId && input.parentId ? await s.get<WorkItem>('items', input.parentId) : null;
     const item: WorkItem = {
       id: id(),
       identifier: await nextItemIdentifier(tx, input.projectId ?? null, workspaceOf(u)),
@@ -1612,7 +1626,7 @@ export async function createApp(
       followUpDate: null,
       recurrence: null,
       labels: [],
-      visibility: 'workspace',
+      visibility: input.projectId ? 'workspace' : (parent?.visibility ?? 'private'),
       creatorId: u.id,
       creationActorId: u.id,
       workspaceId: workspaceOf(u),

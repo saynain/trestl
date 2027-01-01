@@ -12,7 +12,7 @@ import {
 } from '@raycast/api';
 import { useRef, useState } from 'react';
 import { api, itemUrl, type Item, type Project, type User } from './api';
-import { dateOnly } from './client';
+import { dateOnly, itemVisibility } from './client';
 import { useResource } from './use-resource';
 import { label, priorities, statuses, UtilityActions } from './common';
 interface Values {
@@ -68,6 +68,7 @@ export function ItemForm({
         ...values,
         title: values.title.trim(),
         projectId: values.projectId || null,
+        visibility: itemVisibility(values.visibility, values.projectId || null),
         assigneeId: values.assigneeId || null,
         dueDate: dateOnly(values.dueDate),
         followUpDate: dateOnly(values.followUpDate),
@@ -203,10 +204,11 @@ export function ItemForm({
       <Form.Dropdown
         id="visibility"
         title="Visibility"
-        defaultValue={item?.visibility || 'private'}
+        defaultValue={item?.visibility || 'default'}
       >
-        <Form.Dropdown.Item value="private" title="Private" />
-        <Form.Dropdown.Item value="workspace" title="Workspace" />
+        {!item && <Form.Dropdown.Item value="default" title="Follow Project (Private in Inbox)" />}
+        <Form.Dropdown.Item value="workspace" title="Everyone with Project Access" />
+        <Form.Dropdown.Item value="private" title="Private · Only You" />
       </Form.Dropdown>
     </Form>
   );

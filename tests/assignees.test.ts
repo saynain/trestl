@@ -64,17 +64,21 @@ test('disabled accounts cannot receive new assignments while their existing work
     const assigneeId = created.json().id;
     const assigned = await api('POST', '/items', {
       title: 'Existing work',
+      visibility: 'workspace',
       assigneeId,
       recurrence: 'weekly',
     });
     assert.equal(assigned.statusCode, 201, assigned.body);
     const itemId = assigned.json().id;
-    const unassigned = await api('POST', '/items', { title: 'Unassigned work' });
+    const unassigned = await api('POST', '/items', {
+      title: 'Unassigned work',
+      visibility: 'workspace',
+    });
     assert.equal(unassigned.statusCode, 201, unassigned.body);
     const disabled = await api('PATCH', `/users/${assigneeId}/access`, { disabled: true });
     assert.equal(disabled.statusCode, 200, disabled.body);
     for (const result of [
-      await api('POST', '/items', { title: 'New assignment', assigneeId }),
+      await api('POST', '/items', { title: 'New assignment', visibility: 'workspace', assigneeId }),
       await api('PATCH', `/items/${unassigned.json().id}`, { assigneeId }),
     ]) {
       assert.equal(result.statusCode, 400, result.body);
@@ -106,7 +110,8 @@ test('disabled accounts cannot receive new assignments while their existing work
       200,
     );
     assert.equal(
-      (await api('POST', '/items', { title: 'Enabled again', assigneeId })).statusCode,
+      (await api('POST', '/items', { title: 'Enabled again', visibility: 'workspace', assigneeId }))
+        .statusCode,
       201,
     );
     assert.equal((await api('PATCH', `/items/${itemId}`, { assigneeId })).statusCode, 200);

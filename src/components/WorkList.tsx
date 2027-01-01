@@ -2,6 +2,8 @@ import { AgentHint } from './AgentStrip';
 import { ParentPicker, HierarchyMenu } from './ParentPicker';
 import { childProgress, parentBoardItems } from '../lib/hierarchy';
 import { assigneeOptions } from '../lib/assignees';
+import { itemAccessMembers } from '../lib/project-access';
+import { useAccessConfirm } from './ItemAccess';
 import { useShortcuts, activateItemControl } from '../lib/keyboard';
 import { itemActions, formatShortcut, type ItemAction } from '../lib/shortcuts';
 import { Select } from './Select';
@@ -44,7 +46,7 @@ import {
   Rows3,
   Settings2,
 } from 'lucide-react';
-import type { Priority, Status, WorkItem } from '../../shared/types';
+import type { Priority, Status, User, WorkItem } from '../../shared/types';
 import { useApp } from '../lib/context';
 import { ApiError, patch, post } from '../lib/api';
 import {
@@ -700,8 +702,17 @@ export default function WorkList({
       finishWrite();
     }
   }
+  const { confirmAccess, accessDialog } = useAccessConfirm();
+  // Rows with the same project, parent and visibility share one list of people.
+  const accessCache = useMemo(() => new Map<string, User[]>(), [data]);
+  const peopleFor = (item: WorkItem) => {
+    const key = [item.projectId, item.parentId, item.visibility, item.creatorId].join('|');
+    if (!accessCache.has(key)) accessCache.set(key, itemAccessMembers(item, data));
+    return accessCache.get(key)!;
+  };
   async function setParentForItems(targets: WorkItem[], parentId: string | null) {
-    if (!targets.length || !beginWrite()) return false;
+    if (!targets.length || !(await confirmAccess(targets, { parentId }))) return false;
+    if (!beginWrite()) return false;
     try {
       const result = await post<{ data: WorkItem[] }>('/items/batch', {
         updates: targets.map((item) => ({
@@ -1055,7 +1066,7 @@ export default function WorkList({
             onChange={(e) => update(item, { assigneeId: e.target.value || null })}
           >
             <option value="">Unassigned</option>
-            {assigneeOptions(data.users, item.assigneeId).map((u) => (
+            {assigneeOptions(data.users, item.assigneeId, peopleFor(item)).map((u) => (
               <option key={u.id} value={u.id} disabled={u.disabled}>
                 {u.label}
               </option>
@@ -1862,6 +1873,8 @@ export default function WorkList({
           onSave={(parentId) => setParentForItems(parentTargets, parentId)}
         />
       )}
+      {/* After the picker, which stays open while this asks. */}
+      {accessDialog}
       {saveOpen && (
         <Modal title="Save this view" onClose={() => setSaveOpen(false)}>
           <form

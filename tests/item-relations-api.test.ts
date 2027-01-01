@@ -41,7 +41,7 @@ test('item relations expose both directions and display metadata without disclos
         ...(payload ? { payload } : {}),
       });
     const makeItem = async (title: string, extra = {}) => {
-      const response = await api('POST', '/items', { title, ...extra });
+      const response = await api('POST', '/items', { title, visibility: 'workspace', ...extra });
       assert.equal(response.statusCode, 201, response.body);
       return response.json();
     };
@@ -158,7 +158,7 @@ test('blocked by creates one canonical dependency with inverse validation and pe
         ...(payload ? { payload } : {}),
       });
     const makeItem = async (title: string, extra = {}) => {
-      const response = await api('POST', '/items', { title, ...extra });
+      const response = await api('POST', '/items', { title, visibility: 'workspace', ...extra });
       assert.equal(response.statusCode, 201, response.body);
       return response.json();
     };

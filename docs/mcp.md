@@ -561,12 +561,18 @@ Lists return summaries; read one item for its description and discussion.
 | `claim_work_item`    | yes                | Assign yourself and start, only if the item is still ready. One of several concurrent claims wins.                                      |
 | `hand_off_work_item` | yes                | Move your claimed item to review, with the pull request and how you validated it.                                                       |
 | `release_work_item`  | yes                | Put your claimed item back in the queue.                                                                                                |
-| `create_work_item`   | yes                | Create an item (in your inbox without a project).                                                                                       |
+| `create_work_item`   | yes                | Create an item (private in your inbox without a project, unless you set `visibility`).                                                  |
 | `update_work_item`   | yes, replaces text | Change only the fields you pass. The only tool marked `destructiveHint`, because a new title or description replaces the old one.       |
 | `add_comment`        | yes                | Comment on an item (Markdown).                                                                                                          |
 | `show_work_item`     |                    | The item as an interactive card (see [Apps](#apps)).                                                                                    |
 | `show_ready_work`    |                    | Ready work as an interactive list.                                                                                                      |
 | `show_project_board` |                    | A project's board, one column per status.                                                                                               |
+
+`visibility` is `private` (only the creator can open the item) or `workspace` (everyone who can
+open its project, or the whole workspace without one). Moving a private inbox item into a project
+keeps it private unless the same call sets `visibility` to `workspace`. The result says when an
+item is private, so the model can tell you that the people in the project will not see it. Only the
+creator can change it.
 
 `get_current_user` returns `user` (`id`, `name`, `email`, `role`), `installation` (its name),
 `canWrite`, `server` (`name: "trestl"` and `version`) and `connection`: for an app,
@@ -658,8 +664,8 @@ Docker available. It creates and removes a temporary PostgreSQL 17 container.
 Three short workflow prompts a person can pick in their client. They take no arguments.
 
 - `pick_next_task`: list ready work, choose and claim an item, and plan before changing code.
-- `triage_inbox`: suggest a project, type and priority for each inbox item; change nothing
-  until the person confirms.
+- `triage_inbox`: suggest a project, type and priority for each inbox item, and ask which
+  private items to share with their new project; change nothing until the person confirms.
 - `project_status`: summarise what is in progress, in review, next, and at risk in a project.
 
 ## Apps

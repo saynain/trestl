@@ -58,7 +58,12 @@ async function queueApp() {
     });
   let position = 0;
   const create = async (title: string, fields: Partial<WorkItem> = {}, as = auth.owner) => {
-    const response = await api(as, 'POST', '/items', { title, position: ++position, ...fields });
+    const response = await api(as, 'POST', '/items', {
+      title,
+      visibility: 'workspace',
+      position: ++position,
+      ...fields,
+    });
     assert.equal(response.statusCode, 201, response.body);
     return response.json() as WorkItem;
   };
