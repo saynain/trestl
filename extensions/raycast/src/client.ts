@@ -125,6 +125,10 @@ export function itemsPath(
 export function mergePage<T extends { id: string }>(items: T[], incoming: T[]): T[] {
   return Array.from(new Map([...items, ...incoming].map((item) => [item.id, item])).values());
 }
+/** New items follow their project unless a visibility was chosen; inbox items start private. */
+export function itemVisibility(choice: string, projectId: string | null): string {
+  return choice === 'default' ? (projectId ? 'workspace' : 'private') : choice;
+}
 export function dateOnly(date: Date | null | undefined): string | null {
   return date
     ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`

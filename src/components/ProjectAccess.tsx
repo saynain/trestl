@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { LockKeyhole, Users } from 'lucide-react';
 import type { Project } from '../../shared/types';
 import { useApp } from '../lib/context';
-import { projectAccessMembers, projectTeamMembers } from '../lib/project-access';
+import { accessSteps, projectAccessMembers, projectTeamMembers } from '../lib/project-access';
+import { AccessPeople, AccessSteps, peopleCount } from './AccessOverview';
 import { Avatar, Modal } from './ui';
 import './project-access.css';
 
@@ -56,26 +57,13 @@ export default function ProjectAccess({ project }: { project: Project }) {
                 : `The project team for ${project.name}. Everyone in the workspace can access this project.`}
             </p>
           </div>
-          <ul className="project-access-list">
-            {members.map((member) => (
-              <li key={member.id}>
-                <Avatar user={member} size={24} />
-                <strong>
-                  {member.name}
-                  {member.id === data.user.id ? ' (you)' : ''}
-                </strong>
-                <span className="project-access-email">{member.email}</span>
-                {member.id === project.ownerId && (
-                  <span className="project-access-role">Owner</span>
-                )}
-              </li>
-            ))}
-          </ul>
+          <AccessSteps steps={accessSteps({ project }, data)} />
+          <h3 className="access-heading">
+            {isPrivate ? `${peopleCount(members)} with access` : 'Project members'}
+          </h3>
+          <AccessPeople people={members} ownerId={project.ownerId} />
           <div className="modal-footer">
-            <p className="modal-footer-note">
-              {project.parentId && 'Parent project restrictions also apply. '}
-              Individually private items remain private to their creators.
-            </p>
+            <p className="modal-footer-note">Each level can only narrow access, never widen it.</p>
             {project.ownerId === data.user.id && (
               <button
                 type="button"

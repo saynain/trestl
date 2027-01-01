@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createClient, dateOnly, itemsPath, mergePage, origin, webLink } from '../src/client';
+import {
+  createClient,
+  dateOnly,
+  itemsPath,
+  itemVisibility,
+  mergePage,
+  origin,
+  webLink,
+} from '../src/client';
 const connection = { serverUrl: 'https://projects.example.test', token: 'test-secret' };
 const mock = (run: (url: URL, options: RequestInit) => Response | Promise<Response>) =>
   ((url: URL, options: RequestInit) => Promise.resolve(run(url, options))) as typeof fetch;
@@ -140,4 +148,10 @@ test('pagination merges duplicate rows and dates preserve the selected local cal
   );
   assert.equal(dateOnly(new Date(2026, 0, 2, 0, 30)), '2026-01-02');
   assert.equal(dateOnly(null), null);
+});
+test('new items follow their project unless a visibility was chosen', () => {
+  assert.equal(itemVisibility('default', 'project-id'), 'workspace');
+  assert.equal(itemVisibility('default', null), 'private');
+  assert.equal(itemVisibility('private', 'project-id'), 'private');
+  assert.equal(itemVisibility('workspace', null), 'workspace');
 });

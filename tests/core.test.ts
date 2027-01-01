@@ -616,7 +616,9 @@ test('inherited privacy changes require ownership and immediately cover conversa
     const child = (
       await api('POST', '/items', { title: 'Child discussion', parentId: parent.id })
     ).json();
-    const peer = (await api('POST', '/items', { title: 'Public peer' })).json();
+    const peer = (
+      await api('POST', '/items', { title: 'Public peer', visibility: 'workspace' })
+    ).json();
     await api('POST', `/items/${child.id}/comments`, {
       body: 'Discussion follows parent privacy.',
     });

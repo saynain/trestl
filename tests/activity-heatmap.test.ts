@@ -484,6 +484,7 @@ test('a colleague completing recurring work gets activity credit without crediti
       });
     const created = await call('POST', '/items', {
       title: 'Recurring collaboration',
+      visibility: 'workspace',
       recurrence: 'weekly',
     });
     assert.equal(created.statusCode, 201, created.body);

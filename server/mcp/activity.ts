@@ -33,7 +33,15 @@ interface Call {
 const current = new AsyncLocalStorage<Call>();
 export const inMcpTool = () => current.getStore() !== undefined;
 
-const values = ['status', 'priority', 'type', 'startDate', 'dueDate', 'followUpDate'] as const;
+const values = [
+  'status',
+  'priority',
+  'type',
+  'startDate',
+  'dueDate',
+  'followUpDate',
+  'visibility',
+] as const;
 const flags = [
   'title',
   'description',

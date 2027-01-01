@@ -34,7 +34,7 @@ async function fixture() {
       ...(payload ? { payload } : {}),
     });
   const item = async (title: string, extra = {}) => {
-    const response = await call('POST', '/items', { title, ...extra });
+    const response = await call('POST', '/items', { title, visibility: 'workspace', ...extra });
     assert.equal(response.statusCode, 201, response.body);
     return response.json<WorkItem>();
   };

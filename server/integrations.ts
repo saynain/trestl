@@ -250,7 +250,7 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
       )
         ctx.fail(403, 'The connection owner no longer has access to this project.');
       const result = { imported: 0, updated: 0, comments: 0 };
-      const accounts = await userMap(store, integration);
+      const accounts = await userMap(ctx, store, integration);
       const pending = await store.query<{ kind: string; key: string; item: string }>(
         `SELECT data->>'kind' AS kind,data->>'key' AS key,data->>'itemId' AS item
          FROM entities WHERE collection='gitJobs' AND data->>'integrationId'=$1`,
@@ -291,12 +291,15 @@ export async function registerIntegrations(app: FastifyInstance, ctx: AppContext
             status: issue.closed ? 'done' : integration.policy ? 'backlog' : 'todo',
             priority: 'none',
             assigneeId:
-              issue.assignees.length === 1 ? (accounts.get(issue.assignees[0]) ?? null) : null,
+              issue.assignees.length === 1
+                ? (accounts.assignable.get(issue.assignees[0]) ?? null)
+                : null,
             dueDate: null,
             followUpDate: null,
             recurrence: null,
             labels: issue.labels,
-            visibility: integration.policy ? 'workspace' : project.visibility,
+            // Project access already limits the audience; 'private' would hide it from members.
+            visibility: 'workspace',
             creatorId: integration.creatorId,
             workspaceId: workspaceOf(project),
             createdAt: now,
