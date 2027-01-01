@@ -87,7 +87,7 @@ export default function GanttView({ project, items }: { project: Project; items:
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  const matches = itemMatcher(search, data.projects);
+  const matches = itemMatcher(search);
   const visible = items.filter((item) => (showDone || !isDone(item)) && matches(item));
   const scheduled = visible.filter((item) => scheduleRange(item));
   const unscheduled = visible.filter((item) => !scheduleRange(item));

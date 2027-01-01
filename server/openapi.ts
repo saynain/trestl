@@ -201,7 +201,8 @@ const schemas: Record<string, unknown> = {
         type: 'array',
         items: string,
         readOnly: true,
-        description: 'Identifiers the item had in other projects. They still work in lookups.',
+        description:
+          'Identifiers the item had before, from projects the caller can open. They still work in lookups. Included in bootstrap, in a single item, and in lists searched with `q`.',
       },
       title: string,
       description: string,

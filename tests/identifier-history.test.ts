@@ -4,10 +4,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AppContext } from '../server/context.ts';
-import type { Project, WorkItem } from '../shared/types.ts';
+import type { Bootstrap, Project, WorkItem } from '../shared/types.ts';
 import { createApp } from '../server/app.ts';
 import { makeStore, openDatabase } from '../server/db.ts';
-import { formerIdentifiers, matchedFormerIdentifier } from '../shared/identifiers.ts';
+import { matchedFormerIdentifier } from '../shared/identifiers.ts';
+import { applyBootstrapItems } from '../src/lib/bootstrap.ts';
 import { filterWorkItems } from '../src/lib/model.ts';
 import { workItemOptions } from '../src/lib/work-item-options.ts';
 import { cookieOf, memberSession } from './installation-fixture.ts';
@@ -47,7 +48,7 @@ async function installation(t: import('node:test').TestContext) {
   return { app, admin, other: client(cookieOf(other)), project, item, found };
 }
 
-test('items answer to every key their project had', async (t) => {
+test('a renamed project answers to its former keys, and its items only to identifiers they had', async (t) => {
   const { admin, project, item, found } = await installation(t);
   const { id } = await project('OLD');
   const first = await item(id);
@@ -55,18 +56,14 @@ test('items answer to every key their project had', async (t) => {
   await admin('PATCH', `/projects/${id}`, { key: 'NEW' });
   const second = await item(id);
   assert.equal(second.identifier, 'NEW-02');
-  for (const reference of ['OLD-01', 'mid-01']) assert.equal(await found(reference), first.id);
-  for (const reference of ['OLD-02', 'mid-02', 'new-02'])
-    assert.equal(await found(reference), second.id);
-  assert.equal(await found('OLD-03'), 404);
-  assert.equal(await found('NEVER-01'), 404);
+  for (const reference of ['OLD-01', 'old-1', 'OLD-001'])
+    assert.equal(await found(reference), first.id);
+  assert.equal(await found('new-02'), second.id);
+  for (const reference of ['OLD-02', 'MID-02', 'NEVER-01'])
+    assert.equal(await found(reference), 404);
   assert.deepEqual((await admin('GET', `/projects/${id}`)).body.formerKeys, ['OLD', 'MID']);
   assert.equal((await admin('GET', '/projects/old')).body.id, id);
   assert.equal((await admin('GET', '/items?projectId=MID')).body.data.length, 2);
-  assert.deepEqual(
-    (await admin('GET', '/items?q=old-02')).body.data.map((row: WorkItem) => row.id),
-    [second.id],
-  );
   assert.equal((await admin('PATCH', `/projects/${id}`, { formerKeys: [] })).status, 400);
   // Taking a former key back keeps the others.
   await admin('PATCH', `/projects/${id}`, { key: 'OLD' });
@@ -80,29 +77,65 @@ test('moved items answer to the identifiers they had, which no project can take 
   const to = await project('TO');
   const inbox = await item(null);
   const moved = await item(from.id, { recurrence: 'daily', dueDate: '2027-01-01' });
-  await admin('PATCH', `/projects/${from.id}`, { key: 'LATER' });
-  await admin('PATCH', `/projects/${from.id}`, { key: 'THEN' });
   for (const entry of [inbox, moved])
     await admin('PATCH', `/items/${entry.id}`, { projectId: to.id });
   assert.equal(await found('INBOX-01'), inbox.id);
-  for (const reference of ['FROM-01', 'LATER-01', 'TO-02'])
+  for (const reference of ['FROM-01', 'from-1', 'TO-02'])
     assert.equal(await found(reference), moved.id);
-  // A later rename of the project it left does not lose the item.
   await admin('PATCH', `/projects/${from.id}`, { key: 'LAST' });
   assert.equal(await found('FROM-01'), moved.id);
+  assert.deepEqual((await admin('GET', `/items/${moved.id}`)).body.item.formerIdentifiers, [
+    'FROM-01',
+  ]);
+  assert.deepEqual(
+    (await admin('GET', '/items?q=from-01')).body.data.map((row: WorkItem) => row.id),
+    [moved.id],
+  );
 
   // The next occurrence is a different item and must not share its references.
   await admin('PATCH', `/items/${moved.id}`, { status: 'done' });
-  const next = (await admin('GET', '/items')).body.data.find(
+  const next = (await admin('GET', '/bootstrap')).body.items.find(
     (row: WorkItem) => row.status === 'todo' && row.identifier === 'TO-03',
   );
   assert.ok(next);
   assert.equal(next.formerIdentifiers, undefined);
-  assert.equal(await found('FROM-01'), moved.id);
 
+  // Deleting the project frees its keys, except those a moved item still answers to.
   assert.equal((await admin('DELETE', `/projects/${from.id}`)).status, 204);
   assert.equal((await admin('POST', '/projects', { key: 'FROM', name: 'Again' })).status, 409);
+  // That includes the project the item is in now: new items would get the item's old identifiers.
+  assert.equal((await admin('PATCH', `/projects/${to.id}`, { key: 'FROM' })).status, 409);
   assert.equal(await found('FROM-01'), moved.id);
+});
+
+test('a reused key continues its numbers, so deleted items are never replaced', async (t) => {
+  const { admin, project, item, found } = await installation(t);
+  const first = await project('KEY');
+  const items = [await item(first.id), await item(first.id), await item(first.id)];
+  for (const entry of items) await admin('DELETE', `/items/${entry.id}`);
+  assert.equal(await found('KEY-02'), 404);
+  await admin('DELETE', `/projects/${first.id}`);
+  const second = await project('KEY');
+  assert.equal(await found('KEY-02'), 404);
+  const next = [await item(second.id), await item(second.id)];
+  assert.deepEqual(
+    next.map((entry) => entry.identifier),
+    ['KEY-04', 'KEY-05'],
+  );
+  assert.equal(await found('KEY-01'), 404);
+});
+
+test('an item that moves back keeps every identifier it had', async (t) => {
+  const { admin, project, item, found } = await installation(t);
+  const a = await project('AA');
+  const b = await project('BB');
+  const { id } = await item(a.id);
+  for (const projectId of [b.id, a.id, null, a.id])
+    await admin('PATCH', `/items/${id}`, { projectId });
+  const { item: saved } = (await admin('GET', `/items/${id}`)).body;
+  assert.equal(saved.identifier, 'AA-03');
+  assert.deepEqual(saved.formerIdentifiers, ['AA-01', 'AA-02', 'BB-01', 'INBOX-01']);
+  for (const reference of saved.formerIdentifiers) assert.equal(await found(reference), id);
 });
 
 test('an old identifier never reveals an item the person cannot open', async (t) => {
@@ -120,9 +153,27 @@ test('an old identifier never reveals an item the person cannot open', async (t)
   assert.equal(typeof (await found('SECRET-01')), 'string');
 });
 
+test('an item that leaves a private project does not reveal where it came from', async (t) => {
+  const { admin, other, project, item, found } = await installation(t);
+  const secret = await project('SECRET', { visibility: 'private' });
+  const open = await project('OPEN');
+  const { id } = await item(secret.id);
+  await admin('PATCH', `/items/${id}`, { projectId: open.id });
+  const listed = async (api = admin) => [
+    (await api('GET', `/items/${id}`)).body.item.formerIdentifiers,
+    (await api('GET', '/bootstrap')).body.items.find((row: WorkItem) => row.id === id)
+      .formerIdentifiers,
+    (await api('GET', '/items?q=SECRET-01')).body.data[0]?.formerIdentifiers,
+  ];
+  assert.deepEqual(await listed(), [['SECRET-01'], ['SECRET-01'], ['SECRET-01']]);
+  assert.deepEqual(await listed(other), [undefined, undefined, undefined]);
+  // Someone who already has the reference can still follow it.
+  assert.equal(await found('SECRET-01', other), id);
+});
+
 test('search matches former identifiers, but not every item for a former key', () => {
   const project = { id: 'p', name: 'Project', key: 'NEW', formerKeys: ['OLD'] } as Project;
-  const entry = (identifier: string, extra: Partial<WorkItem> = {}) =>
+  const entry = (identifier: string, formerIdentifiers?: string[]) =>
     ({
       id: identifier,
       identifier,
@@ -132,20 +183,32 @@ test('search matches former identifiers, but not every item for a former key', (
       status: 'todo',
       projectId: 'p',
       parentId: null,
-      ...extra,
+      formerIdentifiers,
     }) as unknown as WorkItem;
-  const items = [entry('NEW-12'), entry('NEW-13'), entry('NEW-14', { formerIdentifiers: ['X-3'] })];
-  assert.deepEqual(formerIdentifiers(items[2], project), ['X-3', 'OLD-14']);
+  const items = [
+    entry('NEW-12', ['OLD-12']),
+    entry('NEW-13', ['OLD-13']),
+    entry('NEW-14', ['OLD-14', 'X-3']),
+    entry('NEW-15'),
+  ];
   const search = (text: string) =>
-    filterWorkItems(items, 'me', { search: text }, false, items, [project]).map((row) => row.id);
+    filterWorkItems(items, 'me', { search: text }).map((row) => row.id);
   assert.deepEqual(search('old-12'), ['NEW-12']);
   assert.deepEqual(search('OLD-1'), ['NEW-12', 'NEW-13', 'NEW-14']);
   assert.deepEqual(search('x-3'), ['NEW-14']);
   assert.deepEqual(search('old'), []);
-  assert.equal(matchedFormerIdentifier('task', items[0], project), undefined);
+  assert.equal(matchedFormerIdentifier('task', items[0]), undefined);
   const [option] = workItemOptions(items, [project], { query: 'OLD-13' });
   assert.equal(option.label, 'NEW-13');
   assert.equal(option.detail, 'Formerly OLD-13 · Task · Project (NEW)');
+
+  // Update responses leave former identifiers out, which must not drop them from the page.
+  const data = { user: { id: 'me' }, items, milestones: [] } as unknown as Bootstrap;
+  const updated = applyBootstrapItems(data, [
+    { ...entry('NEW-12'), title: 'Changed', revision: 2 },
+  ]);
+  assert.equal(updated.items[0].title, 'Changed');
+  assert.deepEqual(updated.items[0].formerIdentifiers, ['OLD-12']);
 });
 
 test('earlier renames are recovered once, and contested keys are reported instead', async () => {
@@ -205,4 +268,17 @@ test('a duplicate identifier from before keys were reserved leads to the project
   const duplicate = await item(earlier.id);
   await store.put<WorkItem>('items', { ...duplicate, identifier: mine.identifier });
   assert.equal(await found('KEY-01'), mine.id);
+});
+
+test('a project that got the INBOX key before it was reserved cannot record or reclaim it', async (t) => {
+  const { app, admin, project, item, found } = await installation(t);
+  const { store } = app.getDecorator<AppContext>('context');
+  const legacy = await project('LEGACY');
+  await item(legacy.id);
+  await store.put('projects', { ...legacy, key: 'INBOX' });
+  await admin('PATCH', `/projects/${legacy.id}`, { key: 'FIXED' });
+  assert.deepEqual((await admin('GET', `/projects/${legacy.id}`)).body.formerKeys, []);
+  assert.equal((await admin('PATCH', `/projects/${legacy.id}`, { key: 'INBOX' })).status, 409);
+  const inbox = await item(null);
+  assert.equal(await found(inbox.identifier), inbox.id);
 });

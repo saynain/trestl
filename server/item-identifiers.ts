@@ -9,10 +9,79 @@ export const formatItemIdentifier = (prefix: string, number: string | number) =>
 /** Prefix of items without a project, so no project may take it as its key. */
 export const inboxPrefix = 'INBOX';
 
+/** Numbers used after a prefix, on current items or as recorded former identifiers. */
+const usedNumbers = `SELECT substr(identifier, length($2::text)+2) AS number FROM (
+    SELECT upper(data->>'identifier') COLLATE "C" AS identifier FROM entities
+    WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
+      AND upper(data->>'identifier') COLLATE "C" LIKE $2::text || '-%'
+    UNION ALL
+    SELECT identifier FROM item_former_identifiers
+    WHERE workspace_id=$1 AND identifier LIKE $2::text || '-%'
+  ) used WHERE substr(identifier, length($2::text)+2) ~ '^[0-9]+$'`;
+
 /**
- * Keys a project cannot take: the current and former keys of other projects, and prefixes that
- * items elsewhere in the workspace carry or used to carry. Reusing one would make an old
- * identifier lead to a different item.
+ * Former identifiers, each with the one item it leads to. `project_id` is the project the item was
+ * in when it had the identifier, or null for the inbox, and decides who may see it listed.
+ * Identifiers of deleted items stay, so an old reference never leads to a different item.
+ */
+export async function createIdentifierHistory(db: Database): Promise<void> {
+  await db.query(`CREATE TABLE IF NOT EXISTS item_former_identifiers (
+    workspace_id TEXT NOT NULL, identifier TEXT COLLATE "C" NOT NULL,
+    item_id TEXT NOT NULL, project_id TEXT, PRIMARY KEY(workspace_id,identifier)
+  )`);
+  await db.query(
+    'CREATE INDEX IF NOT EXISTS item_former_identifiers_item ON item_former_identifiers(item_id)',
+  );
+}
+
+/** Keeps the item's identifier leading to it. Call before the item moves or is deleted. */
+export async function recordIdentifier(db: Pick<Database, 'query'>, item: WorkItem): Promise<void> {
+  // Older installations can hold duplicates. Another item that still has the identifier keeps it.
+  await db.query(
+    `INSERT INTO item_former_identifiers(workspace_id,identifier,item_id,project_id)
+     SELECT $1,upper($2::text),$3,$4 WHERE NOT EXISTS (
+       SELECT 1 FROM entities WHERE collection='items' AND id<>$3
+         AND COALESCE(data->>'workspaceId','default')=$1
+         AND upper(data->>'identifier') COLLATE "C"=upper($2::text)
+     ) ON CONFLICT DO NOTHING`,
+    [item.workspaceId ?? 'default', item.identifier, item.id, item.projectId ?? null],
+  );
+}
+
+/**
+ * Adds the former identifiers a person may see: those from the inbox or from projects they can
+ * open. The others still work in lookups, but listing them would reveal a private project's key.
+ */
+export async function withFormerIdentifiers(
+  db: Pick<Database, 'query'>,
+  workspaceId: string,
+  items: WorkItem[],
+  projects: Pick<Project, 'id'>[],
+): Promise<WorkItem[]> {
+  const { rows } = await db.query<{ item: string; identifier: string; project: string | null }>(
+    `SELECT item_id AS item, identifier, project_id AS project FROM item_former_identifiers
+     WHERE workspace_id=$1 AND ($2::text IS NULL OR item_id=$2::text) ORDER BY identifier`,
+    [workspaceId, items.length === 1 ? items[0].id : null],
+  );
+  const visible = new Set(projects.map((project) => project.id));
+  const byItem = new Map<string, string[]>();
+  for (const { item, identifier, project } of rows)
+    if (project === null || visible.has(project))
+      byItem.set(item, [...(byItem.get(item) ?? []), identifier]);
+  return items.map((item) => {
+    // A project that takes back an earlier key makes a former identifier current again.
+    const former = byItem
+      .get(item.id)
+      ?.filter((identifier) => identifier !== item.identifier.toUpperCase());
+    return former?.length ? { ...item, formerIdentifiers: former } : item;
+  });
+}
+
+/**
+ * Keys a project cannot take: the current and former keys of other projects, prefixes that items
+ * elsewhere carry, and prefixes any item used to carry. That includes items that moved into this
+ * project, because the key would give their former identifiers to other items. Only the project's
+ * own former keys are exempt, which callers check.
  */
 export async function reservedProjectKeys(
   db: Pick<Database, 'query'>,
@@ -20,21 +89,20 @@ export async function reservedProjectKeys(
   projectId?: string,
 ): Promise<Set<string>> {
   const { rows } = await db.query<{ prefix: string }>(
-    `WITH others AS (
-       SELECT data FROM entities
-       WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
-         AND ($2::text IS NULL OR data->>'projectId' IS DISTINCT FROM $2::text)
-     ), projects AS (
+    `WITH projects AS (
        SELECT data FROM entities
        WHERE collection='projects' AND COALESCE(data->>'workspaceId','default')=$1
          AND ($2::text IS NULL OR id<>$2::text)
      ), identifiers AS (
-       SELECT data->>'identifier' AS identifier FROM others
-       UNION
-       SELECT jsonb_array_elements_text(data->'formerIdentifiers') FROM others
-       WHERE data ? 'formerIdentifiers'
+       SELECT data->>'identifier' AS identifier FROM entities
+       WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
+         AND ($2::text IS NULL OR data->>'projectId' IS DISTINCT FROM $2::text)
+       UNION ALL
+       SELECT f.identifier FROM item_former_identifiers f
+       JOIN entities i ON i.collection='items' AND i.id=f.item_id
+       WHERE f.workspace_id=$1
      )
-     SELECT upper(substring(identifier from '^(.+)-[0-9]+$')) AS prefix FROM identifiers
+     SELECT DISTINCT upper(substring(identifier from '^(.+)-[0-9]+$')) AS prefix FROM identifiers
      WHERE identifier ~ '^.+-[0-9]+$'
      UNION SELECT upper(data->>'key') FROM projects
      UNION SELECT upper(jsonb_array_elements_text(data->'formerKeys')) FROM projects
@@ -58,6 +126,7 @@ export async function nextItemIdentifier(
         )
       ).rows[0]
     : null;
+  const prefix = project?.key ?? inboxPrefix;
   const { rows } = await db.query<{ number: string }>(
     `INSERT INTO item_counters(workspace_id, project_id, last_number) VALUES ($1,$2,1)
      ON CONFLICT(workspace_id, project_id) DO UPDATE
@@ -65,16 +134,42 @@ export async function nextItemIdentifier(
      RETURNING last_number::text AS number`,
     [workspaceId, projectId ?? ''],
   );
-  return formatItemIdentifier(project?.key ?? inboxPrefix, rows[0]!.number);
+  const identifier = formatItemIdentifier(prefix, rows[0]!.number);
+  const { taken } = (
+    await db.query<{ taken: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM entities WHERE collection='items'
+           AND COALESCE(data->>'workspaceId','default')=$1
+           AND upper(data->>'identifier') COLLATE "C"=upper($2::text)
+       ) OR EXISTS (
+         SELECT 1 FROM item_former_identifiers WHERE workspace_id=$1 AND identifier=upper($2::text)
+       ) AS taken`,
+      [workspaceId, identifier],
+    )
+  ).rows[0]!;
+  if (!taken) return identifier;
+  // The key had an earlier life, for example in a deleted project. Continue after its numbers.
+  const continued = await db.query<{ number: string }>(
+    `UPDATE item_counters SET last_number=GREATEST(last_number,
+       (SELECT max(number::numeric)::bigint FROM (${usedNumbers}) numbers))+1
+     WHERE workspace_id=$1 AND project_id=$3 RETURNING last_number::text AS number`,
+    [workspaceId, prefix.toUpperCase(), projectId ?? ''],
+  );
+  return formatItemIdentifier(prefix, continued.rows[0]!.number);
 }
 
 /** Whether the project ever numbered an item, so its key may appear in old references. */
 export async function hasNumberedItems(
   db: Pick<Database, 'query'>,
+  workspaceId: string,
   projectId: string,
 ): Promise<boolean> {
-  return !!(await db.query('SELECT 1 FROM item_counters WHERE project_id=$1 LIMIT 1', [projectId]))
-    .rows.length;
+  return !!(
+    await db.query('SELECT 1 FROM item_counters WHERE workspace_id=$1 AND project_id=$2', [
+      workspaceId,
+      projectId,
+    ])
+  ).rows.length;
 }
 
 /**
@@ -87,37 +182,28 @@ export async function findItemByIdentifier(
   reference: string,
 ): Promise<WorkItem | null> {
   const parsed = parseIdentifier(reference);
+  // `OLD-1` and `OLD-001` mean `OLD-01`, for current and former identifiers alike.
+  const names = [reference.trim().toUpperCase()];
+  if (parsed)
+    names.push(formatItemIdentifier(parsed.prefix, parsed.number.replace(/^0+(?=.)/, '')));
   // Older installations can hold duplicates from before keys were reserved. The project that has
   // the key now comes first.
   const current = await db.query<{ data: WorkItem }>(
     `SELECT i.data FROM entities i
      LEFT JOIN entities p ON p.collection='projects' AND p.id=i.data->>'projectId'
-     WHERE i.collection='items' AND upper(i.data->>'identifier')=upper($2)
+     WHERE i.collection='items' AND upper(i.data->>'identifier') COLLATE "C"=ANY($2::text[])
        AND COALESCE(i.data->>'workspaceId','default')=$1
      ORDER BY COALESCE(upper(p.data->>'key')=$3,false) DESC, i.id LIMIT 1`,
-    [workspaceId, reference.trim(), parsed?.prefix ?? ''],
+    [workspaceId, names, parsed?.prefix ?? ''],
   );
-  if (current.rows[0] || !parsed) return current.rows[0]?.data ?? null;
-  // A renamed project: the number still belongs to the same item.
-  const renamed = await db.query<{ data: WorkItem }>(
-    `SELECT i.data FROM entities p
-     JOIN entities i ON i.collection='items' AND i.data->>'projectId'=p.id
-     WHERE p.collection='projects' AND COALESCE(p.data->>'workspaceId','default')=$1
-       AND p.data->'formerKeys' ? $2
-       AND i.data->>'identifier' ~ ('-0*' || $3 || '$')
-     ORDER BY i.id LIMIT 1`,
-    [workspaceId, parsed.prefix, parsed.number.replace(/^0+(?=.)/, '')],
+  if (current.rows[0]) return current.rows[0].data;
+  const former = await db.query<{ data: WorkItem }>(
+    `SELECT i.data FROM item_former_identifiers f
+     JOIN entities i ON i.collection='items' AND i.id=f.item_id
+     WHERE f.workspace_id=$1 AND f.identifier=ANY($2::text[]) LIMIT 1`,
+    [workspaceId, names],
   );
-  if (renamed.rows[0]) return renamed.rows[0].data;
-  // An item that has since moved to another project.
-  const moved = await db.query<{ data: WorkItem }>(
-    `SELECT data FROM entities
-     WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
-       AND data @> jsonb_build_object('formerIdentifiers', jsonb_build_array($2::text))
-     ORDER BY id LIMIT 1`,
-    [workspaceId, reference.trim().toUpperCase()],
-  );
-  return moved.rows[0]?.data ?? null;
+  return former.rows[0]?.data ?? null;
 }
 
 /**
@@ -131,45 +217,45 @@ export async function migrateFormerKeys(db: Database): Promise<void> {
        ON CONFLICT DO NOTHING RETURNING id`,
     );
     if (!started.rows.length) return;
-    const projects = (
-      await tx.query<{ data: Project }>("SELECT data FROM entities WHERE collection='projects'")
-    ).rows.map((row) => row.data);
-    const used = (
-      await tx.query<{ workspace: string; project: string | null; prefix: string; items: number }>(
-        `SELECT COALESCE(data->>'workspaceId','default') AS workspace, data->>'projectId' AS project,
-           upper(substring(data->>'identifier' from '^(.+)-[0-9]+$')) AS prefix, count(*)::integer AS items
-         FROM entities WHERE collection='items' AND data->>'identifier' ~ '^.+-[0-9]+$'
-         GROUP BY 1,2,3 ORDER BY 1,2,3`,
-      )
-    ).rows;
-    for (const project of projects) {
-      const workspace = project.workspaceId ?? 'default';
-      const inWorkspace = projects.filter(
-        (other) => other.id !== project.id && (other.workspaceId ?? 'default') === workspace,
-      );
-      const recovered: string[] = [];
-      for (const { prefix, items } of used.filter((row) => row.project === project.id)) {
-        if (prefix === project.key?.toUpperCase()) continue;
-        const contested =
-          prefix === inboxPrefix ||
-          inWorkspace.some((other) => other.key?.toUpperCase() === prefix) ||
-          used.some(
-            (row) =>
-              row.workspace === workspace && row.project !== project.id && row.prefix === prefix,
-          );
-        if (contested)
-          console.warn(
-            `Project ${project.key}: ${items} work item(s) still use the earlier key ${prefix}, which is also used elsewhere. ${prefix} was not recorded as a former key of ${project.key}.`,
-          );
-        else recovered.push(prefix);
-      }
-      if (recovered.length)
-        await tx.query(
-          `UPDATE entities SET data=jsonb_set(data,'{formerKeys}',$2::jsonb)
-           WHERE collection='projects' AND id=$1`,
-          [project.id, JSON.stringify(recovered)],
+    const projects = await tx.query<{ id: string; workspace: string; key: string }>(
+      `SELECT id, COALESCE(data->>'workspaceId','default') AS workspace, data->>'key' AS key
+       FROM entities WHERE collection='projects'`,
+    );
+    const used = await tx.query<{
+      workspace: string;
+      project: string | null;
+      prefix: string;
+      items: number;
+    }>(
+      `SELECT COALESCE(data->>'workspaceId','default') AS workspace, data->>'projectId' AS project,
+         upper(substring(data->>'identifier' from '^(.+)-[0-9]+$')) AS prefix, count(*)::integer AS items
+       FROM entities WHERE collection='items' AND data->>'identifier' ~ '^.+-[0-9]+$'
+       GROUP BY 1,2,3 ORDER BY 1,2,3`,
+    );
+    const byId = new Map(projects.rows.map((project) => [project.id, project]));
+    const users = new Map<string, Set<string | null>>();
+    const use = (workspace: string, prefix: string, project: string | null) => {
+      const name = `${workspace}\n${prefix}`;
+      users.set(name, (users.get(name) ?? new Set()).add(project));
+    };
+    for (const { id, workspace, key } of projects.rows) use(workspace, key.toUpperCase(), id);
+    for (const { workspace, prefix, project } of used.rows) use(workspace, prefix, project);
+    const recovered = new Map<string, string[]>();
+    for (const { workspace, project: id, prefix, items } of used.rows) {
+      const project = id ? byId.get(id) : undefined;
+      if (!project || prefix === project.key.toUpperCase()) continue;
+      if (prefix === inboxPrefix || users.get(`${workspace}\n${prefix}`)!.size > 1)
+        console.warn(
+          `Project ${project.key}: ${items} work item(s) still use the earlier key ${prefix}, which is also used elsewhere. ${prefix} was not recorded as a former key of ${project.key}.`,
         );
+      else recovered.set(project.id, [...(recovered.get(project.id) ?? []), prefix]);
     }
+    for (const [id, keys] of recovered)
+      await tx.query(
+        `UPDATE entities SET data=jsonb_set(data,'{formerKeys}',$2::jsonb)
+         WHERE collection='projects' AND id=$1`,
+        [id, JSON.stringify(keys)],
+      );
   });
 }
 

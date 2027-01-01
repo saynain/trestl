@@ -472,7 +472,11 @@ export default function ItemDetail({
         ...changes,
         expectedRevision,
       });
-      setDetail((current) => (current?.item.id === id ? { ...current, item } : current));
+      setDetail((current) =>
+        current?.item.id === id
+          ? { ...current, item: { formerIdentifiers: current.item.formerIdentifiers, ...item } }
+          : current,
+      );
       applyItems([item]);
       // A property-only save from the editor's same base also advances that base safely.
       if (

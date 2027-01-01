@@ -114,12 +114,10 @@ export function itemSearchText(item: WorkItem) {
     .toLowerCase();
 }
 /** Matches item text, or an identifier the item had before a rename or move. */
-export function itemMatcher(search: string, projects: Project[]) {
+export function itemMatcher(search: string) {
   const query = search.trim().toLowerCase();
-  const byId = new Map(projects.map((project) => [project.id, project]));
   return (item: WorkItem) =>
-    itemSearchText(item).includes(query) ||
-    !!matchedFormerIdentifier(query, item, byId.get(item.projectId ?? ''));
+    itemSearchText(item).includes(query) || !!matchedFormerIdentifier(query, item);
 }
 export function isOverdue(item: WorkItem) {
   return !!item.dueDate && item.dueDate < today() && !isDone(item);
@@ -221,11 +219,10 @@ export function filterWorkItems(
   filters: Record<string, string>,
   showDone = false,
   hierarchyItems: WorkItem[] = items,
-  projects: Project[] = [],
 ) {
   const parents = new Set(hierarchyItems.map((item) => item.parentId).filter(Boolean));
   const search = (filters.search || '').trim();
-  const matches = itemMatcher(search, projects);
+  const matches = itemMatcher(search);
   const priorityFilter = (filters.priority || '').split(',').map((value) => value.trim());
   const validPriorities = priorityFilter.every((value) =>
     priorities.some((priority) => priority.id === value),

@@ -72,10 +72,13 @@ import { registerWorkspaceRoutes } from './workspace-routes.ts';
 import {
   findItemByIdentifier,
   hasNumberedItems,
+  inboxPrefix,
   nextItemIdentifier,
+  recordIdentifier,
   reservedProjectKeys,
+  withFormerIdentifiers,
 } from './item-identifiers.ts';
-import { formerIdentifiers, matchedFormerIdentifier } from '../shared/identifiers.ts';
+import { matchedFormerIdentifier } from '../shared/identifiers.ts';
 import { seedDemo } from './seed.ts';
 import { openapi } from './openapi.ts';
 import { forgetBinding } from './git-connections.ts';
@@ -1136,7 +1139,11 @@ export async function createApp(
       condition.split(',').some((value) => value.trim().replace(/^W\//, '') === etag)
     )
       return reply.code(304).send();
-    return visibleData(user);
+    const visible = await visibleData(user);
+    return {
+      ...visible,
+      items: await withFormerIdentifiers(db, workspaceOf(user), visible.items, visible.projects),
+    };
   });
   app.get('/api/v1/activity/heatmap', async (request, reply) => {
     const caller = requireUser(request);
@@ -1300,7 +1307,7 @@ export async function createApp(
       ) ||
       // A project can always take back a key it had before.
       (p.key !== previous?.key &&
-        !previous?.formerKeys?.includes(p.key) &&
+        (p.key === inboxPrefix || !previous?.formerKeys?.includes(p.key)) &&
         (await reservedProjectKeys(s, workspaceOf(u), p.id)).has(p.key))
     )
       fail(409, 'Project key is already in use');
@@ -1397,7 +1404,8 @@ export async function createApp(
       // A key that never numbered an item has no references to keep, so it becomes free again.
       if (p.key !== old.key) {
         const former = new Set(old.formerKeys);
-        if (await hasNumberedItems(s, p.id)) former.add(old.key);
+        if (old.key !== inboxPrefix && (await hasNumberedItems(s, workspaceOf(p), p.id)))
+          former.add(old.key);
         former.delete(p.key);
         p.formerKeys = [...former];
       }
@@ -1570,11 +1578,16 @@ export async function createApp(
     }
     if (query.q) {
       const q = query.q.toLowerCase();
-      const projects = new Map(visible.projects.map((p) => [p.id, p]));
+      items = await withFormerIdentifiers(
+        db,
+        workspaceOf(requireUser(request)),
+        items,
+        visible.projects,
+      );
       items = items.filter(
         (i) =>
           `${i.title} ${i.description} ${i.identifier}`.toLowerCase().includes(q) ||
-          matchedFormerIdentifier(q, i, projects.get(i.projectId ?? '')),
+          matchedFormerIdentifier(q, i),
       );
     }
     items.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
@@ -1701,7 +1714,7 @@ export async function createApp(
         relations.push(r);
     const visible = await visibleData(u);
     return {
-      item,
+      item: (await withFormerIdentifiers(db, workspaceOf(u), [item], visible.projects))[0],
       activity: (
         await store.query<{ data: Activity }>(
           "SELECT data FROM entities WHERE collection='activity' AND data->>'itemId'=$1 ORDER BY data->>'createdAt',id",
@@ -1772,8 +1785,7 @@ export async function createApp(
     )
       fail(403, 'Only the creator can move an item in a way that changes who can access it');
     if (item.projectId !== old.projectId) {
-      const left = old.projectId ? await s.get<Project>('projects', old.projectId) : null;
-      item.formerIdentifiers = [...new Set([...formerIdentifiers(old, left), old.identifier])];
+      await recordIdentifier(tx, old);
       item.identifier = await nextItemIdentifier(tx, item.projectId, workspaceOf(item));
     }
     if (options.integrations !== false)
@@ -1824,6 +1836,7 @@ export async function createApp(
         // Undo completion cancels only its untouched generated follow-up.
         // Independently edited, discussed, or linked work always survives.
         if (!referenced) {
+          await recordIdentifier(tx, next);
           await s.remove('items', next.id);
           await s.remove('recurrenceAnchors', next.id);
           await s.remove('recurrences', item.id);
@@ -1869,7 +1882,6 @@ export async function createApp(
           source: _source,
           externalUrl: _externalUrl,
           createdVia: _createdVia,
-          formerIdentifiers: _formerIdentifiers,
           ...nativeItem
         } = item;
         const next = {
@@ -2024,6 +2036,7 @@ export async function createApp(
       for (const n of await s.list<MentionNotification>('notifications'))
         if (n.itemId === item.id) await s.remove('notifications', n.id);
       await removeCanvasLinks(s, 'item', item.id);
+      await recordIdentifier(tx, item);
       await s.remove('items', item.id);
     });
     return reply.code(204).send();

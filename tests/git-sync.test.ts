@@ -324,14 +324,18 @@ test('verified development events link the pull request once and move active wor
   assert.equal((await get(item.id)).status, 'in_review');
   assert.equal((await request('GET', '/items/' + item.id)).links.length, 1);
 });
-test('a branch named after an old project key still links to its item', async (t) => {
+test('a branch named after a former identifier still links to its item', async (t) => {
   const { app, request, sync, binding, items, projectId } = await setup(t);
   await sync();
   const [item] = await items();
-  await request('PATCH', '/projects/' + projectId, { key: 'WINTER' });
-  await request('PATCH', '/projects/' + projectId, { key: 'SPRING' });
-  const hook = await request('GET', '/integrations/' + binding.id + '/webhook');
   const number = item.identifier.split('-')[1];
+  await app
+    .getDecorator<AppContext>('context')
+    .db.query(
+      "INSERT INTO item_former_identifiers(workspace_id,identifier,item_id,project_id) VALUES ('default',$1,$2,$3)",
+      [`WINTER-${number}`, item.id, projectId],
+    );
+  const hook = await request('GET', '/integrations/' + binding.id + '/webhook');
   for (const key of ['winter', 'winters', 'autumn']) {
     const payload = JSON.stringify({
       repository: { full_name: 'acme/payments' },

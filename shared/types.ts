@@ -128,7 +128,7 @@ export interface WorkItem {
   workspaceId?: string;
   id: string;
   identifier: string;
-  /** Identifiers the item had in other projects; renames are covered by the project's former keys. */
+  /** Identifiers the item had before. Responses add it where it is shown or searched; it is not stored. */
   formerIdentifiers?: string[];
   title: string;
   description: string;

@@ -1,7 +1,11 @@
 import { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
 import { initializeGitSchedule } from './git-coordination.ts';
-import { migrateFormerKeys, migrateItemIdentifiers } from './item-identifiers.ts';
+import {
+  createIdentifierHistory,
+  migrateFormerKeys,
+  migrateItemIdentifiers,
+} from './item-identifiers.ts';
 import { connectionDays } from './oauth/lifetime.ts';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -179,11 +183,12 @@ async function initializeCore(db: Database) {
   await initializeGitSchedule(db);
   await migrateItemIdentifiers(db);
   await db.query(
-    `CREATE INDEX IF NOT EXISTS entities_item_identifier ON entities((upper(data->>'identifier'))) WHERE collection='items'`,
+    `CREATE INDEX IF NOT EXISTS entities_item_identifier ON entities((upper(data->>'identifier') COLLATE "C")) WHERE collection='items'`,
   );
   await db.query(
     `CREATE INDEX IF NOT EXISTS entities_item_project ON entities((data->>'projectId')) WHERE collection='items'`,
   );
+  await createIdentifierHistory(db);
   await migrateFormerKeys(db);
 }
 export function makeStore(db: Database) {
