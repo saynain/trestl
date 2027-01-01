@@ -8,7 +8,7 @@ Manual runs on `main` publish a unique `sha-<commit>-<run>-<attempt>` registry t
 
 For a new release:
 
-1. Update the root, CLI, Tauri config, Cargo manifest, and Cargo lockfile versions together (`pnpm desktop:version` checks them), and the README's pinned examples. Add release notes at `docs/releases/v<version>.md`; the workflow uses this file as the GitHub Release description. Run CI on `main`.
+1. Update the root, CLI, Tauri config, Cargo manifest, and Cargo lockfile versions together (`pnpm desktop:version` checks them), the image in `compose.yaml`, and the pinned examples in the root, `deploy/` and `cli/` READMEs, the [desktop guide](desktop.md) and [container releases](container-releases.md). Add release notes at `docs/releases/v<version>.md`; the workflow uses this file as the GitHub Release description. Run CI on `main`.
 2. Tag that exact commit `v<version>` and push the tag. The application image, CLI, desktop, and website workflows run. Desktop installers join the same GitHub Release once all four platforms are built and tested. See [desktop releases](desktop.md#release-v082).
 3. Verify the release assets and registry digest in Actions. Install the downloaded tarball and test browser login against a server running the matching version.
 

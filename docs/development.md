@@ -39,6 +39,12 @@ configured, it takes precedence over `DATA_DIR`; use a separate disposable
 PostgreSQL database instead. Also clear any production `APP_ORIGIN` override
 when testing locally.
 
+## Demo preview
+
+Run `pnpm preview:demo` to build and serve the app with its real API at http://127.0.0.1:4318. Sign in as `demo@trestl.local` with password `TrestlDemo2026!`. The isolated demo includes overdue work, blocking dependencies, milestones, project updates, private captures, and a roadmap linked to delivery work.
+
+The preview server ignores `.env` and keeps its database under your temporary directory, where it persists across restarts. Set `PREVIEW_DATA_DIR` for a separate database and `PREVIEW_PORT` for another port.
+
 ## CLI browser login
 
 Use the frontend origin shown by `pnpm dev`, so the browser and CLI reach the same installation:
@@ -116,6 +122,7 @@ pnpm build
 | `extensions/raycast/` | Optional Raycast client                                       |
 | `tests/`              | Application and API regression tests                          |
 | `deploy/`             | Portable self-hosting configuration                           |
+| `website/`            | [Website, docs and interactive demo](../website/README.md)    |
 
 The API lives under `/api/v1`; the running server exposes its OpenAPI document
 at `/api/v1/openapi.json`. Browser sessions use HTTP-only cookies and the CLI

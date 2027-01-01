@@ -11,12 +11,31 @@ Run the same Trestl version on every replica, sharing one PostgreSQL database, `
 - [Repository sync](../docs/repository-sync.md#delivery-and-recovery) uses database leases. When upgrading from a version without shared scheduling, stop all old workers before starting the new version. Back up before upgrading.
 - Request rate limits apply per process. Enforce installation-wide quotas at the proxy if needed. Check database load, write contention, memory and provider rate limits before adding replicas.
 
-## Docker Compose
+## Single container
 
-Copy `.env.example` to `.env` in the repository root. Generate two independent values with `openssl rand -hex 32` and set `APP_SECRET` and `POSTGRES_PASSWORD`. Hexadecimal database passwords avoid URL-encoding issues in the connection string. The Compose file refuses to start without both values, using Docker's [required-variable interpolation](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
+To try Trestl, or to run it for yourself on one computer, start the published image with its embedded database:
 
 ```sh
-cp .env.example .env
+docker run -d --name trestl \
+  -p 127.0.0.1:4317:4317 \
+  -e APP_ORIGIN=http://localhost:4317 \
+  -e SECURE_COOKIES=false \
+  -v trestl-data:/app/.data \
+  ghcr.io/saynain/trestl:v0.8.2
+```
+
+Open [localhost:4317](http://localhost:4317) and create your administrator account. The `trestl-data` volume keeps your data when you replace the container. `APP_ORIGIN` is the address you open in the browser; signing in from AI clients needs it. `SECURE_COOKIES=false` is only for plain HTTP on your own computer.
+
+The image is published for `linux/amd64` and `linux/arm64`, so the same command works on Apple Silicon and on a Raspberry Pi with a 64-bit operating system. Release tags are listed under [container releases](../docs/container-releases.md); there is no `latest` tag.
+
+Before you connect repositories, Confluence or an external sign-in provider, set a durable `APP_SECRET`. Generate it once with `openssl rand -hex 32`, store it safely, and pass the same value with `-e APP_SECRET=…` each time you create the container. [Repository sync](../docs/repository-sync.md) and [Confluence](../docs/user-guide.md#confluence-documentation) list their other settings. For a team, use Docker Compose with PostgreSQL.
+
+## Docker Compose
+
+Copy `.env.example` to `.env` in the repository root. If `.env` already exists, edit it and keep its secrets. Generate two independent values with `openssl rand -hex 32` and set `APP_SECRET` and `POSTGRES_PASSWORD`. Hexadecimal database passwords avoid URL-encoding issues in the connection string. The Compose file refuses to start without both values, using Docker's [required-variable interpolation](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
+
+```sh
+cp -n .env.example .env
 # Edit .env and set the two generated secrets.
 docker compose up -d
 docker compose logs -f app
@@ -82,6 +101,15 @@ an example overlay, and the GitOps deployment workflow. Kubernetes requires an
 external PostgreSQL database. Environment-specific
 hostnames, registry locations, database provisioning, and routes belong in your
 own deployment repository.
+
+## Current limits
+
+- Embedded PGlite runs in one process. Use PostgreSQL to run [multiple replicas](#multiple-application-replicas).
+- Some writes still serialize, and substantial filtering and authorization run in application memory. Load-test larger installations and plan for database availability separately.
+- Each repository can sync to one project per workspace.
+- Email and push notification delivery are not implemented.
+- There is no installation-wide JSON restore. [Project export and import](../docs/project-transfer.md) supports portability but does not replace database backups.
+- Database migrations run at startup. Back up before upgrading, and do not run an older version against a migrated database.
 
 ## Backup and restore
 
