@@ -69,7 +69,7 @@ import {
   addMembership,
 } from './workspaces.ts';
 import { registerWorkspaceRoutes } from './workspace-routes.ts';
-import { nextItemIdentifier } from './item-identifiers.ts';
+import { nextItemIdentifier, reservedProjectKeys } from './item-identifiers.ts';
 import { seedDemo } from './seed.ts';
 import { openapi } from './openapi.ts';
 import { forgetBinding } from './git-connections.ts';
@@ -1272,7 +1272,7 @@ export async function createApp(
     }
     return false;
   };
-  const validateProject = async (s: Store, u: User, p: Project) => {
+  const validateProject = async (s: Store, u: User, p: Project, previous?: Project) => {
     if (p.parentId) {
       await checkedProject(s, u, p.parentId);
       let parent = p.parentId;
@@ -1285,10 +1285,13 @@ export async function createApp(
     }
     if (p.startDate && p.dueDate && p.startDate > p.dueDate)
       fail(400, 'Due date must be on or after start date');
+    // An unchanged key stays valid, so existing projects remain editable. One message covers
+    // every case because the key may belong to a private project.
     if (
       (await s.list<Project>('projects')).some(
         (other) => other.id !== p.id && other.key === p.key && sameWorkspace(u, other),
-      )
+      ) ||
+      (p.key !== previous?.key && (await reservedProjectKeys(s, workspaceOf(u), p.id)).has(p.key))
     )
       fail(409, 'Project key is already in use');
   };
@@ -1370,6 +1373,8 @@ export async function createApp(
       const old = await checkedProject(s, u, request.params.id);
       if (input.visibility && input.visibility !== old.visibility && old.ownerId !== u.id)
         fail(403, 'Only the owner can change project visibility');
+      if (input.key && input.key !== old.key && old.ownerId !== u.id && u.role !== 'admin')
+        fail(403, 'Only the owner or an admin can change the project key');
       const p = { ...old, ...input };
       if (input.memberIds !== undefined) {
         const members = input.memberIds.filter((memberId) => memberId !== old.ownerId).sort();
@@ -1378,7 +1383,7 @@ export async function createApp(
           fail(403, 'Only the owner can change project members');
         await validateProjectMembers(s, p);
       }
-      await validateProject(s, u, p);
+      await validateProject(s, u, p, old);
       await validateProjectCanvasMentions(s, u, p.description, old.description);
       if (
         old.ownerId !== u.id &&
