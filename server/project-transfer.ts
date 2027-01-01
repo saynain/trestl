@@ -19,7 +19,7 @@ import type {
 } from '../shared/types.ts';
 import type { ProjectImportPreview, ProjectImportResult } from '../shared/project-transfer.ts';
 import { sameWorkspace, workspaceOf, workspaceMembers } from './workspaces.ts';
-import { nextItemIdentifier } from './item-identifiers.ts';
+import { nextItemIdentifier, reservedProjectKeys } from './item-identifiers.ts';
 import { filterRoadmapReferences } from './roadmap.ts';
 import {
   projectPackage,
@@ -212,7 +212,10 @@ export function registerProjectTransfer(
     const existing = (await ctx.store.list<Project>('projects')).filter((p) =>
       sameWorkspace(user, p),
     );
-    const keys = new Set(existing.map((p) => p.key.toUpperCase()));
+    const keys = new Set([
+      ...existing.map((p) => p.key.toUpperCase()),
+      ...(await reservedProjectKeys(ctx.db, workspaceOf(user))),
+    ]);
     const names = new Set(existing.map((p) => p.name.toLowerCase()));
     const projects = [...data.projects]
       .sort((a, b) =>
@@ -313,7 +316,10 @@ export function registerProjectTransfer(
         )
           fail(400, 'Review every project in the file');
         const existing = (await s.list<Project>('projects')).filter((p) => sameWorkspace(user, p));
-        const keys = new Set(existing.map((p) => p.key.toUpperCase()));
+        const keys = new Set([
+          ...existing.map((p) => p.key.toUpperCase()),
+          ...(await reservedProjectKeys(tx, workspaceOf(user))),
+        ]);
         const names = new Set(existing.map((p) => p.name.toLowerCase()));
         for (const option of options.values()) {
           if (keys.has(option.key) || names.has(option.name.toLowerCase()))
