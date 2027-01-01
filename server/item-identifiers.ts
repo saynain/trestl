@@ -1,4 +1,6 @@
 import type { Database } from './db.ts';
+import type { Project, WorkItem } from '../shared/types.ts';
+import { parseIdentifier } from '../shared/identifiers.ts';
 
 /** Minimum width only: 99 is followed by 100, without truncation. */
 export const formatItemIdentifier = (prefix: string, number: string | number) =>
@@ -8,8 +10,9 @@ export const formatItemIdentifier = (prefix: string, number: string | number) =>
 export const inboxPrefix = 'INBOX';
 
 /**
- * Prefixes a project cannot take because items elsewhere in the workspace still carry them.
- * Renaming a project leaves its existing identifiers behind, so a key can outlive its project's use.
+ * Keys a project cannot take: the current and former keys of other projects, and prefixes that
+ * items elsewhere in the workspace carry or used to carry. Reusing one would make an old
+ * identifier lead to a different item.
  */
 export async function reservedProjectKeys(
   db: Pick<Database, 'query'>,
@@ -17,11 +20,25 @@ export async function reservedProjectKeys(
   projectId?: string,
 ): Promise<Set<string>> {
   const { rows } = await db.query<{ prefix: string }>(
-    `SELECT DISTINCT upper(substring(data->>'identifier' from '^(.+)-[0-9]+$')) AS prefix
-     FROM entities
-     WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
-       AND data->>'identifier' ~ '^.+-[0-9]+$'
-       AND ($2::text IS NULL OR data->>'projectId' IS DISTINCT FROM $2::text)`,
+    `WITH others AS (
+       SELECT data FROM entities
+       WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
+         AND ($2::text IS NULL OR data->>'projectId' IS DISTINCT FROM $2::text)
+     ), projects AS (
+       SELECT data FROM entities
+       WHERE collection='projects' AND COALESCE(data->>'workspaceId','default')=$1
+         AND ($2::text IS NULL OR id<>$2::text)
+     ), identifiers AS (
+       SELECT data->>'identifier' AS identifier FROM others
+       UNION
+       SELECT jsonb_array_elements_text(data->'formerIdentifiers') FROM others
+       WHERE data ? 'formerIdentifiers'
+     )
+     SELECT upper(substring(identifier from '^(.+)-[0-9]+$')) AS prefix FROM identifiers
+     WHERE identifier ~ '^.+-[0-9]+$'
+     UNION SELECT upper(data->>'key') FROM projects
+     UNION SELECT upper(jsonb_array_elements_text(data->'formerKeys')) FROM projects
+     WHERE data ? 'formerKeys'`,
     [workspaceId, projectId ?? null],
   );
   return new Set([inboxPrefix, ...rows.map((row) => row.prefix)]);
@@ -49,6 +66,111 @@ export async function nextItemIdentifier(
     [workspaceId, projectId ?? ''],
   );
   return formatItemIdentifier(project?.key ?? inboxPrefix, rows[0]!.number);
+}
+
+/** Whether the project ever numbered an item, so its key may appear in old references. */
+export async function hasNumberedItems(
+  db: Pick<Database, 'query'>,
+  projectId: string,
+): Promise<boolean> {
+  return !!(await db.query('SELECT 1 FROM item_counters WHERE project_id=$1 LIMIT 1', [projectId]))
+    .rows.length;
+}
+
+/**
+ * Finds an item by its current identifier or one it had before. Callers must check access
+ * afterwards, and answer as if nothing was found when it is missing.
+ */
+export async function findItemByIdentifier(
+  db: Pick<Database, 'query'>,
+  workspaceId: string,
+  reference: string,
+): Promise<WorkItem | null> {
+  const parsed = parseIdentifier(reference);
+  // Older installations can hold duplicates from before keys were reserved. The project that has
+  // the key now comes first.
+  const current = await db.query<{ data: WorkItem }>(
+    `SELECT i.data FROM entities i
+     LEFT JOIN entities p ON p.collection='projects' AND p.id=i.data->>'projectId'
+     WHERE i.collection='items' AND upper(i.data->>'identifier')=upper($2)
+       AND COALESCE(i.data->>'workspaceId','default')=$1
+     ORDER BY COALESCE(upper(p.data->>'key')=$3,false) DESC, i.id LIMIT 1`,
+    [workspaceId, reference.trim(), parsed?.prefix ?? ''],
+  );
+  if (current.rows[0] || !parsed) return current.rows[0]?.data ?? null;
+  // A renamed project: the number still belongs to the same item.
+  const renamed = await db.query<{ data: WorkItem }>(
+    `SELECT i.data FROM entities p
+     JOIN entities i ON i.collection='items' AND i.data->>'projectId'=p.id
+     WHERE p.collection='projects' AND COALESCE(p.data->>'workspaceId','default')=$1
+       AND p.data->'formerKeys' ? $2
+       AND i.data->>'identifier' ~ ('-0*' || $3 || '$')
+     ORDER BY i.id LIMIT 1`,
+    [workspaceId, parsed.prefix, parsed.number.replace(/^0+(?=.)/, '')],
+  );
+  if (renamed.rows[0]) return renamed.rows[0].data;
+  // An item that has since moved to another project.
+  const moved = await db.query<{ data: WorkItem }>(
+    `SELECT data FROM entities
+     WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
+       AND data @> jsonb_build_object('formerIdentifiers', jsonb_build_array($2::text))
+     ORDER BY id LIMIT 1`,
+    [workspaceId, reference.trim().toUpperCase()],
+  );
+  return moved.rows[0]?.data ?? null;
+}
+
+/**
+ * Projects renamed before former keys were recorded: recover them from the identifiers their items
+ * still carry. A prefix that another project also has or uses is reported and left alone.
+ */
+export async function migrateFormerKeys(db: Database): Promise<void> {
+  await db.transaction(async (tx) => {
+    const started = await tx.query(
+      `INSERT INTO entities(collection,id,data) VALUES ('system','project-former-keys-v1','{}')
+       ON CONFLICT DO NOTHING RETURNING id`,
+    );
+    if (!started.rows.length) return;
+    const projects = (
+      await tx.query<{ data: Project }>("SELECT data FROM entities WHERE collection='projects'")
+    ).rows.map((row) => row.data);
+    const used = (
+      await tx.query<{ workspace: string; project: string | null; prefix: string; items: number }>(
+        `SELECT COALESCE(data->>'workspaceId','default') AS workspace, data->>'projectId' AS project,
+           upper(substring(data->>'identifier' from '^(.+)-[0-9]+$')) AS prefix, count(*)::integer AS items
+         FROM entities WHERE collection='items' AND data->>'identifier' ~ '^.+-[0-9]+$'
+         GROUP BY 1,2,3 ORDER BY 1,2,3`,
+      )
+    ).rows;
+    for (const project of projects) {
+      const workspace = project.workspaceId ?? 'default';
+      const inWorkspace = projects.filter(
+        (other) => other.id !== project.id && (other.workspaceId ?? 'default') === workspace,
+      );
+      const recovered: string[] = [];
+      for (const { prefix, items } of used.filter((row) => row.project === project.id)) {
+        if (prefix === project.key?.toUpperCase()) continue;
+        const contested =
+          prefix === inboxPrefix ||
+          inWorkspace.some((other) => other.key?.toUpperCase() === prefix) ||
+          used.some(
+            (row) =>
+              row.workspace === workspace && row.project !== project.id && row.prefix === prefix,
+          );
+        if (contested)
+          console.warn(
+            `Project ${project.key}: ${items} work item(s) still use the earlier key ${prefix}, which is also used elsewhere. ${prefix} was not recorded as a former key of ${project.key}.`,
+          );
+        else recovered.push(prefix);
+      }
+      if (recovered.length)
+        await tx.query(
+          `UPDATE entities SET data=jsonb_set(data,'{formerKeys}',$2::jsonb)
+           WHERE collection='projects' AND id=$1`,
+          [project.id, JSON.stringify(recovered)],
+        );
+    }
+  });
 }
 
 /** One-time renumbering, with an audit map and counters committed together. */

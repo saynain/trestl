@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../lib/context';
 import { itemActions, shortcuts, formatShortcut, type ShortcutId } from '../lib/shortcuts';
-import { navigate, itemSearchText, readRoute } from '../lib/model';
+import { navigate, itemMatcher, readRoute } from '../lib/model';
 import { projectAncestors } from '../lib/navigation';
 import { openProject } from '../lib/project-picker';
 import { Modal, ProjectIcon, StatusIcon } from './ui';
@@ -179,7 +179,7 @@ export default function CommandPalette({
       run: () => openProject(data, p.id),
     }));
   const items: Entry[] = data.items
-    .filter((i) => itemSearchText(i).includes(q))
+    .filter(itemMatcher(query, data.projects))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, 15)
     .map((i) => ({

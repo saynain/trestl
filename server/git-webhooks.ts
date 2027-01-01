@@ -4,7 +4,8 @@ import { z } from 'zod';
 import type { AppContext } from './context.ts';
 import { locked, ownerOf, type Integration } from './git-sync.ts';
 import { webRoot } from './integration-provider.ts';
-import type { ResourceLink, WorkItem } from '../shared/types.ts';
+import type { Project, ResourceLink, WorkItem } from '../shared/types.ts';
+import { formerIdentifiers } from '../shared/identifiers.ts';
 
 const hookPath = '/hooks/git/';
 function hookSecret(i: Integration) {
@@ -175,6 +176,7 @@ export function registerGitWebhooks(
               const current = await s.get<Integration>('integrations', i.id);
               if (!current?.policy?.development || current.createdAt !== i.createdAt) return;
               const owner = await ownerOf(ctx, s, i);
+              const project = await s.get<Project>('projects', i.projectId);
               const existing = await s.query<{ item: string; url: string }>(
                 `SELECT data->>'itemId' AS item, data->>'url' AS url FROM entities
                  WHERE collection='links' AND data->>'url'=ANY($1::text[])`,
@@ -192,9 +194,13 @@ export function registerGitWebhooks(
                   item.source.integrationId !== i.id
                 )
                   continue;
+                // Branches and pull requests named before a rename or move still count.
+                const names = [item.identifier, ...formerIdentifiers(item, project)].map((name) =>
+                  name.replace(/[^A-Za-z0-9]/g, '\\$&'),
+                );
                 const reference = new RegExp(
                   '(?:^|[^a-z0-9_])(?:' +
-                    item.identifier +
+                    names.join('|') +
                     '|#' +
                     item.source.number +
                     ')(?![a-z0-9_])',

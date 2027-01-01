@@ -20,6 +20,7 @@ import type {
 import type { ProjectImportPreview, ProjectImportResult } from '../shared/project-transfer.ts';
 import { sameWorkspace, workspaceOf, workspaceMembers } from './workspaces.ts';
 import { nextItemIdentifier, reservedProjectKeys } from './item-identifiers.ts';
+import { parseIdentifier } from '../shared/identifiers.ts';
 import { filterRoadmapReferences } from './roadmap.ts';
 import {
   projectPackage,
@@ -212,10 +213,7 @@ export function registerProjectTransfer(
     const existing = (await ctx.store.list<Project>('projects')).filter((p) =>
       sameWorkspace(user, p),
     );
-    const keys = new Set([
-      ...existing.map((p) => p.key.toUpperCase()),
-      ...(await reservedProjectKeys(ctx.db, workspaceOf(user))),
-    ]);
+    const keys = await reservedProjectKeys(ctx.db, workspaceOf(user));
     const names = new Set(existing.map((p) => p.name.toLowerCase()));
     const projects = [...data.projects]
       .sort((a, b) =>
@@ -316,10 +314,7 @@ export function registerProjectTransfer(
         )
           fail(400, 'Review every project in the file');
         const existing = (await s.list<Project>('projects')).filter((p) => sameWorkspace(user, p));
-        const keys = new Set([
-          ...existing.map((p) => p.key.toUpperCase()),
-          ...(await reservedProjectKeys(tx, workspaceOf(user))),
-        ]);
+        const keys = await reservedProjectKeys(tx, workspaceOf(user));
         const names = new Set(existing.map((p) => p.name.toLowerCase()));
         for (const option of options.values()) {
           if (keys.has(option.key) || names.has(option.name.toLowerCase()))
@@ -389,8 +384,13 @@ export function registerProjectTransfer(
           });
         }
         const namesById = new Map(data.people.map((p) => [p.id, p.name]));
-        for (const item of [...data.items].sort((a, b) =>
-          a.identifier.localeCompare(b.identifier, undefined, { numeric: true }),
+        // By number first: a renamed project's file can mix its old and new keys.
+        const order = (identifier: string) =>
+          Number(parseIdentifier(identifier)?.number ?? Infinity);
+        for (const item of [...data.items].sort(
+          (a, b) =>
+            order(a.identifier) - order(b.identifier) ||
+            a.identifier.localeCompare(b.identifier, undefined, { numeric: true }),
         )) {
           const projectId = projectIds.get(item.projectId)!;
           await s.put<WorkItem>('items', {

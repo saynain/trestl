@@ -82,10 +82,18 @@ test('a key stays unavailable while items in another project still use it', asyn
     // The project can take its own key back.
     assert.equal((await admin('PATCH', `/projects/${first.id}`, { key: 'OLD' })).statusCode, 200);
     await admin('PATCH', `/projects/${first.id}`, { key: 'NEW' });
+    // Deleting the items does not free the key: old references must never reach another item.
     assert.equal((await admin('DELETE', `/items/${item.id}`)).statusCode, 204);
+    const taken = { key: 'OLD' };
+    assert.equal((await other.api('PATCH', `/projects/${second.id}`, taken)).statusCode, 409);
+    // Deleting the whole project does.
+    assert.equal((await admin('DELETE', `/projects/${first.id}`)).statusCode, 204);
+    assert.equal((await other.api('PATCH', `/projects/${second.id}`, taken)).statusCode, 200);
+    // A key that never numbered an item is free as soon as the project changes it.
+    await other.api('PATCH', `/projects/${second.id}`, { key: 'THIRD' });
     assert.equal(
-      (await other.api('PATCH', `/projects/${second.id}`, { key: 'OLD' })).statusCode,
-      200,
+      (await other.api('POST', '/projects', { key: 'OLD', name: 'Fresh' })).statusCode,
+      201,
     );
   } finally {
     await app.close();

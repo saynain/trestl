@@ -1,4 +1,5 @@
 import type { Bootstrap, Priority, Project, Status, WorkItem } from '../../shared/types';
+import { matchedFormerIdentifier } from '../../shared/identifiers';
 const statusMeta: Record<Status, { name: string; color: string }> = {
   backlog: { name: 'Backlog', color: '#9da5af' },
   todo: { name: 'Todo', color: '#87919b' },
@@ -112,6 +113,14 @@ export function itemSearchText(item: WorkItem) {
     .join(' ')
     .toLowerCase();
 }
+/** Matches item text, or an identifier the item had before a rename or move. */
+export function itemMatcher(search: string, projects: Project[]) {
+  const query = search.trim().toLowerCase();
+  const byId = new Map(projects.map((project) => [project.id, project]));
+  return (item: WorkItem) =>
+    itemSearchText(item).includes(query) ||
+    !!matchedFormerIdentifier(query, item, byId.get(item.projectId ?? ''));
+}
 export function isOverdue(item: WorkItem) {
   return !!item.dueDate && item.dueDate < today() && !isDone(item);
 }
@@ -212,9 +221,11 @@ export function filterWorkItems(
   filters: Record<string, string>,
   showDone = false,
   hierarchyItems: WorkItem[] = items,
+  projects: Project[] = [],
 ) {
   const parents = new Set(hierarchyItems.map((item) => item.parentId).filter(Boolean));
-  const search = (filters.search || '').trim().toLowerCase();
+  const search = (filters.search || '').trim();
+  const matches = itemMatcher(search, projects);
   const priorityFilter = (filters.priority || '').split(',').map((value) => value.trim());
   const validPriorities = priorityFilter.every((value) =>
     priorities.some((priority) => priority.id === value),
@@ -244,7 +255,7 @@ export function filterWorkItems(
           : filters.source.startsWith('integration:')
             ? item.source?.integrationId === filters.source.slice('integration:'.length)
             : item.source?.provider === filters.source)) &&
-      (!search || itemSearchText(item).includes(search)),
+      (!search || matches(item)),
   );
 }
 /** An item belongs to every one of its tags; names are case-insensitive. */

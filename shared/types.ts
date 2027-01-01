@@ -33,6 +33,8 @@ export interface Project {
   workspaceId?: string;
   id: string;
   key: string;
+  /** Keys the project had before. They stay reserved, so old identifiers keep working. */
+  formerKeys?: string[];
   name: string;
   description: string;
   color: string;
@@ -126,6 +128,8 @@ export interface WorkItem {
   workspaceId?: string;
   id: string;
   identifier: string;
+  /** Identifiers the item had in other projects; renames are covered by the project's former keys. */
+  formerIdentifiers?: string[];
   title: string;
   description: string;
   projectId: string | null;

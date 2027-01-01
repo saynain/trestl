@@ -69,7 +69,13 @@ import {
   addMembership,
 } from './workspaces.ts';
 import { registerWorkspaceRoutes } from './workspace-routes.ts';
-import { nextItemIdentifier, reservedProjectKeys } from './item-identifiers.ts';
+import {
+  findItemByIdentifier,
+  hasNumberedItems,
+  nextItemIdentifier,
+  reservedProjectKeys,
+} from './item-identifiers.ts';
+import { formerIdentifiers, matchedFormerIdentifier } from '../shared/identifiers.ts';
 import { seedDemo } from './seed.ts';
 import { openapi } from './openapi.ts';
 import { forgetBinding } from './git-connections.ts';
@@ -463,10 +469,7 @@ export async function createApp(
     });
   const findItem = async (s: Store, user: User, key: string) =>
     (await s.get<WorkItem>('items', key)) ??
-    (await s.list<WorkItem>('items')).find(
-      (i) => sameWorkspace(user, i) && i.identifier.toLowerCase() === key.toLowerCase(),
-    ) ??
-    null;
+    (await findItemByIdentifier(s, workspaceOf(user), key));
   const checkedItem = async (s: Store, user: User, key: string) => {
     const item = await findItem(s, user, key);
     if (!item || !(await canItemIn(s, user, item.id))) return fail(404, 'Work item not found');
@@ -547,11 +550,15 @@ export async function createApp(
       .send(Buffer.from(image.data));
   });
   const checkedProject = async (s: Store, user: User, key: string) => {
-    const project =
-      (await s.get<Project>('projects', key)) ??
-      (await s.list<Project>('projects')).find(
-        (p) => sameWorkspace(user, p) && p.key.toLowerCase() === key.toLowerCase(),
-      );
+    let project = await s.get<Project>('projects', key);
+    if (!project) {
+      const wanted = key.toUpperCase();
+      const projects = await s.listWorkspace<Project>('projects', workspaceOf(user));
+      project =
+        projects.find((p) => p.key.toUpperCase() === wanted) ??
+        projects.find((p) => p.formerKeys?.includes(wanted)) ??
+        null;
+    }
     if (!project || !(await canProjectIn(s, user, project.id)))
       return fail(404, 'Project not found');
     return project;
@@ -1291,7 +1298,10 @@ export async function createApp(
       (await s.list<Project>('projects')).some(
         (other) => other.id !== p.id && other.key === p.key && sameWorkspace(u, other),
       ) ||
-      (p.key !== previous?.key && (await reservedProjectKeys(s, workspaceOf(u), p.id)).has(p.key))
+      // A project can always take back a key it had before.
+      (p.key !== previous?.key &&
+        !previous?.formerKeys?.includes(p.key) &&
+        (await reservedProjectKeys(s, workspaceOf(u), p.id)).has(p.key))
     )
       fail(409, 'Project key is already in use');
   };
@@ -1384,6 +1394,13 @@ export async function createApp(
         await validateProjectMembers(s, p);
       }
       await validateProject(s, u, p, old);
+      // A key that never numbered an item has no references to keep, so it becomes free again.
+      if (p.key !== old.key) {
+        const former = new Set(old.formerKeys);
+        if (await hasNumberedItems(s, p.id)) former.add(old.key);
+        former.delete(p.key);
+        p.formerKeys = [...former];
+      }
       await validateProjectCanvasMentions(s, u, p.description, old.description);
       if (
         old.ownerId !== u.id &&
@@ -1534,7 +1551,8 @@ export async function createApp(
       .parse(request.query);
     if (query.projectId && query.projectId !== 'null')
       query.projectId = (await checkedProject(store, requireUser(request), query.projectId)).id;
-    let items = (await visibleData(requireUser(request))).items;
+    const visible = await visibleData(requireUser(request));
+    let items = visible.items;
     for (const key of [
       'projectId',
       'status',
@@ -1552,8 +1570,11 @@ export async function createApp(
     }
     if (query.q) {
       const q = query.q.toLowerCase();
-      items = items.filter((i) =>
-        `${i.title} ${i.description} ${i.identifier}`.toLowerCase().includes(q),
+      const projects = new Map(visible.projects.map((p) => [p.id, p]));
+      items = items.filter(
+        (i) =>
+          `${i.title} ${i.description} ${i.identifier}`.toLowerCase().includes(q) ||
+          matchedFormerIdentifier(q, i, projects.get(i.projectId ?? '')),
       );
     }
     items.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
@@ -1750,8 +1771,11 @@ export async function createApp(
       (await changesAudience(s, 'items', item))
     )
       fail(403, 'Only the creator can move an item in a way that changes who can access it');
-    if (item.projectId !== old.projectId)
+    if (item.projectId !== old.projectId) {
+      const left = old.projectId ? await s.get<Project>('projects', old.projectId) : null;
+      item.formerIdentifiers = [...new Set([...formerIdentifiers(old, left), old.identifier])];
       item.identifier = await nextItemIdentifier(tx, item.projectId, workspaceOf(item));
+    }
     if (options.integrations !== false)
       await queueIssue(ctx, s, u, item, { old, browser: !tokenActors.has(u) });
     const saved = await s.put('items', item, expectedRevision);
@@ -1845,6 +1869,7 @@ export async function createApp(
           source: _source,
           externalUrl: _externalUrl,
           createdVia: _createdVia,
+          formerIdentifiers: _formerIdentifiers,
           ...nativeItem
         } = item;
         const next = {
