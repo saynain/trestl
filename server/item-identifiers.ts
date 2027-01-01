@@ -9,15 +9,24 @@ export const formatItemIdentifier = (prefix: string, number: string | number) =>
 /** Prefix of items without a project, so no project may take it as its key. */
 export const inboxPrefix = 'INBOX';
 
+/**
+ * Every identifier with the prefix: `.` follows `-`. Unlike LIKE with a parameter, the range can
+ * always use an index.
+ */
+const withPrefix = (identifier: string, prefix: string) =>
+  `${identifier} >= ${prefix}::text || '-' AND ${identifier} < ${prefix}::text || '.'
+   AND ${identifier} ~ '^.+-[0-9]+$'`;
+const currentIdentifier = `upper(data->>'identifier') COLLATE "C"`;
+
 /** Numbers used after a prefix, on current items or as recorded former identifiers. */
 const usedNumbers = `SELECT substr(identifier, length($2::text)+2) AS number FROM (
     SELECT upper(data->>'identifier') COLLATE "C" AS identifier FROM entities
     WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
-      AND upper(data->>'identifier') COLLATE "C" LIKE $2::text || '-%'
+      AND ${withPrefix(currentIdentifier, '$2')}
     UNION ALL
     SELECT identifier FROM item_former_identifiers
-    WHERE workspace_id=$1 AND identifier LIKE $2::text || '-%'
-  ) used WHERE substr(identifier, length($2::text)+2) ~ '^[0-9]+$'`;
+    WHERE workspace_id=$1 AND ${withPrefix('identifier', '$2')}
+  ) used`;
 
 /**
  * Former identifiers, each with the one item it leads to. `project_id` is the project the item was
@@ -58,16 +67,16 @@ export async function withFormerIdentifiers(
   items: WorkItem[],
   projects: Pick<Project, 'id'>[],
 ): Promise<WorkItem[]> {
-  const { rows } = await db.query<{ item: string; identifier: string; project: string | null }>(
-    `SELECT item_id AS item, identifier, project_id AS project FROM item_former_identifiers
-     WHERE workspace_id=$1 AND ($2::text IS NULL OR item_id=$2::text) ORDER BY identifier`,
-    [workspaceId, items.length === 1 ? items[0].id : null],
+  if (!items.length) return items;
+  const { rows } = await db.query<{ item: string; identifier: string }>(
+    `SELECT item_id AS item, identifier FROM item_former_identifiers
+     WHERE workspace_id=$1 AND item_id=ANY($2::text[])
+       AND (project_id IS NULL OR project_id=ANY($3::text[])) ORDER BY identifier`,
+    [workspaceId, items.map((item) => item.id), projects.map((project) => project.id)],
   );
-  const visible = new Set(projects.map((project) => project.id));
   const byItem = new Map<string, string[]>();
-  for (const { item, identifier, project } of rows)
-    if (project === null || visible.has(project))
-      byItem.set(item, [...(byItem.get(item) ?? []), identifier]);
+  for (const { item, identifier } of rows)
+    byItem.set(item, [...(byItem.get(item) ?? []), identifier]);
   return items.map((item) => {
     // A project that takes back an earlier key makes a former identifier current again.
     const former = byItem
@@ -83,20 +92,45 @@ export async function withFormerIdentifiers(
  * project, because the key would give their former identifiers to other items. Only the project's
  * own former keys are exempt, which callers check.
  */
+export async function isProjectKeyReserved(
+  db: Pick<Database, 'query'>,
+  workspaceId: string,
+  key: string,
+  projectId: string,
+): Promise<boolean> {
+  if (key === inboxPrefix) return true;
+  const { rows } = await db.query<{ reserved: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM entities
+       WHERE collection='projects' AND COALESCE(data->>'workspaceId','default')=$1 AND id<>$3
+         AND (upper(data->>'key')=$2::text OR data->'formerKeys' ? $2::text)
+     ) OR EXISTS (
+       SELECT 1 FROM entities
+       WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
+         AND data->>'projectId' IS DISTINCT FROM $3::text
+         AND ${withPrefix(currentIdentifier, '$2')}
+     ) OR EXISTS (
+       SELECT 1 FROM item_former_identifiers f
+       JOIN entities i ON i.collection='items' AND i.id=f.item_id
+       WHERE f.workspace_id=$1 AND ${withPrefix('f.identifier', '$2')}
+     ) AS reserved`,
+    [workspaceId, key, projectId],
+  );
+  return rows[0]!.reserved;
+}
+
+/** Every key `isProjectKeyReserved` refuses for a new project, for imports that pick free keys. */
 export async function reservedProjectKeys(
   db: Pick<Database, 'query'>,
   workspaceId: string,
-  projectId?: string,
 ): Promise<Set<string>> {
   const { rows } = await db.query<{ prefix: string }>(
     `WITH projects AS (
        SELECT data FROM entities
        WHERE collection='projects' AND COALESCE(data->>'workspaceId','default')=$1
-         AND ($2::text IS NULL OR id<>$2::text)
      ), identifiers AS (
        SELECT data->>'identifier' AS identifier FROM entities
        WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
-         AND ($2::text IS NULL OR data->>'projectId' IS DISTINCT FROM $2::text)
        UNION ALL
        SELECT f.identifier FROM item_former_identifiers f
        JOIN entities i ON i.collection='items' AND i.id=f.item_id
@@ -107,7 +141,7 @@ export async function reservedProjectKeys(
      UNION SELECT upper(data->>'key') FROM projects
      UNION SELECT upper(jsonb_array_elements_text(data->'formerKeys')) FROM projects
      WHERE data ? 'formerKeys'`,
-    [workspaceId, projectId ?? null],
+    [workspaceId],
   );
   return new Set([inboxPrefix, ...rows.map((row) => row.prefix)]);
 }
