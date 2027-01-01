@@ -10,6 +10,8 @@ import {
   collectInstallers,
   checksumInstallers,
   configureUpdater,
+  replaceUpdaterKey,
+  verifyUpdateSignatures,
   targets,
 } from '../scripts/desktop-release.mjs';
 import { ensureRelease } from '../scripts/ensure-release.mjs';
@@ -127,6 +129,17 @@ test('the update feed can be built with or without Windows signing', async () =>
     );
     await configureUpdater(root);
     assert.deepEqual(await read(), { bundle: { windows, createUpdaterArtifacts: true } });
+    // The app and the bundler must go on agreeing when a test build gets its own key.
+    await writeFile(join(root, 'test.pub'), 'another key\n');
+    await replaceUpdaterKey(root, join(root, 'test.pub'));
+    await configureUpdater(root);
+    assert.equal(await readFile(join(root, 'src-tauri/updater.pub'), 'utf8'), 'another key');
+    await writeFile(join(root, 'src-tauri/updater.pub'), 'key');
+    await assert.rejects(configureUpdater(root), /public keys must agree/);
+    await assert.rejects(
+      verifyUpdateSignatures(root, root, 'unknown'),
+      /Unsupported desktop target/,
+    );
   });
 });
 test('CLI and desktop release creation tolerate a concurrent creator without editing a release', () => {

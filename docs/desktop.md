@@ -99,10 +99,11 @@ logout` only removes the CLI's saved copy.
 The footer of the **Check for Updates…** window shows the installed version, even when
 the release feed is unavailable. On macOS, **Trestl → About Trestl** shows it too.
 
-Updates install themselves from releases that include an update feed, `latest.json`.
-v0.8.2 has none yet. When the latest release has no feed, **Check for Updates…** opens
-the downloads on GitHub instead: quit Trestl and install the newer version over the old
-one. Your data stays in the data folder. Development builds can share a version number:
+Updates need a release with an update feed, `latest.json`. If the latest release has
+none, **Check for Updates…** opens the downloads on GitHub instead: quit Trestl and
+install the newer version over the old one. Your data stays in the data folder.
+Test builds from workflow runs trust a key of their own, so install releases over them
+by hand. Development builds can share a version number:
 replacing a local `0.8.2` build with a newer `0.8.2` build requires a manual
 installation because the updater only offers higher versions.
 
@@ -286,8 +287,12 @@ Updater signatures are separate from Apple/Windows code signing. The public key
 is committed in `src-tauri/updater.pub` and `tauri.conf.json`; the native updater
 and bundler must use the same key. The release workflow needs the private half in
 the repository secret `TAURI_SIGNING_PRIVATE_KEY`, and
-`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key is password-protected. PR/manual
-builds do not need private keys and do not produce publishable update feeds.
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key is password-protected. PR, branch and
+manual builds cannot read it. They sign with a throwaway key made in the job, which
+rehearses the release steps and produces nothing that an installed release accepts.
+
+The key was replaced in v0.8.2, the first release with desktop installers, because the
+private half of the earlier one was lost. Nobody had installed a release that trusted it.
 
 Keep a secure backup of the private key. **Do not generate a replacement key for
 each release.** Installed apps trust the public key they shipped with. Losing or

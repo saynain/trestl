@@ -155,14 +155,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not install Windows signing tool' }
           $script = Join-Path $env:GITHUB_WORKSPACE 'scripts/sign-desktop-windows.ps1'
           @{ bundle = @{ windows = @{ signCommand = @{ cmd = 'pwsh'; args = @('-NoProfile', '-File', $script, '%1') } } } } | ConvertTo-Json -Depth 6 | Set-Content src-tauri/signing.release.json
+      # Test builds sign their updates with a key that lives only in this job, so that a release is
+      # not the first build to do it. They cannot read the real one.
+      - name: Make a throwaway updater key
+        if: github.ref_type != 'tag'
+        run: |
+          pnpm tauri signer generate --ci -w "$RUNNER_TEMP/updater.key" > /dev/null
+          node scripts/desktop-release.mjs replace-updater-key "$RUNNER_TEMP/updater.key.pub"
       - name: Configure signed updater artifacts
-        if: needs.verify.outputs.updates == 'true'
+        if: github.ref_type != 'tag' || needs.verify.outputs.updates == 'true'
         run: node scripts/desktop-release.mjs configure-updater
       - name: Build test installers
         if: github.ref_type != 'tag'
         env:
           APPLE_SIGNING_IDENTITY: '-'
-        run: pnpm desktop:build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} -- --locked
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/updater.key")"
+          pnpm desktop:build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config src-tauri/updater.release.json -- --locked
       - name: Build release installers
         if: github.ref_type == 'tag'
         env:
@@ -214,9 +224,12 @@ jobs:
         run: pnpm test:desktop-package
       - name: Collect installers
         run: |
-          args=()
-          if [[ '${{ needs.verify.outputs.updates }}' == true ]]; then args+=(--updates); fi
-          node scripts/desktop-release.mjs collect ${{ matrix.target }} "${args[@]}"
+          if [[ -f src-tauri/updater.release.json ]]; then
+            node scripts/desktop-release.mjs collect ${{ matrix.target }} --updates
+            node scripts/desktop-release.mjs verify-signatures dist/desktop-release ${{ matrix.target }}
+          else
+            node scripts/desktop-release.mjs collect ${{ matrix.target }}
+          fi
       - name: Verify Windows signatures
         if: needs.verify.outputs.windows == 'true' && runner.os == 'Windows'
         shell: pwsh
