@@ -2,6 +2,7 @@ import { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
 import { initializeGitSchedule } from './git-coordination.ts';
 import {
+  createIdentifierHistory,
   migrateFormerKeys,
   migrateItemIdentifiers,
   migrateProjectItemKeys,
@@ -183,11 +184,12 @@ async function initializeCore(db: Database) {
   await initializeGitSchedule(db);
   await migrateItemIdentifiers(db);
   await db.query(
-    `CREATE INDEX IF NOT EXISTS entities_item_identifier ON entities((upper(data->>'identifier'))) WHERE collection='items'`,
+    `CREATE INDEX IF NOT EXISTS entities_item_identifier ON entities((upper(data->>'identifier') COLLATE "C")) WHERE collection='items'`,
   );
   await db.query(
     `CREATE INDEX IF NOT EXISTS entities_item_project ON entities((data->>'projectId')) WHERE collection='items'`,
   );
+  await createIdentifierHistory(db);
   await migrateFormerKeys(db);
   await migrateProjectItemKeys(db);
 }

@@ -749,14 +749,14 @@ test('bootstrap uses bounded database reads while resolving large nested and mal
     assert.equal(visible.items.length, 51);
     assert.equal(visible.projects.length, 1);
     assert.ok(
-      reads <= 19,
-      `Bootstrap used ${reads} queries; expected at most five authentication/configuration reads, eleven collection reads, two installation reads and one cache version read`,
+      reads <= 20,
+      `Bootstrap used ${reads} queries; expected at most five authentication/configuration reads, eleven collection reads, two installation reads, one cache version read and one former identifier read`,
     );
     reads = 0;
     const own = (await api('GET', '/bootstrap')).json();
     assert.equal(own.items.length, 102);
     assert.equal(own.projects.length, 2);
-    assert.ok(reads <= 19);
+    assert.ok(reads <= 20);
   } finally {
     await app.close();
   }

@@ -51,32 +51,43 @@ export default function ProjectForm({
   const formRef = useRef<HTMLFormElement>(null);
   useAutoGrow(formRef, 'textarea.project-description-input', description);
   const excluded = project ? descendants(data.projects, project.id) : new Set<string>();
-  const [confirmingKey, setConfirmingKey] = useState(false);
+  const [renamed, setRenamed] = useState<{ id: string; from: string; to: string }[] | null>(null);
   const newKey = key.trim();
   const keyChanges = !!project && !!newKey && newKey !== savedKey.current;
-  const projectItems = project ? data.items.filter((item) => item.projectId === project.id) : [];
-  const renamed = projectItems
-    .flatMap((item) => {
-      const number = parseIdentifier(item.identifier)?.number;
-      return number ? [{ id: item.id, from: item.identifier, to: `${newKey}-${number}` }] : [];
-    })
-    .sort((a, b) => a.to.localeCompare(b.to, undefined, { numeric: true }));
   const formerKeys = (project?.formerKeys ?? []).filter((former) => former !== newKey);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (keyChanges && renamed.length) setConfirmingKey(true);
-    else void save();
-  }
-  async function save() {
-    setConfirmingKey(false);
-    if (saving || !name.trim() || !formRef.current) return;
-    const formData = new FormData(formRef.current);
-    const submittedStartDate = String(formData.get('startDate') || '');
-    const submittedDueDate = String(formData.get('dueDate') || '');
-    if (submittedStartDate && submittedDueDate && submittedDueDate < submittedStartDate) {
+    if (saving || !name.trim()) return;
+    const submitted = submittedDates();
+    if (submitted.startDate && submitted.dueDate && submitted.dueDate < submitted.startDate) {
       setError('The end date must be on or after the start date.');
       return;
     }
+    const examples = keyChanges
+      ? data.items
+          .filter((item) => item.projectId === project.id)
+          .flatMap((item) => {
+            const number = parseIdentifier(item.identifier)?.number;
+            return number ? [{ id: item.id, from: item.identifier, number: Number(number) }] : [];
+          })
+          .sort((a, b) => a.number - b.number)
+          .slice(0, 3)
+          .map(({ id, from }) => ({ id, from, to: from.replace(/^.+(?=-)/, newKey) }))
+      : [];
+    if (examples.length) setRenamed(examples);
+    else void save();
+  }
+  function submittedDates() {
+    const formData = new FormData(formRef.current!);
+    return {
+      startDate: String(formData.get('startDate') || ''),
+      dueDate: String(formData.get('dueDate') || ''),
+    };
+  }
+  async function save() {
+    setRenamed(null);
+    if (saving) return;
+    const submitted = submittedDates();
     setSaving(true);
     setError('');
     try {
@@ -89,8 +100,8 @@ export default function ProjectForm({
         icon: project?.icon || 'folder',
         lifecycle,
         status,
-        startDate: submittedStartDate || null,
-        dueDate: submittedDueDate || null,
+        startDate: submitted.startDate || null,
+        dueDate: submitted.dueDate || null,
         visibility,
         ...(canManageAccess ? { memberIds } : {}),
       };
@@ -401,16 +412,16 @@ export default function ProjectForm({
   return (
     <>
       {form}
-      {confirmingKey && (
+      {renamed && (
         <Modal
           title={`Change the identifier to ${newKey}?`}
           className="project-access-dialog"
-          onClose={() => setConfirmingKey(false)}
+          onClose={() => setRenamed(null)}
         >
           <div className="project-access-summary">
             <p>All work items in this project get the new identifier and keep their numbers:</p>
             <ul className="project-key-examples">
-              {renamed.slice(0, 3).map((item) => (
+              {renamed.map((item) => (
                 <li key={item.id}>
                   <code>{item.from}</code>
                   <ArrowRight size={13} aria-label="becomes" />
@@ -424,11 +435,7 @@ export default function ProjectForm({
             </p>
           </div>
           <div className="modal-footer">
-            <button
-              type="button"
-              className="button ghost lg"
-              onClick={() => setConfirmingKey(false)}
-            >
+            <button type="button" className="button ghost lg" onClick={() => setRenamed(null)}>
               Cancel
             </button>
             <button type="button" className="button primary lg" onClick={() => void save()}>

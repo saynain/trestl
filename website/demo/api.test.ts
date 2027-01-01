@@ -141,6 +141,7 @@ test('changing a project identifier updates its sample items', async () => {
     after.map((i) => i.identifier),
     before.map((i) => i.identifier.replace(key, 'FRESH')),
   );
+  assert.deepEqual(after[0].formerIdentifiers, [before[0].identifier]);
 });
 
 test('deleting a project removes dependent sample records', async () => {

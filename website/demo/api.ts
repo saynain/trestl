@@ -456,8 +456,13 @@ export function createDemoApi() {
             (former) => former !== project.key,
           );
           for (const item of data.items)
-            if (item.projectId === project.id)
-              item.identifier = item.identifier.replace(/^.+(?=-[0-9]+$)/, project.key);
+            if (item.projectId === project.id) {
+              const former = item.identifier;
+              item.identifier = former.replace(/^.+(?=-[0-9]+$)/, project.key);
+              item.formerIdentifiers = [...(item.formerIdentifiers ?? []), former].filter(
+                (identifier) => identifier !== item.identifier,
+              );
+            }
         }
         return project;
       }

@@ -18,7 +18,11 @@ export function applyBootstrapItems(
     .map((item) => {
       const next = byId.get(item.id);
       byId.delete(item.id);
-      return next && (next.revision ?? 0) >= (item.revision ?? 0) ? next : item;
+      if (!next || (next.revision ?? 0) < (item.revision ?? 0)) return item;
+      // Update responses leave these out.
+      return item.formerIdentifiers && !next.formerIdentifiers
+        ? { ...next, formerIdentifiers: item.formerIdentifiers }
+        : next;
     });
   items.push(...byId.values());
   return {
