@@ -135,6 +135,13 @@ const schemas: Record<string, unknown> = {
       workspaceId: { ...string, readOnly: true },
       roadmap: { $ref: '#/components/schemas/Roadmap', readOnly: true },
       key: string,
+      formerKeys: {
+        type: 'array',
+        items: string,
+        readOnly: true,
+        description:
+          'Keys the project had before. They still work in lookups and stay reserved for this project.',
+      },
       name: string,
       description: string,
       color: string,
@@ -190,6 +197,13 @@ const schemas: Record<string, unknown> = {
       id: uuid,
       workspaceId: { ...string, readOnly: true },
       identifier: string,
+      formerIdentifiers: {
+        type: 'array',
+        items: string,
+        readOnly: true,
+        description:
+          'Identifiers the item had before, from projects the caller can open. They still work in lookups. Included in bootstrap, in a single item, and in lists searched with `q`.',
+      },
       title: string,
       description: string,
       projectId: nullableString,

@@ -185,6 +185,14 @@ export function registerGitWebhooks(
                 "SELECT data FROM entities WHERE collection='items' AND data->'source'->>'integrationId'=$1",
                 [i.id],
               );
+              const former = new Map<string, string[]>();
+              for (const row of (
+                await s.query<{ item: string; identifier: string }>(
+                  'SELECT item_id AS item, identifier FROM item_former_identifiers WHERE item_id=ANY($1::text[])',
+                  [items.rows.map((row) => row.data.id)],
+                )
+              ).rows)
+                former.set(row.item, [...(former.get(row.item) ?? []), row.identifier]);
               for (const { data: item } of items.rows) {
                 if (
                   item.projectId !== i.projectId ||
@@ -192,9 +200,14 @@ export function registerGitWebhooks(
                   item.source.integrationId !== i.id
                 )
                   continue;
+                // Branches and pull requests named before a rename or move still count, and
+                // `OLD-1` means `OLD-01` as in lookups.
+                const names = [item.identifier, ...(former.get(item.id) ?? [])].map((name) =>
+                  name.replace(/[^A-Za-z0-9]/g, '\\$&').replace(/-0*(?=[0-9]+$)/, '-0*'),
+                );
                 const reference = new RegExp(
                   '(?:^|[^a-z0-9_])(?:' +
-                    item.identifier +
+                    names.join('|') +
                     '|#' +
                     item.source.number +
                     ')(?![a-z0-9_])',

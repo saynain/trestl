@@ -37,17 +37,17 @@ Keep `.env` outside version control. Repository credentials in the database are 
 
 ## Environment
 
-| Variable                       | Purpose                                                                 |
-| ------------------------------ | ----------------------------------------------------------------------- |
-| `DATABASE_URL`                 | PostgreSQL connection string; absent uses PGlite                        |
-| `DATA_DIR`                     | PGlite directory, default `.data`                                       |
-| `HOST` / `PORT`                | Listen address and port; defaults `127.0.0.1:4317`                      |
-| `APP_SECRET`                   | At least 32 characters; encrypts integration credentials                |
-| `APP_ORIGIN`                   | Public browser origin for session request checks                        |
-| `SECURE_COOKIES`               | Set `true` for HTTPS deployments                                        |
-| `INTEGRATION_ALLOWED_ORIGINS`  | Comma-separated exact self-hosted Git service origins                   |
-| `CONFLUENCE_ALLOWED_ORIGINS`   | Comma-separated exact HTTPS origins for personal Confluence connections |
-| `INTEGRATION_SYNC_INTERVAL_MS` | Poll interval in ms, minimum 60000. Project connections default to 300000. Legacy imports require an explicit interval.  |
+| Variable                       | Purpose                                                                                                                 |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                 | PostgreSQL connection string; absent uses PGlite                                                                        |
+| `DATA_DIR`                     | PGlite directory, default `.data`                                                                                       |
+| `HOST` / `PORT`                | Listen address and port; defaults `127.0.0.1:4317`                                                                      |
+| `APP_SECRET`                   | At least 32 characters; encrypts integration credentials                                                                |
+| `APP_ORIGIN`                   | Public browser origin for session request checks                                                                        |
+| `SECURE_COOKIES`               | Set `true` for HTTPS deployments                                                                                        |
+| `INTEGRATION_ALLOWED_ORIGINS`  | Comma-separated exact self-hosted Git service origins                                                                   |
+| `CONFLUENCE_ALLOWED_ORIGINS`   | Comma-separated exact HTTPS origins for personal Confluence connections                                                 |
+| `INTEGRATION_SYNC_INTERVAL_MS` | Poll interval in ms, minimum 60000. Project connections default to 300000. Legacy imports require an explicit interval. |
 
 Compose enables five-minute repository reconciliation by default. The `/health` endpoint reports process liveness. `/ready` checks database connectivity and returns 503 when it is unavailable. Neither endpoint requires authentication. Monitor integration sync status separately.
 
@@ -88,7 +88,15 @@ Renaming the application does not rename an existing PostgreSQL database or role
 
 Each project has a persistent counter; each workspace also has its own inbox counter. Identifiers use a minimum of two digits (`PROJ-01`, `PROJ-99`, `PROJ-100`, `PROJ-1000`). Deleting an item does not recycle its number. Moving an item assigns the next number in its destination project or inbox, while its internal UUID stays unchanged. Manual creation, recurring follow-ups, demo data, and repository imports share the same allocator.
 
-Only a project's owner, or an admin with access to it, can change its key. Existing items keep the identifiers they already have, and another project cannot take a key while those items still use it. `INBOX` is reserved for items without a project.
+Only a project's owner, or an admin with access to it, can change its key. Existing items keep the identifiers they already have. `INBOX` is reserved for items without a project.
+
+Old identifiers keep working. A project remembers its former keys, and the `item_former_identifiers` table records each identifier an item had before it moved, so `OLD-12` still finds the same item through the API, CLI, MCP, search, and references in the branch names and pull requests of a connected repository. The person looking it up needs access to the item, as with its current identifier. Former identifiers from a project the person cannot open are not listed.
+
+No other project can take a former key. It becomes available again when the project is deleted, unless an item that moved elsewhere still answers to it. Identifiers of deleted items are never given to other items: a project that reuses the key continues after the highest number used before. A key that was changed before the project numbered its first item is not kept.
+
+On the first startup with key history, Trestl recovers the former keys of projects renamed earlier from the identifiers their items still have. If another project also has or uses such a key, Trestl leaves it alone and writes a warning to the log. Identifiers that items lost by moving between projects, or by being deleted, before this version were not recorded and cannot be recovered.
+
+Stop every server on the previous version before you start this one. A previous version running against the same database does not record old identifiers when items move or are deleted.
 
 On the first startup with project numbering, an automatic transaction renumbers existing items from `01` in each project, preserving their previous numeric order. It also initializes counters and updates cached creation-retry identifiers. Later restarts do not renumber again. UUID-based links, relations, comments, and source repository issue numbers are preserved; old textual Trestl identifiers change. The `item_identifier_changes` table records the old and new identifiers for each migrated item. Back up the database before upgrading an existing installation.
 
