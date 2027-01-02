@@ -87,10 +87,11 @@ test('moved items answer to the identifiers they had, which no project can take 
   assert.deepEqual((await admin('GET', `/items/${moved.id}`)).body.item.formerIdentifiers, [
     'FROM-01',
   ]);
-  assert.deepEqual(
-    (await admin('GET', '/items?q=from-01')).body.data.map((row: WorkItem) => row.id),
-    [moved.id],
-  );
+  for (const q of ['from-01', 'from-1'])
+    assert.deepEqual(
+      (await admin('GET', `/items?q=${q}`)).body.data.map((row: WorkItem) => row.id),
+      [moved.id],
+    );
 
   // The next occurrence is a different item and must not share its references.
   await admin('PATCH', `/items/${moved.id}`, { status: 'done' });
@@ -195,9 +196,15 @@ test('search matches former identifiers, but not every item for a former key', (
     filterWorkItems(items, 'me', { search: text }).map((row) => row.id);
   assert.deepEqual(search('old-12'), ['NEW-12']);
   assert.deepEqual(search('OLD-1'), ['NEW-12', 'NEW-13', 'NEW-14']);
-  assert.deepEqual(search('x-3'), ['NEW-14']);
+  for (const text of ['x-3', 'X-03']) assert.deepEqual(search(text), ['NEW-14']);
+  assert.deepEqual(search('OLD-012'), ['NEW-12']);
   assert.deepEqual(search('old'), []);
   assert.equal(matchedFormerIdentifier('task', items[0]), undefined);
+  const padded = workItemOptions(items, [project], { query: 'OLD-013' });
+  assert.deepEqual(
+    padded.map((entry) => entry.label),
+    ['NEW-13'],
+  );
   const [option] = workItemOptions(items, [project], { query: 'OLD-13' });
   assert.equal(option.label, 'NEW-13');
   assert.equal(option.detail, 'Formerly OLD-13 · Task · Project (NEW)');

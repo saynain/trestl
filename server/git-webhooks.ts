@@ -200,9 +200,10 @@ export function registerGitWebhooks(
                   item.source.integrationId !== i.id
                 )
                   continue;
-                // Branches and pull requests named before a rename or move still count.
+                // Branches and pull requests named before a rename or move still count, and
+                // `OLD-1` means `OLD-01` as in lookups.
                 const names = [item.identifier, ...(former.get(item.id) ?? [])].map((name) =>
-                  name.replace(/[^A-Za-z0-9]/g, '\\$&'),
+                  name.replace(/[^A-Za-z0-9]/g, '\\$&').replace(/-0*(?=[0-9]+$)/, '-0*'),
                 );
                 const reference = new RegExp(
                   '(?:^|[^a-z0-9_])(?:' +
