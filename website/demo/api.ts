@@ -450,6 +450,20 @@ export function createDemoApi() {
       if (!child && method === 'GET') return project;
       if (!child && method === 'PATCH') {
         const { key: previousKey } = project;
+        const uses = (identifier: string) => identifier.startsWith(`${body.key}-`);
+        if (
+          body.key &&
+          body.key !== previousKey &&
+          (data.projects.some(
+            (p) => p.id !== project.id && [p.key, ...(p.formerKeys ?? [])].includes(body.key),
+          ) ||
+            data.items.some(
+              (item) =>
+                item.projectId !== project.id &&
+                [item.identifier, ...(item.formerIdentifiers ?? [])].some(uses),
+            ))
+        )
+          throw new ApiError('Project key is already in use', 409);
         Object.assign(project, body);
         if (project.key !== previousKey) {
           project.formerKeys = [...new Set([...(project.formerKeys ?? []), previousKey])].filter(

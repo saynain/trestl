@@ -260,6 +260,11 @@ test('search matches former identifiers, but not every item for a former key', (
   const moved = { ...updated.items[0], identifier: 'TO-01', formerIdentifiers: undefined };
   const { items: after } = applyBootstrapItems(updated, [{ ...moved, revision: 3 }]);
   assert.deepEqual(after[0].formerIdentifiers, ['OLD-12', 'NEW-12']);
+  // A save from just before a key change arrives after the renamed item, with the same revision.
+  const late = { ...entry('OLD-12'), id: 'NEW-12', title: 'Saved', revision: 2 };
+  const [kept] = applyBootstrapItems(updated, [late]).items;
+  assert.deepEqual([kept.identifier, kept.title], ['NEW-12', 'Saved']);
+  assert.deepEqual(kept.formerIdentifiers, ['OLD-12']);
 });
 
 test('earlier renames are recovered once, and contested keys are reported instead', async () => {

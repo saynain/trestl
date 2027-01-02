@@ -74,7 +74,8 @@ export default function ProjectForm({
           .slice(0, 3)
           .map(({ id, from }) => ({ id, from, to: from.replace(/^.+(?=-)/, newKey) }))
       : [];
-    if (examples.length) setRenamed(examples);
+    // Also without examples: the project can have private items only other people see.
+    if (keyChanges) setRenamed(examples);
     else void save();
   }
   function submittedDates() {
@@ -419,20 +420,30 @@ export default function ProjectForm({
           onClose={() => setRenamed(null)}
         >
           <div className="project-access-summary">
-            <p>All work items in this project get the new identifier and keep their numbers:</p>
-            <ul className="project-key-examples">
-              {renamed.map((item) => (
-                <li key={item.id}>
-                  <code>{item.from}</code>
-                  <ArrowRight size={13} aria-label="becomes" />
-                  <code>{item.to}</code>
-                </li>
-              ))}
-            </ul>
-            <p>
-              Old identifiers still lead to the same work items, and no other project can use{' '}
-              {savedKey.current}.
-            </p>
+            {renamed.length > 0 ? (
+              <>
+                <p>All work items in this project get the new identifier and keep their numbers:</p>
+                <ul className="project-key-examples">
+                  {renamed.map((item) => (
+                    <li key={item.id}>
+                      <code>{item.from}</code>
+                      <ArrowRight size={13} aria-label="becomes" />
+                      <code>{item.to}</code>
+                    </li>
+                  ))}
+                </ul>
+                <p>
+                  Old identifiers still lead to the same work items, and no other project can use{' '}
+                  {savedKey.current}.
+                </p>
+              </>
+            ) : (
+              <p>
+                You can’t see any work items in this project. If other people have private ones
+                here, they get the new identifier and keep their numbers. Old identifiers still lead
+                to the same work items.
+              </p>
+            )}
           </div>
           <div className="modal-footer">
             <button type="button" className="button ghost lg" onClick={() => setRenamed(null)}>

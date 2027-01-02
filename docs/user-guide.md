@@ -68,7 +68,7 @@ Open any row to edit its normal work-item properties, or complete it directly on
 
   ![Moving a private inbox item into a project asks whether to share it with the project members](screenshots/access-share-prompt.png)
 
-- To change a project's identifier, choose **Edit project**. All its work items change with it and keep their numbers, so `OLD-12` becomes `NEW-12`. Trestl shows what will change before you confirm. Old identifiers still find the same work items in search, the API, the CLI, AI clients, and the branch names and pull requests of connected repositories. No other project can use the old identifier. Only the project's owner or an admin can change it.
+- To change a project's identifier, choose **Edit project**. All its work items change with it and keep their numbers, so `OLD-12` becomes `NEW-12`. Trestl shows what will change before you confirm. Old identifiers still find the same work items in search, the API, the CLI, AI clients, and the branch names and pull requests of connected repositories. Once the project has had a work item, no other project can use the old identifier. Only the project's owner or an admin can change it.
 - A work item that moves to another project gets a new identifier there, and its old one still finds it. Text that mentions an old identifier, such as a comment, is left as it was written.
 
   ![Changing a project identifier shows how its work items will be renamed](screenshots/rename-identifier.png)
