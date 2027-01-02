@@ -5,6 +5,7 @@ import {
   createIdentifierHistory,
   migrateFormerKeys,
   migrateItemIdentifiers,
+  migrateProjectItemKeys,
 } from './item-identifiers.ts';
 import { connectionDays } from './oauth/lifetime.ts';
 import { mkdir } from 'node:fs/promises';
@@ -190,6 +191,7 @@ async function initializeCore(db: Database) {
   );
   await createIdentifierHistory(db);
   await migrateFormerKeys(db);
+  await migrateProjectItemKeys(db);
 }
 export function makeStore(db: Database) {
   return {

@@ -31,6 +31,25 @@
   font-size: var(--text-ui);
   line-height: var(--leading-ui);
 }
+.project-access-summary:has(.project-key-examples) {
+  padding-bottom: 16px;
+}
+.project-key-examples {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.project-key-examples li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.project-key-examples li code:last-child {
+  color: var(--text);
+}
 .project-access-list {
   max-height: min(360px, 50vh);
   margin: 0;

@@ -70,6 +70,7 @@ import {
 } from './workspaces.ts';
 import { registerWorkspaceRoutes } from './workspace-routes.ts';
 import {
+  applyProjectKey,
   findItemByIdentifier,
   hasNumberedItems,
   inboxPrefix,
@@ -1417,6 +1418,12 @@ export async function createApp(
       )
         fail(403, 'Only the owner can move a project in a way that changes who can access it');
       const saved = await s.put('projects', p);
+      // All or nothing: a partial change would leave the project with two keys in use.
+      if (saved.key !== old.key && (await applyProjectKey(s, saved.id)).skipped)
+        fail(
+          409,
+          'This key was used before, and some of its work item numbers match items in this project. Choose another key.',
+        );
       return saved.roadmap
         ? (await visibleData(u, s)).projects.find((project) => project.id === saved.id)!
         : saved;

@@ -7,8 +7,10 @@ import type { Project, Visibility } from '../../shared/types';
 import { patch, post } from '../lib/api';
 import { useApp } from '../lib/context';
 import { descendants, navigate } from '../lib/model';
+import { parseIdentifier } from '../../shared/identifiers';
 import { Avatar, Modal, useAutoGrow } from './ui';
 import './item.css';
+import './project-access.css';
 const colors = ['#34775a', '#537ba6', '#9470b0', '#bb8550', '#b46e79', '#5b9193', '#657280'];
 export default function ProjectForm({
   onClose,
@@ -49,16 +51,44 @@ export default function ProjectForm({
   const formRef = useRef<HTMLFormElement>(null);
   useAutoGrow(formRef, 'textarea.project-description-input', description);
   const excluded = project ? descendants(data.projects, project.id) : new Set<string>();
-  async function submit(e: FormEvent<HTMLFormElement>) {
+  const [renamed, setRenamed] = useState<{ id: string; from: string; to: string }[] | null>(null);
+  const newKey = key.trim();
+  const keyChanges = !!project && !!newKey && newKey !== savedKey.current;
+  const formerKeys = (project?.formerKeys ?? []).filter((former) => former !== newKey);
+  function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (saving || !name.trim()) return;
-    const formData = new FormData(e.currentTarget);
-    const submittedStartDate = String(formData.get('startDate') || '');
-    const submittedDueDate = String(formData.get('dueDate') || '');
-    if (submittedStartDate && submittedDueDate && submittedDueDate < submittedStartDate) {
+    const submitted = submittedDates();
+    if (submitted.startDate && submitted.dueDate && submitted.dueDate < submitted.startDate) {
       setError('The end date must be on or after the start date.');
       return;
     }
+    const examples = keyChanges
+      ? data.items
+          .filter((item) => item.projectId === project.id)
+          .flatMap((item) => {
+            const number = parseIdentifier(item.identifier)?.number;
+            return number ? [{ id: item.id, from: item.identifier, number: Number(number) }] : [];
+          })
+          .sort((a, b) => a.number - b.number)
+          .slice(0, 3)
+          .map(({ id, from }) => ({ id, from, to: from.replace(/^.+(?=-)/, newKey) }))
+      : [];
+    // Also without examples: the project can have private items only other people see.
+    if (keyChanges) setRenamed(examples);
+    else void save();
+  }
+  function submittedDates() {
+    const formData = new FormData(formRef.current!);
+    return {
+      startDate: String(formData.get('startDate') || ''),
+      dueDate: String(formData.get('dueDate') || ''),
+    };
+  }
+  async function save() {
+    setRenamed(null);
+    if (saving) return;
+    const submitted = submittedDates();
     setSaving(true);
     setError('');
     try {
@@ -71,8 +101,8 @@ export default function ProjectForm({
         icon: project?.icon || 'folder',
         lifecycle,
         status,
-        startDate: submittedStartDate || null,
-        dueDate: submittedDueDate || null,
+        startDate: submitted.startDate || null,
+        dueDate: submitted.dueDate || null,
         visibility,
         ...(canManageAccess ? { memberIds } : {}),
       };
@@ -90,7 +120,7 @@ export default function ProjectForm({
       setSaving(false);
     }
   }
-  return (
+  const form = (
     <Modal
       title={project ? 'Edit project' : parentId ? 'New subproject' : 'New project'}
       onClose={onClose}
@@ -185,8 +215,14 @@ export default function ProjectForm({
                   setKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
                 }}
                 maxLength={10}
+                aria-describedby={formerKeys.length ? 'project-former-keys' : undefined}
               />
             </label>
+            {formerKeys.length > 0 && (
+              <p id="project-former-keys" className="privacy-hint">
+                Previously {formerKeys.join(', ')}. Old work item identifiers still work.
+              </p>
+            )}
             <label className="project-form-row">
               <span className="project-form-label">Parent</span>
               <Select
@@ -373,5 +409,52 @@ export default function ProjectForm({
         </footer>
       </form>
     </Modal>
+  );
+  return (
+    <>
+      {form}
+      {renamed && (
+        <Modal
+          title={`Change the identifier to ${newKey}?`}
+          className="project-access-dialog"
+          onClose={() => setRenamed(null)}
+        >
+          <div className="project-access-summary">
+            {renamed.length > 0 ? (
+              <>
+                <p>All work items in this project get the new identifier and keep their numbers:</p>
+                <ul className="project-key-examples">
+                  {renamed.map((item) => (
+                    <li key={item.id}>
+                      <code>{item.from}</code>
+                      <ArrowRight size={13} aria-label="becomes" />
+                      <code>{item.to}</code>
+                    </li>
+                  ))}
+                </ul>
+                <p>
+                  Old identifiers still lead to the same work items, and no other project can use{' '}
+                  {savedKey.current}.
+                </p>
+              </>
+            ) : (
+              <p>
+                You can’t see any work items in this project. If other people have private ones
+                here, they get the new identifier and keep their numbers. Old identifiers still lead
+                to the same work items.
+              </p>
+            )}
+          </div>
+          <div className="modal-footer">
+            <button type="button" className="button ghost lg" onClick={() => setRenamed(null)}>
+              Cancel
+            </button>
+            <button type="button" className="button primary lg" onClick={() => void save()}>
+              Change identifier
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }

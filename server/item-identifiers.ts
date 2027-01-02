@@ -293,6 +293,164 @@ export async function migrateFormerKeys(db: Database): Promise<void> {
   });
 }
 
+/**
+ * Gives every item in the project its current key, keeps the numbers, and records the identifiers
+ * they had. Item revisions stay as they are, because nothing an editor could overwrite has changed.
+ *
+ * Items whose new identifier belongs or belonged to another item are skipped and counted, so
+ * callers can refuse the change. Old identifiers in `ambiguous` are not recorded.
+ */
+export async function applyProjectKey(
+  db: Pick<Database, 'query'>,
+  projectId: string,
+  ambiguous: string[] = [],
+): Promise<{ changed: number; skipped: number }> {
+  const project = (
+    await db.query<{ key: string; workspace: string }>(
+      `SELECT data->>'key' AS key, COALESCE(data->>'workspaceId','default') AS workspace
+       FROM entities WHERE collection='projects' AND id=$1`,
+      [projectId],
+    )
+  ).rows[0]!;
+  const number = `substring(data->>'identifier' from '([0-9]+)$')`;
+  const prefix = `upper(substring(data->>'identifier' from '^(.+)-[0-9]+$'))`;
+  const numbered = `collection='items' AND data->>'projectId'=$1 AND data->>'identifier' ~ '^.+-[0-9]+$'`;
+  const pending = `${numbered} AND data->>'identifier' <> $2::text || '-' || ${number}`;
+  const prefixes = (
+    await db.query<{ prefix: string }>(
+      `SELECT DISTINCT ${prefix} AS prefix FROM entities WHERE ${pending}`,
+      [projectId, project.key],
+    )
+  ).rows.map((row) => row.prefix);
+  if (!prefixes.length) return { changed: 0, skipped: 0 };
+  // Both lists are normally empty, so the changes below stay plain statements over the project's
+  // own items. Joining them into one statement is far slower without table statistics.
+  const taken = (
+    await db.query<{ number: string }>(
+      `SELECT substring(data->>'identifier' from '([0-9]+)$')::numeric::text AS number FROM entities
+       WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
+         AND data->>'projectId' IS DISTINCT FROM $3::text AND ${withPrefix(currentIdentifier, '$2')}
+       UNION
+       SELECT substring(f.identifier from '([0-9]+)$')::numeric::text
+       FROM item_former_identifiers f
+       LEFT JOIN entities i ON i.collection='items' AND i.id=f.item_id
+         AND i.data->>'projectId'=$3::text
+       WHERE f.workspace_id=$1 AND ${withPrefix('f.identifier', '$2')}
+         AND substring(f.identifier from '([0-9]+)$')::numeric
+           IS DISTINCT FROM substring(i.data->>'identifier' from '([0-9]+)$')::numeric
+       UNION
+       SELECT ${number}::numeric::text FROM entities
+       WHERE collection='items' AND data->>'projectId'=$3::text
+         AND data->>'identifier' ~ '^.+-[0-9]+$'
+       GROUP BY 1 HAVING count(*)>1`,
+      [project.workspace, project.key.toUpperCase(), projectId],
+    )
+  ).rows.map((row) => row.number);
+  const held: string[] = [];
+  for (const earlier of prefixes)
+    held.push(
+      ...(
+        await db.query<{ identifier: string }>(
+          `SELECT upper(data->>'identifier') AS identifier FROM entities
+           WHERE collection='items' AND COALESCE(data->>'workspaceId','default')=$1
+             AND data->>'projectId' IS DISTINCT FROM $2::text AND ${withPrefix(currentIdentifier, '$3')}`,
+          [project.workspace, projectId, earlier],
+        )
+      ).rows.map((row) => row.identifier),
+    );
+  const free = `NOT ${number}::numeric::text = ANY($3::text[])`;
+  const skipped = taken.length
+    ? (
+        await db.query<{ count: number }>(
+          `SELECT count(*)::integer AS count FROM entities WHERE ${pending} AND NOT (${free})`,
+          [projectId, project.key, taken],
+        )
+      ).rows[0]!.count
+    : 0;
+  await db.query(
+    `INSERT INTO item_former_identifiers(workspace_id,identifier,item_id,project_id)
+     SELECT $4,upper(data->>'identifier'),id,$1 FROM entities
+     WHERE ${pending} AND ${free} AND NOT upper(data->>'identifier') = ANY($5::text[])
+     ON CONFLICT DO NOTHING`,
+    [projectId, project.key, taken, project.workspace, [...held, ...ambiguous]],
+  );
+  const changed = await db.query<{ count: number }>(
+    `WITH updated AS (
+       UPDATE entities
+       SET data=data || jsonb_build_object('identifier', $2::text || '-' || ${number})
+       WHERE ${pending} AND ${free} RETURNING 1
+     ) SELECT count(*)::integer AS count FROM updated`,
+    [projectId, project.key, taken],
+  );
+  return { changed: changed.rows[0]!.count, skipped };
+}
+
+/** Projects renamed before items followed along: give their items the current key, once. */
+export async function migrateProjectItemKeys(db: Database): Promise<void> {
+  await db.transaction(async (tx) => {
+    const started = await tx.query(
+      `INSERT INTO entities(collection,id,data) VALUES ('system','project-item-keys-v1','{}')
+       ON CONFLICT DO NOTHING RETURNING id`,
+    );
+    if (!started.rows.length) return;
+    // Nothing tells which item an old reference to a shared identifier meant.
+    const shared = await tx.query<{ workspace: string; identifier: string }>(
+      `SELECT COALESCE(data->>'workspaceId','default') AS workspace,
+         upper(data->>'identifier') AS identifier
+       FROM entities WHERE collection='items' GROUP BY 1,2 HAVING count(*)>1 ORDER BY 1,2`,
+    );
+    const ambiguous = new Map<string, string[]>();
+    for (const { workspace, identifier } of shared.rows)
+      ambiguous.set(workspace, [...(ambiguous.get(workspace) ?? []), identifier]);
+    // Only projects with items to change, so a large installation starts as fast as a small one.
+    // A project with the inbox's prefix keeps its items as they are until it gets another key.
+    const used = await tx.query<{ project: string; prefix: string }>(
+      `SELECT DISTINCT data->>'projectId' AS project,
+         substring(data->>'identifier' from '^(.+)-[0-9]+$') AS prefix
+       FROM entities WHERE collection='items' AND data->>'identifier' ~ '^.+-[0-9]+$'`,
+    );
+    const earlier = new Map<string, Set<string>>();
+    for (const { project, prefix } of used.rows)
+      earlier.set(project, (earlier.get(project) ?? new Set()).add(prefix));
+    const projects = await tx.query<{ id: string; workspace: string; key: string }>(
+      `SELECT id, COALESCE(data->>'workspaceId','default') AS workspace, data->>'key' AS key
+       FROM entities WHERE collection='projects' ORDER BY id`,
+    );
+    const renamed = projects.rows.filter(
+      ({ id, key }) =>
+        key.toUpperCase() !== inboxPrefix &&
+        [...(earlier.get(id) ?? [])].some((prefix) => prefix !== key),
+    );
+    // PGlite never collects statistics by itself, and without them each project reads every item.
+    if (renamed.length) await tx.query('ANALYZE entities');
+    for (const { id, workspace, key } of renamed) {
+      const { changed, skipped } = await applyProjectKey(tx, id, ambiguous.get(workspace));
+      if (changed) console.log(`Project ${key}: ${changed} work item(s) now use its current key.`);
+      if (skipped)
+        console.warn(
+          `Project ${key}: ${skipped} work item(s) keep an earlier key, because their new identifier already belongs to another item.`,
+        );
+    }
+    for (const [workspace, identifiers] of ambiguous) {
+      // Not leading anywhere also keeps later items from getting the identifier.
+      const unresolved = await tx.query<{ identifier: string }>(
+        `INSERT INTO item_former_identifiers(workspace_id,identifier,item_id)
+         SELECT $1,name,'' FROM unnest($2::text[]) AS name
+         WHERE name ~ '^.+-[0-9]+$' AND NOT EXISTS (
+           SELECT 1 FROM entities WHERE collection='items'
+             AND COALESCE(data->>'workspaceId','default')=$1
+             AND upper(data->>'identifier') COLLATE "C"=name
+         ) ON CONFLICT DO NOTHING RETURNING identifier`,
+        [workspace, identifiers],
+      );
+      if (unresolved.rows.length)
+        console.warn(
+          `Several work items had the same identifier, so it no longer leads to any of them: ${unresolved.rows.map((row) => row.identifier).join(', ')}.`,
+        );
+    }
+  });
+}
+
 /** One-time renumbering, with an audit map and counters committed together. */
 export async function migrateItemIdentifiers(db: Database): Promise<void> {
   await db.transaction(async (tx) => {

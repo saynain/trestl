@@ -329,12 +329,9 @@ test('a branch named after a former identifier still links to its item', async (
   await sync();
   const [item] = await items();
   const number = item.identifier.split('-')[1];
-  await app
-    .getDecorator<AppContext>('context')
-    .db.query(
-      "INSERT INTO item_former_identifiers(workspace_id,identifier,item_id,project_id) VALUES ('default',$1,$2,$3)",
-      [`WINTER-${number}`, item.id, projectId],
-    );
+  // Synced items follow their project's key like any other.
+  await request('PATCH', '/projects/' + projectId, { key: 'WINTER' });
+  await request('PATCH', '/projects/' + projectId, { key: 'SPRING' });
   const hook = await request('GET', '/integrations/' + binding.id + '/webhook');
   const short = Number(number);
   for (const name of [

@@ -803,7 +803,7 @@ for (const [path, schema, omit, required] of resources) {
   operation(
     `/${path}/{id}`,
     'patch',
-    `Update ${schema}${path === 'items' ? '. Browser edits to synced issue fields queue repository writes. Source URLs remain read-only.' : ''}`,
+    `Update ${schema}${path === 'items' ? '. Browser edits to synced issue fields queue repository writes. Source URLs remain read-only.' : path === 'projects' ? '. Changing the key, which only the owner or an admin can do, gives every work item in the project the new key. Numbers and revisions stay the same, and old identifiers still work in lookups.' : ''}`,
     path === 'items' ? object({ item: ref('WorkItem') }, ['item']) : ref(schema),
     path === 'items' || path === 'milestones'
       ? {

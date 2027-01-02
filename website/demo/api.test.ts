@@ -130,6 +130,23 @@ test('roadmap edits and canvas editor autosaves use revisioned local state', asy
   );
 });
 
+test('changing a project identifier updates its sample items', async () => {
+  const api = createDemoApi();
+  const before = (await api<Bootstrap>('/bootstrap')).items.filter((i) => i.projectId === 'studio');
+  const { key } = await api<Project>('/projects/studio');
+  const saved = await api<Project>('/projects/studio', write('PATCH', { key: 'FRESH' }));
+  assert.deepEqual(saved.formerKeys, [key]);
+  const after = (await api<Bootstrap>('/bootstrap')).items.filter((i) => i.projectId === 'studio');
+  assert.deepEqual(
+    after.map((i) => i.identifier),
+    before.map((i) => i.identifier.replace(key, 'FRESH')),
+  );
+  assert.deepEqual(after[0].formerIdentifiers, [before[0].identifier]);
+  // Inbox items in the demo use IN.
+  await assert.rejects(api('/projects/studio', write('PATCH', { key: 'IN' })), /already in use/);
+  assert.equal((await api<Project>('/projects/studio')).key, 'FRESH');
+});
+
 test('deleting a project removes dependent sample records', async () => {
   const api = createDemoApi();
   await api('/projects/studio', { method: 'DELETE' });
