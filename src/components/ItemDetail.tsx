@@ -472,7 +472,11 @@ export default function ItemDetail({
         ...changes,
         expectedRevision,
       });
-      setDetail((current) => (current?.item.id === id ? { ...current, item } : current));
+      setDetail((current) =>
+        current?.item.id === id
+          ? { ...current, item: { formerIdentifiers: current.item.formerIdentifiers, ...item } }
+          : current,
+      );
       applyItems([item]);
       // A property-only save from the editor's same base also advances that base safely.
       if (
@@ -624,6 +628,7 @@ export default function ItemDetail({
   }
   const SourceIcon = source?.provider === 'github' ? GitHubIcon : GitFork;
   const project = data.projects.find((p) => p.id === item?.projectId);
+  const previousIdentifiers = item?.formerIdentifiers ?? [];
   const parent = data.items.find((i) => i.id === item?.parentId);
   const subtasks = data.items.filter((i) => i.parentId === id);
   const creator = data.users.find((u) => u.id === item?.creatorId);
@@ -1926,6 +1931,12 @@ export default function ItemDetail({
                 <dt>Updated</dt>
                 <dd>{shortDate(item.updatedAt)}</dd>
               </div>
+              {previousIdentifiers.length > 0 && (
+                <div>
+                  <dt>Previously</dt>
+                  <dd>{previousIdentifiers.join(', ')}</dd>
+                </div>
+              )}
               {item.importedFrom?.identifier && (
                 <div>
                   <dt>Imported from</dt>

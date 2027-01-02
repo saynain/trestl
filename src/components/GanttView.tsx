@@ -21,14 +21,7 @@ import type { Project, WorkItem } from '../../shared/types';
 import { useApp } from '../lib/context';
 import { blockingRelations, scheduleConflicts } from '../../shared/dependencies';
 import { patch } from '../lib/api';
-import {
-  descendants,
-  groupedStatuses,
-  isDone,
-  itemSearchText,
-  shortDate,
-  today,
-} from '../lib/model';
+import { descendants, groupedStatuses, isDone, itemMatcher, shortDate, today } from '../lib/model';
 import { dateAt, dayNumber, scheduleRange, shiftSchedule } from '../lib/gantt';
 import { Avatar, EmptyState, Modal, StatusIcon } from './ui';
 import { DateField } from './DateField';
@@ -94,10 +87,8 @@ export default function GanttView({ project, items }: { project: Project; items:
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  const visible = items.filter(
-    (item) =>
-      (showDone || !isDone(item)) && itemSearchText(item).includes(search.trim().toLowerCase()),
-  );
+  const matches = itemMatcher(search);
+  const visible = items.filter((item) => (showDone || !isDone(item)) && matches(item));
   const scheduled = visible.filter((item) => scheduleRange(item));
   const unscheduled = visible.filter((item) => !scheduleRange(item));
   const projectIds = descendants(data.projects, project.id);

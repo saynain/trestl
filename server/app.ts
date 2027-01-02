@@ -69,7 +69,17 @@ import {
   addMembership,
 } from './workspaces.ts';
 import { registerWorkspaceRoutes } from './workspace-routes.ts';
-import { nextItemIdentifier, reservedProjectKeys } from './item-identifiers.ts';
+import {
+  applyProjectKey,
+  findItemByIdentifier,
+  hasNumberedItems,
+  inboxPrefix,
+  isProjectKeyReserved,
+  nextItemIdentifier,
+  recordIdentifier,
+  withFormerIdentifiers,
+} from './item-identifiers.ts';
+import { matchedFormerIdentifier } from '../shared/identifiers.ts';
 import { seedDemo } from './seed.ts';
 import { openapi } from './openapi.ts';
 import { forgetBinding } from './git-connections.ts';
@@ -463,10 +473,7 @@ export async function createApp(
     });
   const findItem = async (s: Store, user: User, key: string) =>
     (await s.get<WorkItem>('items', key)) ??
-    (await s.list<WorkItem>('items')).find(
-      (i) => sameWorkspace(user, i) && i.identifier.toLowerCase() === key.toLowerCase(),
-    ) ??
-    null;
+    (await findItemByIdentifier(s, workspaceOf(user), key));
   const checkedItem = async (s: Store, user: User, key: string) => {
     const item = await findItem(s, user, key);
     if (!item || !(await canItemIn(s, user, item.id))) return fail(404, 'Work item not found');
@@ -547,11 +554,15 @@ export async function createApp(
       .send(Buffer.from(image.data));
   });
   const checkedProject = async (s: Store, user: User, key: string) => {
-    const project =
-      (await s.get<Project>('projects', key)) ??
-      (await s.list<Project>('projects')).find(
-        (p) => sameWorkspace(user, p) && p.key.toLowerCase() === key.toLowerCase(),
-      );
+    let project = await s.get<Project>('projects', key);
+    if (!project) {
+      const wanted = key.toUpperCase();
+      const projects = await s.listWorkspace<Project>('projects', workspaceOf(user));
+      project =
+        projects.find((p) => p.key.toUpperCase() === wanted) ??
+        projects.find((p) => p.formerKeys?.includes(wanted)) ??
+        null;
+    }
     if (!project || !(await canProjectIn(s, user, project.id)))
       return fail(404, 'Project not found');
     return project;
@@ -1129,7 +1140,11 @@ export async function createApp(
       condition.split(',').some((value) => value.trim().replace(/^W\//, '') === etag)
     )
       return reply.code(304).send();
-    return visibleData(user);
+    const visible = await visibleData(user);
+    return {
+      ...visible,
+      items: await withFormerIdentifiers(db, workspaceOf(user), visible.items, visible.projects),
+    };
   });
   app.get('/api/v1/activity/heatmap', async (request, reply) => {
     const caller = requireUser(request);
@@ -1291,7 +1306,10 @@ export async function createApp(
       (await s.list<Project>('projects')).some(
         (other) => other.id !== p.id && other.key === p.key && sameWorkspace(u, other),
       ) ||
-      (p.key !== previous?.key && (await reservedProjectKeys(s, workspaceOf(u), p.id)).has(p.key))
+      // A project can always take back a key it had before.
+      (p.key !== previous?.key &&
+        (p.key === inboxPrefix || !previous?.formerKeys?.includes(p.key)) &&
+        (await isProjectKeyReserved(s, workspaceOf(u), p.key, p.id)))
     )
       fail(409, 'Project key is already in use');
   };
@@ -1384,6 +1402,14 @@ export async function createApp(
         await validateProjectMembers(s, p);
       }
       await validateProject(s, u, p, old);
+      // A key that never numbered an item has no references to keep, so it becomes free again.
+      if (p.key !== old.key) {
+        const former = new Set(old.formerKeys);
+        if (old.key !== inboxPrefix && (await hasNumberedItems(s, workspaceOf(p), p.id)))
+          former.add(old.key);
+        former.delete(p.key);
+        p.formerKeys = [...former];
+      }
       await validateProjectCanvasMentions(s, u, p.description, old.description);
       if (
         old.ownerId !== u.id &&
@@ -1392,6 +1418,12 @@ export async function createApp(
       )
         fail(403, 'Only the owner can move a project in a way that changes who can access it');
       const saved = await s.put('projects', p);
+      // All or nothing: a partial change would leave the project with two keys in use.
+      if (saved.key !== old.key && (await applyProjectKey(s, saved.id)).skipped)
+        fail(
+          409,
+          'This key was used before, and some of its work item numbers match items in this project. Choose another key.',
+        );
       return saved.roadmap
         ? (await visibleData(u, s)).projects.find((project) => project.id === saved.id)!
         : saved;
@@ -1534,7 +1566,8 @@ export async function createApp(
       .parse(request.query);
     if (query.projectId && query.projectId !== 'null')
       query.projectId = (await checkedProject(store, requireUser(request), query.projectId)).id;
-    let items = (await visibleData(requireUser(request))).items;
+    const visible = await visibleData(requireUser(request));
+    let items = visible.items;
     for (const key of [
       'projectId',
       'status',
@@ -1552,8 +1585,16 @@ export async function createApp(
     }
     if (query.q) {
       const q = query.q.toLowerCase();
-      items = items.filter((i) =>
-        `${i.title} ${i.description} ${i.identifier}`.toLowerCase().includes(q),
+      items = await withFormerIdentifiers(
+        db,
+        workspaceOf(requireUser(request)),
+        items,
+        visible.projects,
+      );
+      items = items.filter(
+        (i) =>
+          `${i.title} ${i.description} ${i.identifier}`.toLowerCase().includes(q) ||
+          matchedFormerIdentifier(q, i),
       );
     }
     items.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
@@ -1680,7 +1721,7 @@ export async function createApp(
         relations.push(r);
     const visible = await visibleData(u);
     return {
-      item,
+      item: (await withFormerIdentifiers(db, workspaceOf(u), [item], visible.projects))[0],
       activity: (
         await store.query<{ data: Activity }>(
           "SELECT data FROM entities WHERE collection='activity' AND data->>'itemId'=$1 ORDER BY data->>'createdAt',id",
@@ -1750,8 +1791,10 @@ export async function createApp(
       (await changesAudience(s, 'items', item))
     )
       fail(403, 'Only the creator can move an item in a way that changes who can access it');
-    if (item.projectId !== old.projectId)
+    if (item.projectId !== old.projectId) {
+      await recordIdentifier(tx, old);
       item.identifier = await nextItemIdentifier(tx, item.projectId, workspaceOf(item));
+    }
     if (options.integrations !== false)
       await queueIssue(ctx, s, u, item, { old, browser: !tokenActors.has(u) });
     const saved = await s.put('items', item, expectedRevision);
@@ -1800,6 +1843,7 @@ export async function createApp(
         // Undo completion cancels only its untouched generated follow-up.
         // Independently edited, discussed, or linked work always survives.
         if (!referenced) {
+          await recordIdentifier(tx, next);
           await s.remove('items', next.id);
           await s.remove('recurrenceAnchors', next.id);
           await s.remove('recurrences', item.id);
@@ -1999,6 +2043,7 @@ export async function createApp(
       for (const n of await s.list<MentionNotification>('notifications'))
         if (n.itemId === item.id) await s.remove('notifications', n.id);
       await removeCanvasLinks(s, 'item', item.id);
+      await recordIdentifier(tx, item);
       await s.remove('items', item.id);
     });
     return reply.code(204).send();

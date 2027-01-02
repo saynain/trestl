@@ -130,7 +130,9 @@ const reference = (max: number) =>
     .min(1)
     .max(max)
     .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'Use an identifier such as K8S-12, a key or an ID');
-export const itemRef = reference(200).describe('Work item identifier such as K8S-12, or its ID');
+export const itemRef = reference(200).describe(
+  'Work item identifier such as K8S-12, or its ID. Identifiers from before a project was renamed or an item was moved still work.',
+);
 export const projectRef = reference(100).describe(
   'Project key such as K8S, or its ID. Use "none" for the personal inbox.',
 );

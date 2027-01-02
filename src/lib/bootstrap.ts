@@ -18,7 +18,19 @@ export function applyBootstrapItems(
     .map((item) => {
       const next = byId.get(item.id);
       byId.delete(item.id);
-      return next && (next.revision ?? 0) >= (item.revision ?? 0) ? next : item;
+      if (!next || (next.revision ?? 0) < (item.revision ?? 0)) return item;
+      if (next.formerIdentifiers) return next;
+      // A key change keeps the revision, so a save from just before it can arrive afterwards.
+      if (
+        next.revision === item.revision &&
+        item.formerIdentifiers?.includes(next.identifier.toUpperCase())
+      )
+        return { ...next, identifier: item.identifier, formerIdentifiers: item.formerIdentifiers };
+      // Update responses leave these out. A move adds the identifier the item just had.
+      const former = new Set(item.formerIdentifiers);
+      if (next.identifier !== item.identifier) former.add(item.identifier);
+      former.delete(next.identifier);
+      return former.size ? { ...next, formerIdentifiers: [...former] } : next;
     });
   items.push(...byId.values());
   return {
