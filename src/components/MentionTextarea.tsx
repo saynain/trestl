@@ -71,8 +71,11 @@ export function MentionTextarea({
                 }).map((option) => ({ ...option, kind: 'item' }))
               : [];
   const options = candidates
-    .filter((o) =>
-      `${o.label} ${o.detail}`.toLowerCase().includes(query?.query.toLowerCase() ?? ''),
+    .filter(
+      (o) =>
+        // Work items are already matched, also by former identifiers.
+        o.kind === 'item' ||
+        `${o.label} ${o.detail}`.toLowerCase().includes(query?.query.toLowerCase() ?? ''),
     )
     .slice(0, 8);
   const active = Math.min(selected, Math.max(0, options.length - 1));

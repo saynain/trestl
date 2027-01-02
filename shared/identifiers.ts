@@ -16,5 +16,9 @@ export function matchedFormerIdentifier(
 ): string | undefined {
   const query = search.trim().toUpperCase();
   if (!/^[A-Z][A-Z0-9]*-[0-9]+$/.test(query)) return undefined;
-  return item.formerIdentifiers?.find((identifier) => identifier.startsWith(query));
+  // `OLD-1` and `OLD-001` also mean `OLD-01`, as in lookups.
+  const canonical = (identifier: string) => identifier.replace(/-0+(?=[0-9]+$)/, '-');
+  return item.formerIdentifiers?.find(
+    (identifier) => identifier.startsWith(query) || canonical(identifier) === canonical(query),
+  );
 }

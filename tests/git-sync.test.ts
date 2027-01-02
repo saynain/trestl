@@ -333,10 +333,17 @@ test('a branch named after a former identifier still links to its item', async (
   await request('PATCH', '/projects/' + projectId, { key: 'WINTER' });
   await request('PATCH', '/projects/' + projectId, { key: 'SPRING' });
   const hook = await request('GET', '/integrations/' + binding.id + '/webhook');
-  for (const key of ['winter', 'winters', 'autumn']) {
+  const short = Number(number);
+  for (const name of [
+    `winter-${number}`,
+    `winter-${short}`,
+    `winter-${short}0`,
+    `winters-${number}`,
+    `autumn-${number}`,
+  ]) {
     const payload = JSON.stringify({
       repository: { full_name: 'acme/payments' },
-      ref: `refs/heads/${key}-${number}-checkout`,
+      ref: `refs/heads/${name}-checkout`,
       after: 'a'.repeat(40),
     });
     const response = await app.inject({
@@ -351,8 +358,10 @@ test('a branch named after a former identifier still links to its item', async (
     assert.equal(response.statusCode, 202);
   }
   assert.deepEqual(
-    (await request('GET', '/items/' + item.id)).links.map((link: { title: string }) => link.title),
-    [`Branch · winter-${number}-checkout`],
+    (await request('GET', '/items/' + item.id)).links
+      .map((link: { title: string }) => link.title)
+      .sort(),
+    [`Branch · winter-${number}-checkout`, `Branch · winter-${short}-checkout`].sort(),
   );
 });
 test('GitLab subgroup projects use project paths, local issue numbers, notes and state events', async () => {
