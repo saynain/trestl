@@ -2,11 +2,9 @@
 
 [Back to the project](../README.md) · [Self-hosting](../deploy/README.md)
 
-## Work and personal profiles
+## Accounts and access
 
-Open the workspace picker below the Trestl logo in the top-left corner and choose **Add account**. Sign in to an existing account, or choose **Create one** for a separate, empty workspace where the new account is the administrator. Work and Personal labels help distinguish saved sign-ins. Profiles remember authenticated sessions for up to 30 days; switching opens the selected profile’s Home.
-
-Projects, tasks, workspace members, exports, and repository connections are isolated between workspaces, including through the API. **Settings → Members** still adds collaborators to the current workspace. Existing installations retain their original workspace and data; creating a new profile does not seed or copy example projects.
+An installation has one name and one account per person. Administrators add people and manage their roles in **Administration → People**. Your profile, appearance and API tokens are in **Account settings**, in the account menu at the bottom of the sidebar. To keep work and personal projects completely apart, run a separate installation for each.
 
 ## Project overview
 
@@ -15,6 +13,14 @@ Open **Overview** for the project description, owner, dates, latest update, and 
 **Current focus** follows the roadmap. Select a priority to see its linked projects, milestones, work items, and dependencies. If no priorities are current, **Up next** shows the next roadmap entries. Projects without either use urgent items, blockers, deadlines, and follow-ups to surface work that needs attention, then fall back to active work or upcoming tasks.
 
 **Work** includes accessible subprojects. Select the ring to see all open items, a status to see its items, or an overdue, blocked, or done count to inspect those items. Overdue and blocked work still counts once in the ring under its actual status. **View work** opens the project's last work layout.
+
+## Project updates and weekly review
+
+Open a project's **Overview → Write update** to share progress, blockers, and next steps with an **On track**, **At risk**, or **Off track** health status. The latest update appears on the overview; expand **Previous updates** to read its history. Health is independent of the project's lifecycle status.
+
+Open **Projects → Weekly review** for projects whose status is **Active**, including active subprojects. The review shows the latest update, author, owner, and target date, with off-track and at-risk projects first. Search by project name or key, filter by health, or choose **Needs update** for missing updates and those at least seven days old. You can write an update directly from the review. Existing project permissions apply.
+
+Updates are stored in the installation database and included in portable [project transfers](project-transfer.md). Imported updates retain their original health, text, date, and author name, labeled as imported history.
 
 ## Activity calendars
 
@@ -42,9 +48,9 @@ Date edits are checked on the server as well as in Gantt, including linked tasks
 
 ## Personal Home and inbox
 
-Home is the default landing page in each workspace. Quick capture adds a private work item assigned to you in your **Personal inbox**, without requiring a project. Choose **Task**, **Follow-up** (with a review date), or **Someday** (an idea in Backlog). Items can stay in the inbox permanently, or move into a project later through their normal properties.
+Home is the default landing page. Quick capture adds a private work item assigned to you in your **Personal inbox**, without requiring a project. Choose **Task**, **Follow-up** (with a review date), or **Someday** (an idea in Backlog). Items can stay in the inbox permanently, or move into a project later through their normal properties.
 
-Home includes open items assigned to you, plus your own unassigned inbox captures. The same ownership rule applies to My work and saved My work views. Items assigned to someone else are excluded from your Home; your inbox still retains items you created without a project. Work and personal workspaces remain separate.
+Home includes open items assigned to you, plus your own unassigned inbox captures. The same ownership rule applies to My work and saved My work views. Items assigned to someone else are excluded from your Home; your inbox still retains items you created without a project.
 
 - **Needs attention:** due or overdue deadlines, reviews scheduled for today or earlier, and work in progress or review. A future follow-up date defers work until that review, unless its delivery deadline is already due.
 - **Next up:** upcoming reviews and deadlines, plus undated tasks ready to pick up.
@@ -163,16 +169,14 @@ The CLI supports `trestl canvases list|create|import|show|delete --project <id-o
 
 ## CLI
 
-The CLI is independently installable and runs from any directory:
+The CLI runs from any directory. [Download and install it](../cli/README.md#download-and-install), then sign in through your browser:
 
 ```sh
-pnpm build:cli
-npm pack ./cli
-npm install --global ./trestl-cli-0.4.0.tgz
 trestl login --profile work --url https://projects.example.com
+trestl auth status --profile work
 ```
 
-Create a personal API token in Settings and paste it into the hidden login prompt. Credentials persist per profile; environment variables are optional. Token files use owner-only permissions on Unix and are stored as plaintext in `~/.config/trestl`, not an OS keychain. Use `trestl auth status` to check your selected profile and `trestl logout` to remove its saved token.
+Approve the code displayed in your terminal. The CLI uses the same user and permissions as the app; add `--scope read` for read-only access. To use Trestl Desktop instead, keep the app open and run `trestl login --desktop --profile desktop`. Credentials persist per profile. Token files use owner-only permissions on Unix and are stored as plaintext in `~/.config/trestl`, not an OS keychain. `trestl logout --profile work` removes the saved token but does not revoke it on the server.
 
 Inside another repository, set defaults and read work:
 
