@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readdir, readFile, mkdir, copyFile, writeFile } from 'node:fs/promises';
-import { resolve, join } from 'node:path';
+import { basename, resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const targets = {
@@ -48,7 +49,10 @@ export async function collectInstallers(root, target, output, updates = false) {
   const files = await filesUnder(join(root, 'src-tauri/target', target, 'release/bundle'));
   await mkdir(output, { recursive: true });
   for (const [index, extension] of targets[target].entries()) {
-    const candidates = files.filter((file) => file.endsWith(`.${extension}`));
+    const candidates = files.filter(
+      // Tauri leaves the tools that build an AppImage beside it, and they are AppImages too.
+      (file) => file.endsWith(`.${extension}`) && !basename(file).startsWith('linuxdeploy'),
+    );
     if (candidates.length !== 1)
       throw new Error(`Expected one ${target} .${extension} installer, found ${candidates.length}`);
     await copyFile(candidates[0], join(output, names[index]));
@@ -134,14 +138,24 @@ export async function configureUpdater(root = '.') {
   const key = (await readFile(join(root, 'src-tauri/updater.pub'), 'utf8')).trim();
   if (config.plugins?.updater?.pubkey !== key)
     throw new Error('Bundler and native updater public keys must agree');
-  let overrides = {};
-  if (process.platform === 'win32')
-    overrides = JSON.parse(await readFile(join(root, 'src-tauri/signing.release.json'), 'utf8'));
+  // Windows signing has settings of its own, when it is configured.
+  const signing = join(root, 'src-tauri/signing.release.json');
+  const overrides = existsSync(signing) ? JSON.parse(await readFile(signing, 'utf8')) : {};
   overrides.bundle = { ...overrides.bundle, createUpdaterArtifacts: true };
   await writeFile(join(root, 'src-tauri/updater.release.json'), JSON.stringify(overrides));
 }
-export async function verifyUpdateSignatures(root, directory) {
+export async function replaceUpdaterKey(root, file) {
+  const key = (await readFile(file, 'utf8')).trim();
+  const path = join(root, 'src-tauri/tauri.conf.json');
+  const config = JSON.parse(await readFile(path, 'utf8'));
+  config.plugins.updater.pubkey = key;
+  await writeFile(path, JSON.stringify(config, null, 2) + '\n');
+  await writeFile(join(root, 'src-tauri/updater.pub'), key);
+}
+export async function verifyUpdateSignatures(root, directory, target) {
   const version = await verifyVersion(root);
+  const assets = updateAssets(version).filter((entry) => !target || entry.target === target);
+  if (!assets.length) throw new Error(`Unsupported desktop target: ${target}`);
   execFileSync(
     'cargo',
     [
@@ -152,7 +166,7 @@ export async function verifyUpdateSignatures(root, directory) {
       join(root, 'scripts/verify-update/Cargo.toml'),
       '--',
       join(root, 'src-tauri/updater.pub'),
-      ...updateAssets(version).map(({ name }) => join(directory, name)),
+      ...assets.map(({ name }) => join(directory, name)),
     ],
     { stdio: 'inherit' },
   );
@@ -170,10 +184,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   else if (command === 'checksums')
     await checksumInstallers('.', argument, process.argv.includes('--updates'));
   else if (command === 'manifest') await writeUpdateManifest('.', argument);
-  else if (command === 'verify-signatures') await verifyUpdateSignatures('.', argument);
+  else if (command === 'verify-signatures')
+    await verifyUpdateSignatures('.', argument, process.argv[4]);
   else if (command === 'configure-updater') await configureUpdater();
+  else if (command === 'replace-updater-key') await replaceUpdaterKey('.', argument);
   else
     throw new Error(
-      'Usage: desktop-release.mjs verify [tag] | collect <target> [--updates] | checksums <dir> [--updates] | manifest <dir> | verify-signatures <dir> | configure-updater',
+      'Usage: desktop-release.mjs verify [tag] | collect <target> [--updates] | checksums <dir> [--updates] | manifest <dir> | verify-signatures <dir> [target] | configure-updater | replace-updater-key <file>',
     );
 }

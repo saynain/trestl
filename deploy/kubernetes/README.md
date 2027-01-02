@@ -20,17 +20,19 @@ example's Namespace resource into a second application.
 
 ## Prerequisites
 
-1. Build the image from a selected Trestl revision and push it to your registry:
+1. Choose a [release](https://github.com/saynain/trestl/releases) of the published
+   image, `ghcr.io/saynain/trestl`. Each release tag covers `linux/amd64` and
+   `linux/arm64`, so nodes of either architecture, or a mix, pull the right one
+   (`linux/amd64` only up to v0.8.1). Read the digest and pin it in your
+   deployment repo:
 
    ```sh
-   docker build -t registry.example.com/trestl:v0.2.0 .
-   docker push registry.example.com/trestl:v0.2.0
+   docker buildx imagetools inspect ghcr.io/saynain/trestl:<release>
    ```
 
-   Build for your cluster's CPU architecture, for example with
-   `docker buildx build --platform linux/amd64 --push ...` when building an
-   amd64 image on an ARM computer. The Dockerfile supports both; validate the
-   architecture you deploy. Pin the resulting digest in your deployment repo.
+   To serve it from your own registry, see [replication](../../docs/container-releases.md#replication-into-an-internal-registry).
+   To deploy your own changes, build the Dockerfile for your nodes' architecture
+   and push the result there.
 
 2. Provision PostgreSQL and a database/user for Trestl. The application performs
    its schema migrations at startup, so this user currently needs DDL rights
@@ -100,8 +102,8 @@ Use Kustomize's `images` configuration to replace `trestl` with your registry
 image and `digest: sha256:...`. Promote the base revision and image digest
 together when a release changes manifests. The normal flow is:
 
-1. Test and build a selected product revision.
-2. Publish the image and record its digest.
+1. Select a published release, or test and build your own revision.
+2. Record the digest of its image.
 3. Review a deployment-repository change selecting that revision and digest.
 4. Let Argo CD reconcile the approved deployment.
 

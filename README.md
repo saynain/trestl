@@ -33,19 +33,19 @@ docker run -d --name trestl \
   -e APP_ORIGIN=http://localhost:4317 \
   -e SECURE_COOKIES=false \
   -v trestl-data:/app/.data \
-  ghcr.io/saynain/trestl:v0.8.1
+  ghcr.io/saynain/trestl:v0.8.2
 ```
 
 Open **http://localhost:4317** and create your account. Your data stays in the `trestl-data` volume, and you don't need a separate database. `SECURE_COOKIES=false` is only for plain HTTP on your own computer.
 
-The image is for x86-64. On ARM, including Apple Silicon, use Docker Compose, which builds it on your machine.
+The image runs on x86-64 and ARM64, including Apple Silicon and a Raspberry Pi with a 64-bit operating system.
 
 **Other ways to run it**
 
 - **[Docker Compose](deploy/README.md#docker-compose):** host it for a team with PostgreSQL, behind your HTTPS proxy.
 - **[Kubernetes](deploy/kubernetes/README.md):** deploy to an existing cluster with Kustomize.
 - **[From source](docs/development.md):** run `pnpm dev` with Node.js. No other services needed.
-- **[Desktop app](docs/desktop.md):** work offline on your computer. Only unsigned test builds for now.
+- **[Desktop app](docs/desktop.md#install-and-get-started):** work offline on macOS, Windows or Linux. Download it from the [latest release](https://github.com/saynain/trestl/releases/latest). It isn't signed by Apple or Microsoft yet, so you allow it once when you first open it.
 
 ## Features
 

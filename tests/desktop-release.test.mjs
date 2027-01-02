@@ -9,6 +9,9 @@ import {
   assetNames,
   collectInstallers,
   checksumInstallers,
+  configureUpdater,
+  replaceUpdaterKey,
+  verifyUpdateSignatures,
   targets,
 } from '../scripts/desktop-release.mjs';
 import { ensureRelease } from '../scripts/ensure-release.mjs';
@@ -69,6 +72,24 @@ test('release collection rejects missing or duplicate installers and preserves b
     await assert.rejects(collectInstallers(root, target, output), /found 2/);
   });
 });
+test('release collection leaves out the tools that build an AppImage', async () => {
+  await fixture(async (root) => {
+    const target = 'x86_64-unknown-linux-gnu';
+    const bundle = join(root, 'src-tauri/target', target, 'release/bundle');
+    await mkdir(bundle, { recursive: true });
+    for (const tool of ['linuxdeploy', 'linuxdeploy-plugin-appimage'])
+      await writeFile(join(bundle, `${tool}-x86_64.AppImage`), 'tool');
+    for (const extension of ['deb', 'rpm'])
+      await writeFile(join(bundle, `Trestl.${extension}`), extension);
+    const output = join(root, 'output');
+    await assert.rejects(collectInstallers(root, target, output), /AppImage installer, found 0/);
+    await writeFile(join(bundle, 'Trestl.AppImage'), 'application');
+    const files = await collectInstallers(root, target, output);
+    assert.equal(await readFile(join(output, files[0]), 'utf8'), 'application');
+    await writeFile(join(bundle, 'Trestl_old.AppImage'), 'old');
+    await assert.rejects(collectInstallers(root, target, output), /AppImage installer, found 2/);
+  });
+});
 test('desktop checksums cover exactly all platforms without colliding with CLI checksums', async () => {
   await fixture(async (root) => {
     const output = join(root, 'output');
@@ -88,6 +109,37 @@ test('desktop checksums cover exactly all platforms without colliding with CLI c
     await rm(join(output, 'unexpected.exe'));
     await writeFile(join(output, names[0]), '');
     await assert.rejects(checksumInstallers(root, output), /Empty installer/);
+  });
+});
+test('the update feed can be built with or without Windows signing', async () => {
+  await fixture(async (root) => {
+    const read = async () =>
+      JSON.parse(await readFile(join(root, 'src-tauri/updater.release.json'), 'utf8'));
+    await writeFile(
+      join(root, 'src-tauri/tauri.conf.json'),
+      JSON.stringify({ version: '0.4.0', plugins: { updater: { pubkey: 'key' } } }),
+    );
+    await writeFile(join(root, 'src-tauri/updater.pub'), 'key\n');
+    await configureUpdater(root);
+    assert.deepEqual(await read(), { bundle: { createUpdaterArtifacts: true } });
+    const windows = { signCommand: { cmd: 'pwsh' } };
+    await writeFile(
+      join(root, 'src-tauri/signing.release.json'),
+      JSON.stringify({ bundle: { windows } }),
+    );
+    await configureUpdater(root);
+    assert.deepEqual(await read(), { bundle: { windows, createUpdaterArtifacts: true } });
+    // The app and the bundler must go on agreeing when a test build gets its own key.
+    await writeFile(join(root, 'test.pub'), 'another key\n');
+    await replaceUpdaterKey(root, join(root, 'test.pub'));
+    await configureUpdater(root);
+    assert.equal(await readFile(join(root, 'src-tauri/updater.pub'), 'utf8'), 'another key');
+    await writeFile(join(root, 'src-tauri/updater.pub'), 'key');
+    await assert.rejects(configureUpdater(root), /public keys must agree/);
+    await assert.rejects(
+      verifyUpdateSignatures(root, root, 'unknown'),
+      /Unsupported desktop target/,
+    );
   });
 });
 test('CLI and desktop release creation tolerate a concurrent creator without editing a release', () => {

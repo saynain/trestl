@@ -1,6 +1,8 @@
 services:
   app:
-    build: .
+    # The published image, for x86-64 and ARM64. Set TRESTL_IMAGE in .env for another release, a
+    # digest or your own registry. compose.build.yaml builds it from this checkout instead.
+    image: ${TRESTL_IMAGE:-ghcr.io/saynain/trestl:v0.8.2}
     restart: unless-stopped
     environment:
       NODE_ENV: production

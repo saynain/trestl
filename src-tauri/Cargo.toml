@@ -1,6 +1,6 @@
 [package]
 name = "trestl-desktop"
-version = "0.8.1"
+version = "0.8.2"
 description = "Trestl desktop workspace"
 authors = ["Trestl contributors"]
 license = "MIT"
@@ -15,6 +15,7 @@ tauri = { version = "2.11", features = [] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 serde_json = "1"
+dunce = "1"
 open = "5"
 rfd = "0.17"
 tauri-plugin-updater = "2"

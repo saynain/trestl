@@ -4,7 +4,7 @@ Trestl is a project workspace for personal projects and small teams. Use the [de
 
 ## Desktop app
 
-Trestl Desktop includes its runtime and embedded database; it does not require Node.js, Docker, or a server. Signed installers will be attached to [GitHub Releases](https://github.com/saynain/trestl/releases/latest) once code signing is configured. Until then, unsigned test installers are available from the **Desktop installers** workflow in GitHub Actions. See the [desktop guide](/docs/desktop/) for installation, platform requirements, updates, and backups.
+Trestl Desktop includes its runtime and embedded database; it does not require Node.js, Docker, or a server. Download it for macOS, Windows or Linux from [GitHub Releases](https://github.com/saynain/trestl/releases/latest). The installers aren’t signed by Apple or Microsoft yet, so you allow the app once when you first open it. The [desktop guide](/docs/desktop/#install-and-get-started) shows how, and covers platform requirements, updates, and backups.
 
 The commands below run the web application from source.
 

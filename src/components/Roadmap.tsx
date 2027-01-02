@@ -49,6 +49,7 @@ import { useApp } from '../lib/context';
 import { descendants, navigate, today } from '../lib/model';
 import { horizons, moveRoadmapFeature, needsRationale, roadmapDate } from '../lib/roadmap-view';
 import { roadmapDelivery } from '../lib/roadmap-delivery';
+import { dragRegion } from '../lib/desktop-window';
 import { clearDraft, draftKey, readDraft, saveDraft } from '../lib/drafts';
 import {
   isRoadmapDraftDirty,
@@ -268,12 +269,7 @@ export default function RoadmapView({
       className={`roadmap ${presenting ? 'is-presenting' : ''}`}
       aria-label={`${project.name} roadmap`}
     >
-      <div
-        className="roadmap-brandbar"
-        data-tauri-drag-region={
-          import.meta.env.VITE_TRESTL_DESKTOP_PLATFORM === 'darwin' ? 'deep' : undefined
-        }
-      >
+      <div className="roadmap-brandbar" data-tauri-drag-region={dragRegion()}>
         <div className="roadmap-brand">
           <Brand small />
         </div>

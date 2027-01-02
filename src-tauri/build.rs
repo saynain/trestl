@@ -8,6 +8,8 @@ fn main() {
             "update_prepared",
             "update_close",
             "update_releases",
+            "window_look",
+            "window_action",
         ]),
     ))
     .expect("Failed to build Trestl desktop permissions");

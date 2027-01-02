@@ -3,6 +3,14 @@ const byId = (id) => document.getElementById(id);
 let phase = 'idle';
 let busy = false;
 let installable = true;
+const downloads = ['Open Downloads', 'update_releases'];
+const actions = () =>
+  ({
+    available: installable ? ['Download Update', 'update_download'] : downloads,
+    manual: downloads,
+    ready: ['Install and Restart', 'update_install'],
+    error: ['Try Again', 'update_check'],
+  })[phase] || ['Check for Updates', 'update_check'];
 async function refresh() {
   const state = await invoke('update_status');
   phase = state.phase;
@@ -12,6 +20,7 @@ async function refresh() {
     idle: 'Software updates',
     checking: 'Checking for updates…',
     current: 'You’re up to date',
+    manual: 'Updates are on GitHub',
     available: 'A new version is ready',
     downloading: 'Downloading update…',
     ready: 'Ready when you are',
@@ -24,6 +33,7 @@ async function refresh() {
     idle: 'Get the latest improvements to Trestl.',
     checking: 'Looking for the latest release of Trestl.',
     current: 'You have the latest version of Trestl.',
+    manual: 'Trestl can’t install the latest release by itself. Download it if its version is newer than yours.',
     available: installable
       ? `Trestl ${state.version} is available. Download it now and restart when you’re ready.`
       : `Trestl ${state.version} is available. Update using your package manager, or download the new package.`,
@@ -46,16 +56,7 @@ async function refresh() {
     `${(state.downloaded / 1048576).toFixed(1)} MB${state.total ? ` of ${(state.total / 1048576).toFixed(1)} MB` : ''}`;
   byId('message').hidden = !state.message;
   byId('message').textContent = state.message;
-  byId('action').textContent =
-    phase === 'available'
-      ? installable
-        ? 'Download Update'
-        : 'Open Downloads'
-      : phase === 'ready'
-        ? 'Install and Restart'
-        : phase === 'error'
-          ? 'Try Again'
-          : 'Check for Updates';
+  byId('action').textContent = actions()[0];
   byId('action').disabled =
     busy || ['checking', 'downloading', 'preparing', 'installing'].includes(phase);
   byId('later').disabled = ['preparing', 'installing'].includes(phase);
@@ -63,16 +64,8 @@ async function refresh() {
 byId('later').addEventListener('click', () => invoke('update_close'));
 byId('action').addEventListener('click', async () => {
   busy = true;
-  const command =
-    phase === 'available'
-      ? installable
-        ? 'update_download'
-        : 'update_releases'
-      : phase === 'ready'
-        ? 'update_install'
-        : 'update_check';
   try {
-    await invoke(command);
+    await invoke(actions()[1]);
   } catch (error) {
     byId('message').hidden = false;
     byId('message').textContent = String(error);

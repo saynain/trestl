@@ -17,24 +17,19 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
 
-  publish:
+  select:
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
+    outputs:
+      repository: ${{ steps.image.outputs.repository }}
+      tag: ${{ steps.image.outputs.tag }}
+      source_sha: ${{ steps.image.outputs.source_sha }}
+      build_date: ${{ steps.image.outputs.build_date }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          # Runner images can lag behind Node.js security releases.
-          check-latest: true
-
       - name: Select image version
         id: image
         shell: bash
@@ -47,45 +42,80 @@ jobs:
           # Publish only commits already incorporated into main.
           git merge-base --is-ancestor HEAD origin/main
           source_sha="$(git rev-parse HEAD)"
-          image="ghcr.io/${REPOSITORY,,}"
           tag="sha-${source_sha}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           if [[ "$REF_TYPE" == tag ]]; then
             [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
             tag="$REF_NAME"
           fi
-          echo "reference=${image}:${tag}" >> "$GITHUB_OUTPUT"
-          echo "source_sha=${source_sha}" >> "$GITHUB_OUTPUT"
+          {
+            echo "repository=ghcr.io/${REPOSITORY,,}"
+            echo "tag=${tag}"
+            echo "source_sha=${source_sha}"
+            echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
 
-      - name: Build linux/amd64 image
+  # Each image is built and tested on its own processor, without emulation, and pushed under a
+  # build tag. Nobody is pointed at it until both have passed.
+  build:
+    needs: select
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      amd64: ${{ steps.push.outputs.amd64 }}
+      arm64: ${{ steps.push.outputs.arm64 }}
+    env:
+      IMAGE: ${{ needs.select.outputs.repository }}:build-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          # Runner images can lag behind Node.js security releases.
+          check-latest: true
+
+      - name: Build linux/${{ matrix.arch }} image
         env:
-          IMAGE: ${{ steps.image.outputs.reference }}
-          SOURCE_SHA: ${{ steps.image.outputs.source_sha }}
+          PLATFORM: linux/${{ matrix.arch }}
+          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
           SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
           BUILD_REF: ${{ github.ref_name }}
           BUILD_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          BUILD_DATE: ${{ needs.select.outputs.build_date }}
         run: |
-          docker build --platform linux/amd64 \
+          docker build --platform "$PLATFORM" \
             --build-arg "TRESTL_BUILD_COMMIT=${SOURCE_SHA}" \
             --build-arg "TRESTL_BUILD_REF=${BUILD_REF}" \
             --build-arg "TRESTL_BUILD_ID=${BUILD_ID}" \
-            --build-arg "TRESTL_BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --build-arg "TRESTL_BUILD_DATE=${BUILD_DATE}" \
             --label "org.opencontainers.image.source=${SOURCE_URL}" \
             --label "org.opencontainers.image.revision=${SOURCE_SHA}" \
             --label "org.opencontainers.image.licenses=MIT" \
             --tag "$IMAGE" .
+          [[ "$(docker image inspect "$IMAGE" --format '{{.Os}}/{{.Architecture}}')" == "$PLATFORM" ]]
 
       - name: Smoke-test the image being published
         env:
-          TRESTL_SMOKE_IMAGE: ${{ steps.image.outputs.reference }}
+          TRESTL_SMOKE_IMAGE: ${{ env.IMAGE }}
         run: node scripts/test-docker.mjs
 
-      - name: Publish to GHCR
+      - name: Push the tested image
+        id: push
         env:
           DOCKER_CONFIG: ${{ runner.temp }}/trestl-docker-auth
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USERNAME: ${{ github.actor }}
-          IMAGE: ${{ steps.image.outputs.reference }}
-          SOURCE_SHA: ${{ steps.image.outputs.source_sha }}
         run: |
           set -euo pipefail
           mkdir -p "$DOCKER_CONFIG"
@@ -93,12 +123,56 @@ jobs:
             --username "$GHCR_USERNAME" --password-stdin
           docker push "$IMAGE"
           digest_ref="$(docker image inspect "$IMAGE" --format '{{index .RepoDigests 0}}')"
+          [[ "$digest_ref" == *@sha256:* ]]
+          echo "${{ matrix.arch }}=${digest_ref##*@}" >> "$GITHUB_OUTPUT"
+
+      - name: Remove registry credentials
+        if: always()
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/trestl-docker-auth
+        run: rm -rf -- "$DOCKER_CONFIG"
+
+  publish:
+    needs: [select, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Publish one tag for both processors
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/trestl-docker-auth
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USERNAME: ${{ github.actor }}
+          REPOSITORY: ${{ needs.select.outputs.repository }}
+          TAG: ${{ needs.select.outputs.tag }}
+          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
+          AMD64: ${{ needs.build.outputs.amd64 }}
+          ARM64: ${{ needs.build.outputs.arm64 }}
+        run: |
+          set -euo pipefail
+          for digest in "$AMD64" "$ARM64"; do [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; done
+          mkdir -p "$DOCKER_CONFIG"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io \
+            --username "$GHCR_USERNAME" --password-stdin
+          image="$REPOSITORY:$TAG"
+          # The tested images as they are; nothing is built again.
+          docker buildx imagetools create --tag "$image" \
+            "$REPOSITORY@$AMD64" "$REPOSITORY@$ARM64"
+          index="$(docker buildx imagetools inspect --raw "$image")"
+          for arch in amd64 arm64; do
+            jq -e --arg arch "$arch" \
+              'any(.manifests[]; .platform.os == "linux" and .platform.architecture == $arch)' \
+              <<< "$index" > /dev/null
+          done
+          digest="$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')"
           {
             echo '### Published image'
-            echo "- Image: \`$IMAGE\`"
-            echo "- Digest reference: \`$digest_ref\`"
+            echo "- Image: \`$image\`"
+            echo "- Digest reference: \`$REPOSITORY@$digest\`"
             echo "- Source commit: \`$SOURCE_SHA\`"
-            echo '- Platform: linux/amd64'
+            echo '- Platforms: linux/amd64, linux/arm64'
             echo '- Replicate into your deployment registry and verify its digest before promotion.'
           } >> "$GITHUB_STEP_SUMMARY"
 

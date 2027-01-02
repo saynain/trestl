@@ -54,7 +54,7 @@ async function start() {
   const origin = new URL(url).origin;
   assert.equal((await fetch(origin + '/api/v1/auth/status')).status, 403);
   const launch = await fetch(url, { redirect: 'manual' });
-  assert.equal(launch.status, 302);
+  assert.equal(launch.status, 200);
   let cookie = launch.headers.getSetCookie()[0].split(';')[0];
   assert.equal((await fetch(url, { redirect: 'manual' })).status, 403);
   async function api(path, body, method = 'POST') {

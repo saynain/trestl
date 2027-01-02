@@ -1,4 +1,5 @@
 import { registerUpdateGuard } from '../lib/desktop-updates';
+import { dragRegion } from '../lib/desktop-window';
 import { downloadFile as download } from '../lib/download';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -369,12 +370,7 @@ export default function CanvasEditor({
       data-canvas-theme={canvasTheme}
       aria-label="Canvas editor"
     >
-      <header
-        className="canvas-editor-header"
-        data-tauri-drag-region={
-          import.meta.env.VITE_TRESTL_DESKTOP_PLATFORM === 'darwin' ? 'deep' : undefined
-        }
-      >
+      <header className="canvas-editor-header" data-tauri-drag-region={dragRegion()}>
         <button
           className="button ghost canvas-back"
           aria-label="Canvases"
